@@ -163,16 +163,31 @@ function createFlvReader() {
  *   map(type, ts, nowMs) → çıkış ms (gelen damga − segment tabanı + çıkış tabanı; türe göre azalmaz)
  * Yeni segmentin çıkış tabanı = son çıkış damgası + aradaki duvar saati süresi (ffmpeg'in açılış
  * patlaması düşülür; 1 ms … 10 sn): damgalar gerçek zamana yakın kalır, asla geri gitmez.
+ *
+ * 2.37.0 — YAYIN BİR SÜRE SONRA HIZLI AKIYORDU: "geri sıçrama" son etikete göre (ses / görüntü
+ * ayırmadan) aranıyordu. Görüntüde 10 sn'yi aşan bir boşluktan sonra (ağ darlığında görüntü atlandı)
+ * ses ile görüntü farklı damgalarla dönüşümlü gelince HER etiket geri sıçrama sayılıyor, her seferinde
+ * çizelge ileri itiliyordu (gerçek ffmpeg ile ölçüm: 80 sn'lik akış 5687 sn damgalandı, bir daha da
+ * düzelmiyordu). Artık:
+ *   - geri sıçrama yalnız AYNI TÜRÜN kendi önceki damgasına göre aranır; yeniden tabanlanınca öteki
+ *     tür yeni tabanla sürer (ikinci kez tabanlanmaz);
+ *   - emniyet: çıkış, duvar saatinin maxAheadMs'den fazla önüne geçerse çizelge bir kez geri bağlanır
+ *     (nedeni ne olursa olsun damgalar gerçek zamandan kopamaz).
+ * stats(): { segments, backJumps, guards, aheadMs } → yayın tanılama günlüğü.
  */
-function createFlvTimeline({ maxGapMs = 10000, burstWindowMs = 500 } = {}) {
+function createFlvTimeline({ maxGapMs = 10000, burstWindowMs = 500, maxAheadMs = 15000 } = {}) {
   let inBase = null;
   let outBase = 0;
   let lastOut = -1; // tüm türlerde en büyük çıkış
   let lastWall = null;
-  let lastIn = null;
+  const lastInByType = new Map(); // tür → son giriş damgası (yeniden tabanlanınca boşalır)
   let pendingAt = null; // segment() çağrıldı: sıradaki etikette taban
   const lastByType = new Map();
   let segments = 0;
+  let backJumps = 0;
+  let guards = 0;
+  let wall0 = null; // çıkış 0'ın duvar saati karşılığı (önde gitme ölçüsü)
+  let ahead = 0;
   // Yeni ffmpeg açılışta ~1–2 sn'lik veriyi (probesize / analyzeduration) bir anda verir: duvar
   // saati aralığı bu kadar fazla görünür. Segment başındaki "bir anda gelen" süre ölçülür ve
   // sonraki segmentin aralığından düşülür (damgalar gerçek zamanın önüne kaçmaz).
@@ -189,15 +204,27 @@ function createFlvTimeline({ maxGapMs = 10000, burstWindowMs = 500 } = {}) {
     segments += 1;
     segWall = nowMs;
     burst = 0;
+    lastInByType.clear();
   };
   return {
     segment(nowMs = Date.now()) { pendingAt = nowMs; },
     map(type, ts, nowMs = Date.now()) {
-      // Segment başı ya da akış içinde büyük geri sıçrama (süreç değişti, işaret gelmedi).
-      if (inBase === null || pendingAt !== null || (lastIn !== null && ts < lastIn - 1000)) rebase(ts, nowMs);
-      lastIn = ts;
-      if (nowMs - segWall <= burstWindowMs) burst = Math.max(burst, (ts - inBase) - (nowMs - segWall));
+      const before = lastInByType.get(type);
+      // Segment başı ya da aynı türde büyük geri sıçrama (süreç değişti, işaret gelmedi).
+      if (inBase === null || pendingAt !== null) rebase(ts, nowMs);
+      else if (before !== undefined && ts < before - 1000) { backJumps += 1; rebase(ts, nowMs); }
+      if (wall0 === null) wall0 = nowMs;
       let out = outBase + (ts - inBase);
+      ahead = out - (nowMs - wall0);
+      if (ahead > maxAheadMs && out > lastOut + 1000) {
+        // Damga duvar saatinden koptu: kaldığı yerden sürer.
+        guards += 1;
+        rebase(ts, nowMs);
+        out = outBase;
+        ahead = out - (nowMs - wall0);
+      }
+      lastInByType.set(type, ts);
+      if (nowMs - segWall <= burstWindowMs) burst = Math.max(burst, (ts - inBase) - (nowMs - segWall));
       const prev = lastByType.get(type);
       if (prev !== undefined && out < prev) out = prev;
       if (out < 0) out = 0;
@@ -208,6 +235,7 @@ function createFlvTimeline({ maxGapMs = 10000, burstWindowMs = 500 } = {}) {
     },
     lastOut: () => lastOut,
     segments: () => segments,
+    stats: () => ({ segments, backJumps, guards, aheadMs: Math.round(ahead) }),
   };
 }
 

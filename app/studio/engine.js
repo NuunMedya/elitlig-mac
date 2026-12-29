@@ -280,14 +280,32 @@ function createStudioEngine({
 
   /* ------------------------------- parçalar ------------------------------- */
 
+  /**
+   * Listenin son okumadan sonra eklenen TAM satırları (2.37.0). Eskiden dosyanın tamamı her saniye,
+   * her açı için eşzamanlı okunup ayrıştırılıyordu: liste maç boyunca büyüdükçe ana süreç yavaşlıyordu.
+   */
+  function readListTail(file, runInfo) {
+    let fd = null;
+    try {
+      fd = fs.openSync(file, "r");
+      const size = fs.fstatSync(fd).size;
+      let from = runInfo.listOffset || 0;
+      if (size < from) from = 0; // dosya baştan yazıldı
+      if (size === from) return "";
+      const buf = Buffer.alloc(size - from);
+      const n = fs.readSync(fd, buf, 0, buf.length, from);
+      const end = buf.lastIndexOf(0x0a, n - 1) + 1; // yarım satır sonraki okumaya kalır
+      runInfo.listOffset = from + end;
+      return buf.toString("utf8", 0, end);
+    } catch { return ""; /* henüz yok */ } finally { if (fd !== null) { try { fs.closeSync(fd); } catch { /* yoksay */ } } }
+  }
+
   /** Bu çalıştırmanın CSV listesini okuyup yeni biten parçaları ekler, eskileri siler. */
   function syncSegments() {
     if (!session) return;
     const runInfo = session.runInfo;
     if (runInfo) {
-      let text = "";
-      try { text = fs.readFileSync(path.join(session.dir, runInfo.listFile), "utf8"); } catch { /* henüz yok */ }
-      for (const entry of parseSegmentList(text)) {
+      for (const entry of parseSegmentList(readListTail(path.join(session.dir, runInfo.listFile), runInfo))) {
         if (entry.index <= runInfo.lastIndex) continue;
         let size = 0;
         try { size = fs.statSync(path.join(session.dir, entry.file)).size; } catch { continue; }
@@ -602,7 +620,7 @@ function createStudioEngine({
       state, pipeline: s.opts.videoCopy ? "webcodecs" : "legacy", encoder: encoderOf(s),
       fps: p.fps ?? null, speed: p.speed ?? null, droppedFrames: p.droppedFrames ?? 0, dupFrames: p.dupFrames ?? 0,
       encodedKbps: s.bitrateKbps ?? null, pendingBytes: s.child?.stdin?.writableLength ?? 0,
-      ...(n ? { rtmp: n.state, publisher: n.publisher ?? null, sentKbps: n.sentKbps, uplinkKbps: n.uplinkKbps ?? null, ackKbps: n.ackKbps ?? null, inKbps: n.inKbps ?? null, reconnects: n.reconnects, attempt: n.attempt, ingest: n.target, droppedBytes: n.droppedBytes, dropEvents: n.dropEvents, relayPendingBytes: n.pendingBytes ?? null, socketQueuedBytes: n.socketQueuedBytes ?? null, lastError: n.lastError?.code || null } : {}),
+      ...(n ? { rtmp: n.state, publisher: n.publisher ?? null, sentKbps: n.sentKbps, uplinkKbps: n.uplinkKbps ?? null, ackKbps: n.ackKbps ?? null, inKbps: n.inKbps ?? null, reconnects: n.reconnects, attempt: n.attempt, ingest: n.target, droppedBytes: n.droppedBytes, dropEvents: n.dropEvents, relayPendingBytes: n.pendingBytes ?? null, socketQueuedBytes: n.socketQueuedBytes ?? null, lastError: n.lastError?.code || null, tsAheadMs: n.timeline?.aheadMs ?? null, tsBackJumps: n.timeline?.backJumps ?? null, tsGuards: n.timeline?.guards ?? null } : {}),
       ...(c ? { client: c } : {}),
     };
   }
@@ -851,7 +869,7 @@ function createStudioEngine({
     const dir = path.join(tempRoot, id);
     fs.mkdirSync(dir, { recursive: true });
     session = {
-      id, dir, opts, encoder, encoders: { ...info.encoders }, ffmpegPath: info.path,
+      id, dir, opts, rawOpts, encoder, encoders: { ...info.encoders }, ffmpegPath: info.path,
       run: 0, attempts: 0, nextSegment: 0, segments: [], runs: new Map(), totalOutMs: 0, progress: null,
       child: null, runInfo: null, stopping: false, failed: false, startedAt: now(),
       fifo: Boolean(info.muxers?.fifo), fpsMode: ff.supportsFpsMode(info.version), speedLevel: startSpeedLevel(encoder, opts), pendingSpeedLevel: null,
@@ -1060,6 +1078,16 @@ function createStudioEngine({
     setBeforeCleanup: (fn) => { hooks.beforeCleanup = fn; },
     active: () => Boolean(session && !session.failed),
     sessionId: () => session?.id || null,
+    /**
+     * Süren oturum (2.37.0): arayüz çöküp yeniden yüklenince yayını devralır. Yayın adresi / anahtarı
+     * VERİLMEZ. → { id, startedAt, live, opts, localPath, status } | null
+     */
+    sessionInfo() {
+      const s = session;
+      if (!s || s.failed || s.stopping) return null;
+      const { url, backupUrl, ...opts } = s.rawOpts || {};
+      return { id: s.id, startedAt: s.startedAt, live: Boolean(s.opts.url), opts, localPath: s.local?.parts?.[0] || null, status };
+    },
     events,
   };
 }

@@ -23,6 +23,7 @@ const {
 const config = require("../config");
 const { createSessionStore, sessionStatus, sessionEndsAt } = require("../session");
 const { createApi } = require("../api");
+const { getInstallId } = require("../installId");
 const { accessFromUser } = require("../access");
 const { buildMultipart, mimeOf } = require("../chat");
 const { isAllowedExternal } = require("../links");
@@ -197,7 +198,9 @@ function createMainWindow() {
     confirmQuit();
   });
   win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
-  win.webContents.on("render-process-gone", (_e, d) => { if (d?.reason !== "clean-exit" && d?.reason !== "killed") setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
+  // "killed" de dahil (2.37.0): bellek darlığında arayüzü işletim sistemi kapatır, pencere boş kalmasın.
+  crashes?.watchWindow(win, "stüdyo");
+  win.webContents.on("render-process-gone", (_e, d) => { if (d?.reason !== "clean-exit") setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
   loadRenderer(win);
   return win;
 }
@@ -272,7 +275,7 @@ function buildMenu() {
       { label: "LED Çıkışını Kapat", accelerator: "CommandOrControl+Shift+L", registerAccelerator: false, click: () => { studio?.led?.close("MENU"); showMain(); } },
     ] },
     { label: "Yardım", role: "help", submenu: [
-      { label: "Elitlig Araçlar'dan stüdyo ayarlarını içe aktar…", click: () => reimportFromAraclar() },
+      { label: "İsteğe bağlı: Elitlig Araçlar'daki stüdyo ayarlarını içe aktar…", click: () => reimportFromAraclar() },
       { label: "Elitlig Araçlar'ı aç", click: () => shell.openExternal(`${studioLink.ARACLAR_PROTOCOL}://open`).catch(() => {}) },
       { type: "separator" },
       perfLaunch.safeMode
@@ -384,7 +387,7 @@ if (!app.requestSingleInstanceLock()) {
     applyTestSession(sessionStore, app);
     api = createApi({
       origin: config.API_ORIGIN, dataDir: dataDir(), fetchImpl: (url, init) => net.fetch(url, init), sessionStore,
-      userAgent: userAgent(), timeoutMs: config.REQUEST_TIMEOUT_MS, onUnauthorized: () => signOutLocal("expired"),
+      userAgent: userAgent(), timeoutMs: config.REQUEST_TIMEOUT_MS, installId: getInstallId({ dir: dataDir(), product: "studio" }), onUnauthorized: () => signOutLocal("expired"),
     });
     if (pendingHandoff) { acceptHandoff(pendingHandoff); pendingHandoff = null; }
     api.events.on("online", (online) => { broadcast("sync:status", { online, pending: api.pending() }); if (online) api.flush(); });

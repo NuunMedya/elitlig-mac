@@ -380,6 +380,8 @@ function registerStudio({
     if (!ownerOk(owners.program, event.sender)) return;
     engine.pushChunk(data);
   });
+  // Arayüz çöküp yeniden yüklendiyse süren yayını devralması için (useEngine).
+  ipcMain.handle("studio:session", (event) => (ownerOk(owners.program, event.sender) ? engine.sessionInfo() : null));
   ipcMain.handle("studio:stop", async () => {
     await ensureFfmpegPath();
     await engine.stop();

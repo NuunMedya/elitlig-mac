@@ -144,12 +144,12 @@ function createInterviews({ engine, interviewsDir, getFfmpegPath, runImpl = ff.r
       const work = fs.mkdtempSync(path.join(interviewsDir, ".work-"));
       try {
         // Yazılmakta olan parça kopyalanır (ffmpeg yazmayı sürdürür); tamamlananlar yerinde okunur.
-        const files = items.map((item, i) => {
+        const files = await Promise.all(items.map(async (item, i) => {
           if (!item.growing) return item.path;
           const copy = path.join(work, `growing-${i}.ts`);
-          fs.copyFileSync(item.path, copy);
+          await fs.promises.copyFile(item.path, copy);
           return copy;
-        });
+        }));
         const listFile = path.join(work, "list.txt");
         fs.writeFileSync(listFile, `${files.map(ff.concatLine).join("\n")}\n`);
         const info = await probe(files[0]);

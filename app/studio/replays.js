@@ -478,7 +478,7 @@ function createReplayStore({
     const web = await webCopy(replay.id, a.angle).catch(() => null);
     const src = web ? { ...web, posterPath: web.posterPath || a.posterPath } : a;
     if (src.sizeBytes > UPLOAD_LIMIT) return error("TOO_LARGE");
-    const data = fs.readFileSync(src.path);
+    const data = await fs.promises.readFile(src.path);
     const fields = {
       event_id: String(eid),
       duration_ms: String(Math.round(Number(durationMs ?? src.durationMs) || 0)),

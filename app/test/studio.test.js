@@ -529,6 +529,38 @@ test("motor: klip kaynakları CSV listesinden; eski parçalar halkadan silinir",
   await engine.stop();
 });
 
+test("motor: parça listesi artımlı okunur; yarım satır ve sonradan eklenenler kaçmaz (2.37.0)", async () => {
+  const { engine, children } = setupEngine({ keepSegments: 50 });
+  await engine.start({ url: null });
+  const dir = children[0].options.cwd;
+  const list = path.join(dir, "list-1.csv");
+  const line = (i) => `${ff.segmentName(i)},${i * 2}.000000,${i * 2 + 2}.000000\n`;
+  for (let i = 0; i < 4; i += 1) fs.writeFileSync(path.join(dir, ff.segmentName(i)), Buffer.alloc(1000));
+  engine.pushChunk(HEADER);
+  const seen = () => engine.clipSources().complete.map((x) => x.index);
+  fs.writeFileSync(list, line(0) + line(1) + line(2).slice(0, 9));
+  assert.deepEqual(seen(), [0, 1]);
+  fs.appendFileSync(list, line(2).slice(9));
+  assert.deepEqual(seen(), [0, 1, 2]);
+  assert.deepEqual(seen(), [0, 1, 2]);
+  fs.appendFileSync(list, line(3));
+  assert.deepEqual(seen(), [0, 1, 2, 3]);
+  await engine.stop();
+});
+
+test("motor: süren oturum bilgisi arayüze yayın adresi / anahtarı olmadan verilir (2.37.0)", async () => {
+  const { engine } = setupEngine();
+  assert.equal(engine.sessionInfo(), null);
+  await engine.start({ url: "rtmp://a.rtmp.youtube.com/live2/gizli-anahtar", backupUrl: "rtmp://b.rtmp.youtube.com/live2/gizli-anahtar?backup=1", width: 1280, height: 720, fps: 30, matchId: 7 });
+  const info = engine.sessionInfo();
+  assert.equal(info.live, true);
+  assert.equal(info.opts.matchId, 7);
+  assert.equal(info.opts.width, 1280);
+  assert.ok(!JSON.stringify(info).includes("gizli-anahtar"));
+  await engine.stop();
+  assert.equal(engine.sessionInfo(), null);
+});
+
 /* --------------------------------- access.js --------------------------------- */
 
 test("yetki: Yayın Stüdyosu matches.live ister; liste yoksa yönetim hesabına açılır", () => {

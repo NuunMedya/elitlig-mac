@@ -40,6 +40,7 @@ const { io: socketIo } = require("socket.io-client");
 const config = require("./config");
 const { createSessionStore, sessionStatus, sessionEndsAt } = require("./session");
 const { createApi } = require("./api");
+const { getInstallId } = require("./installId");
 const { createFocus, trayTitle } = require("./focus");
 const { createReminders } = require("./reminders");
 const { createEquipmentFeed } = require("./equipmentFeed");
@@ -485,7 +486,9 @@ function createMainWindow() {
   win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
   win.on("focus", () => { refreshSummary(); });
   // 2.36.0: arayüz süreci çökerse (bellek / sürücü) boş pencere kalmasın: günlüğe yazılır (crashMonitor), yeniden yüklenir.
-  win.webContents.on("render-process-gone", (_e, d) => { if (d?.reason !== "clean-exit" && d?.reason !== "killed") setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
+  // "killed" de dahil (2.37.0): bellek darlığında arayüzü işletim sistemi kapatır, pencere boş kalmasın.
+  crashes?.watchWindow(win, "ana pencere");
+  win.webContents.on("render-process-gone", (_e, d) => { if (d?.reason !== "clean-exit") setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
   loadRenderer(win);
   return win;
 }
@@ -943,6 +946,7 @@ if (!app.requestSingleInstanceLock()) {
       sessionStore,
       userAgent: userAgent(),
       timeoutMs: config.REQUEST_TIMEOUT_MS,
+      installId: getInstallId({ dir: dataDir(), product: "araclar" }),
       onUnauthorized: () => signOutLocal("expired"),
     });
     chatLink = createChatLink({

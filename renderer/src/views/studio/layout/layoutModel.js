@@ -241,7 +241,7 @@ export const OPEN_GROUPS = [
 ];
 /** Kontrol merkezi bölümleri (Studio.jsx ccSections ile aynı anahtarlar; yoksa Kontrol merkezi ilk bölümü açar). */
 export const CONTROL_SECTIONS = [
-  ["yayin", "Yayın", "broadcast"], ["bolumler", "Bölümler", "flag"], ["ayar:yayin", "Yayın ayarları · kodlama", "sliders"], ["ayar:kayit", "Kayıt ayarları", "download"], ["ayar:kapak", "YouTube kapağı", "image"],
+  ["yayin", "Yayın", "broadcast"], ["bolumler", "Bölümler", "flag"], ["ayar:youtubeHesap", "YouTube hesabı", "video"], ["ayar:yayin", "Yayın ayarları · kodlama", "sliders"], ["ayar:kayit", "Kayıt ayarları", "download"], ["ayar:kapak", "YouTube kapağı", "image"],
   ["sahne", "Sahneler", "layers"], ["kaynaklar", "Kaynaklar", "camera"], ["ayar:gecis", "Geçişler", "swap"],
   ["tekrar", "Tekrar", "repeat"], ["ayar:tekrar", "Tekrar ayarları", "repeat"],
   ["yonetim", "Maç yönetimi (tümü)", "board"], ["yonetimMaclar", "Maçlar", "calendar"], ["yonetimReji", "Reji", "zap"], ["yonetimKadro", "Kadro", "shirt"], ["yonetimMacsonu", "Maç sonu", "award"], ["yonetimTakimlar", "Takımlar & oyuncular", "users"], ["olaylar", "Olay gir", "pencil"], ["ayar:mac", "Reji / Maç ayarları", "board"],
@@ -253,7 +253,7 @@ export const CONTROL_SECTIONS = [
 ].map(([key, label, icon]) => ({ key, label, icon }));
 /** Ayarlar sayfası bölümleri (SettingsPage SETTINGS_SECTIONS + Studio ek bölümleri). grafik: Grafik grubunda. */
 export const SETTINGS_TARGETS = [
-  ["yayin", "Yayın", "broadcast"], ["kayit", "Kayıt", "download"], ["kapak", "YouTube kapağı", "image"], ["tekrar", "Tekrar", "repeat"], ["gecis", "Geçiş", "swap"],
+  ["yayin", "Yayın", "broadcast"], ["youtubeHesap", "YouTube hesabı", "video"], ["kayit", "Kayıt", "download"], ["kapak", "YouTube kapağı", "image"], ["tekrar", "Tekrar", "repeat"], ["gecis", "Geçiş", "swap"],
   ["led", "LED ekran", "overview"], ["roportaj", "Röportaj", "users"], ["ozet", "Özet", "sparkles"], ["mac", "Reji / Maç", "board"], ["makro", "Makrolar", "zap"],
   ["gorunum", "Görünüm", "grid"], ["bildirim", "Bildirimler", "bell"], ["performans", "Performans", "activity"], ["serit", "Kısayollar panosu", "zap"], ["panel", "Panel parçaları", "eye"], ["kisayol", "Klavye kısayolları", "command"],
   ["sablon", "Ayar şablonları", "copy"], ["gelismis", "Gelişmiş", "sliders"], ["ses", "Ses (ayarlar)", "mic"], ["yerlesim", "Ekran yerleşimi", "board"],

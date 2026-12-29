@@ -471,12 +471,13 @@ function createClipStore({ clipsDir, getFfmpegPath, runImpl = ff.run, now = () =
     const out = path.join(clipsDir, name);
     const work = fs.mkdtempSync(path.join(clipsDir, ".work-"));
     try {
-      const files = pick.items.map((item, i) => {
-        // Kopyala: parça halkası klip yazılırken silinebilir / büyümeye devam eder.
+      // Kopyala: parça halkası klip yazılırken silinebilir / büyümeye devam eder. Eşzamansız:
+      // eşzamanlı kopya ana süreci (yayın verisinin geçtiği yer) kilitliyordu (2.37.0).
+      const files = await Promise.all(pick.items.map(async (item, i) => {
         const copy = path.join(work, `${String(i).padStart(3, "0")}.ts`);
-        fs.copyFileSync(item.path, copy);
+        await fs.promises.copyFile(item.path, copy);
         return copy;
-      });
+      }));
       const listFile = path.join(work, "list.txt");
       fs.writeFileSync(listFile, `${files.map(ff.concatLine).join("\n")}\n`);
       // H.264 düzeyi kaynak boyutu / kare hızına göre düzeltilir (sitede siyah görüntü hatası).
@@ -518,7 +519,7 @@ function createClipStore({ clipsDir, getFfmpegPath, runImpl = ff.run, now = () =
     const web = await webCopy(name).catch(() => null);
     const src = web || clip;
     if (src.sizeBytes > UPLOAD_LIMIT) return error("TOO_LARGE");
-    const data = fs.readFileSync(src.path);
+    const data = await fs.promises.readFile(src.path);
     const fields = {
       event_id: String(eid),
       duration_ms: String(Math.round(Number(durationMs ?? src.durationMs) || 0)),

@@ -90,6 +90,12 @@ function createCrashMonitor({ app, dir, flags = null, launch = null, notify = ()
     /** Temiz kapanış (will-quit). */
     markCleanExit() { try { fs.unlinkSync(marker); } catch { /* yoksay */ } },
     setDiagWriter(fn) { diagWriter = fn; },
+    /** 2.37.0: pencere donarsa (arayüz yanıt vermiyor) süresiyle günlüğe yazılır; uygulama kapatılmaz. */
+    watchWindow(win, name = "pencere") {
+      let since = null;
+      win.on("unresponsive", () => { if (since === null) since = now(); record({ kind: "hang", type: "renderer", reason: "unresponsive", exitCode: null, window: name }); });
+      win.on("responsive", () => { if (since === null) return; record({ kind: "hang-end", type: "renderer", reason: "clean-exit", exitCode: null, window: name, ms: now() - since }); since = null; });
+    },
     record,
     uncleanExit: () => unclean,
     recent(n = 20) {

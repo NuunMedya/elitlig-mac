@@ -17,7 +17,7 @@ const STUDIO_FEATURES = [
   ["broadcast", "YouTube / RTMP canlı yayın, çok kamera"],
   ["repeat", "Tekrar, VAR, röportaj, gol klipleri"],
   ["overview", "LED çıkışı ve Elitlig Panorama"],
-  ["layers", "Elitlig Araçlar'daki sahneler ve yerleşim aktarılır"],
+  ["layers", "Kendi YouTube kanalına giriş, kendi sahnelerin"],
 ];
 
 export default function Login({ expired, onSignedIn, product = null }) {
@@ -45,7 +45,7 @@ export default function Login({ expired, onSignedIn, product = null }) {
       <section className="login__brand">
         <img src={logo} alt="Elitlig" />
         <h1>{studio ? "Elitlig Stüdyo: maç yayını, tek uygulamada." : <>Lig yönetiminin günlük işleri, {MAC ? "Mac'inizde" : "bilgisayarınızda"}.</>}</h1>
-        <p>{studio ? "Yayın Stüdyosu artık ayrı, hafif bir uygulama. Elitlig Araçlar'dan açarsanız giriş gerekmez." : "Yapılacaklar, maç masası, ajanda, muhasebe, tablolar ve rehber — internet yokken bile."}</p>
+        <p>{studio ? "Tek başına çalışan yayın uygulaması. Yönetim hesabınızla giriş yapın, YouTube kanalınızı bağlayın, yayına çıkın." : "Yapılacaklar, maç masası, ajanda, muhasebe, tablolar ve rehber — internet yokken bile."}</p>
         <ul>
           {(studio ? STUDIO_FEATURES : FEATURES).map(([icon, text]) => <li key={text}><Icon name={icon} size={16} />{text}</li>)}
         </ul>

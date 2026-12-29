@@ -313,7 +313,7 @@ function SourceDialogInner({ initial, cameraCount = 0, devices, access, onReques
               {(camDenied || labelsHidden || !cams.length) && (
                 <div className="st-note is-warn">
                   <Icon name="lock" size={14} />
-                  <span>{camDenied ? "Kamera izni verilmemiş. Sistem Ayarları › Gizlilik ve Güvenlik › Kamera bölümünden ElitLig Araçlar'ı açın." : !cams.length ? "Kamera bulunamadı. USB kamera / yakalama kartı takılıysa izin verip listeyi yenileyin." : "Kamera adlarını görmek için izin verin."}</span>
+                  <span>{camDenied ? `Kamera izni verilmemiş. Sistem Ayarları › Gizlilik ve Güvenlik › Kamera bölümünden ${document.documentElement.dataset.product === "studio" ? "Elitlig Stüdyo'yu" : "ElitLig Araçlar'ı"} açın.` : !cams.length ? "Kamera bulunamadı. USB kamera / yakalama kartı takılıysa izin verip listeyi yenileyin." : "Kamera adlarını görmek için izin verin."}</span>
                   <button type="button" className="btn btn--xs" onClick={() => onRequestAccess("camera")}>İzin iste</button>
                 </div>
               )}

@@ -553,6 +553,14 @@ Yayın Stüdyosu aynı depodan, aynı sürümle **ayrı bir uygulama** olarak da
   `npm run dist:studio:win`; `dist-studio/`). appId `com.elitlig.studyo`, protokol `elitlig-studyo://`,
   veri klasörü `<appData>/Elitlig Studyo`. İki uygulama yan yana çalışır (ayrı tek örnek kilidi, ayrı
   geçici klasör). Otomatik güncelleme yok (Elitlig Araçlar'da da yok); yeni sürüm sürüm sayfasından kurulur.
+- **YouTube hesabı (2.37).** Stüdyo'ya Araçlar olmadan girilir ve YouTube'a buradan giriş / çıkış yapılır:
+  üst çubuktaki kanal rozeti ya da Ayarlar › Genel › **YouTube hesabı**. Her kurulumun (Araçlar, Stüdyo, her
+  bilgisayar) kendi kanalı vardır; çıkış yalnız o kurulumu etkiler. Kimlik `userData/install-id.json`'da durur
+  (`app/installId.js`), isteklere `X-Elitlig-Install` başlığıyla eklenir, Araçlar'dan aktarılmaz. Kendi kanalına
+  girilene kadar ortak kanal kullanılır. Aynı maç başka kanalda yayındaysa uygulama uyarır.
+- **Dayanıklılık (2.37).** Arayüz çöküp yeniden açılırsa süren yayını devralır (`studio:session`); pencere donmaları
+  süresiyle `logs/crashes.log`'a yazılır. Yayın damgalarının sağlığı tanılama günlüğünde: `tsAheadMs`,
+  `tsBackJumps`, `tsGuards`.
 - **Açma.** Elitlig Araçlar'da Yayın Stüdyosu → **Elitlig Stüdyo'yu aç**: kuruluysa oturum şifreli
   devirle verilir (giriş gerekmez), değilse indirme bağlantısı. Geçiş için yerleşik stüdyo bu sürümde
   durur ("Bu sefer yerleşik stüdyoyu aç" / "Her zaman yerleşik stüdyoyu kullan"); stüdyo ana süreç

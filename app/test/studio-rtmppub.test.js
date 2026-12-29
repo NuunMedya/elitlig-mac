@@ -426,3 +426,54 @@ test("zaman çizelgesi (2.25.0): yeni segmentte damgalar 0'a dönmez, duvar saat
   assert.ok(b > c, `${b} > ${c}`);
   assert.equal(tl.segments(), 3);
 });
+
+test("zaman çizelgesi (2.37.0): ses ile görüntü farklı damgalarla dönüşümlü gelince çizelge kaçmaz", () => {
+  const { createFlvTimeline } = require("../studio/rtmppub");
+  const tl = createFlvTimeline();
+  let wall = 0;
+  for (; wall < 20000; wall += 40) { tl.map(9, wall, wall); tl.map(8, wall, wall); }
+  // Görüntü 14 sn geriye kaydı, ses eski damgasında: eskiden her etiket yeniden tabanlanıyordu.
+  for (; wall < 80000; wall += 40) { tl.map(9, wall - 14000, wall); tl.map(8, wall, wall); }
+  assert.ok(tl.lastOut() < 80000 + 15000, `çıkış ${tl.lastOut()} ms`);
+  assert.ok(tl.stats().segments <= 3, `${tl.stats().segments} segment`);
+});
+
+test("zaman çizelgesi (2.37.0): damga duvar saatinin çok önüne geçemez; bir kez bağlanır ve akış sürer", () => {
+  const { createFlvTimeline } = require("../studio/rtmppub");
+  const tl = createFlvTimeline();
+  tl.map(9, 0, 0);
+  const a = tl.map(9, 1000, 1000);
+  const b = tl.map(9, 500000, 1033);
+  assert.ok(b > a && b < 5000, `${b}`);
+  assert.equal(tl.map(9, 500033, 1066), b + 33);
+  assert.equal(tl.stats().guards, 1);
+});
+
+test("gerçek ffmpeg (2.37.0): görüntüde 14 sn boşluk olan TS aktarılınca damgalar gerçek süreyi aşmaz", { skip: !hasFfmpegForGap() }, () => {
+  const { spawnSync } = require("node:child_process");
+  const ff = require("../studio/ffmpeg");
+  const { createFlvTimeline, createFlvReader } = require("../studio/rtmppub");
+  const gen = spawnSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30", "-f", "lavfi", "-i", "sine=r=48000", "-t", "50",
+    "-c:v", "libx264", "-preset", "ultrafast", "-bf", "0", "-g", "60", "-c:a", "aac", "-f", "mpegts", "pipe:1"], { maxBuffer: 1e9 });
+  assert.equal(gen.status, 0, String(gen.stderr));
+  // 15.–29. sn arası görüntü paketleri (PID 256) atılır: aktarıcının ağ darlığındaki davranışı.
+  const keep = [];
+  let at = 0;
+  for (let i = 0; i < gen.stdout.length; i += 188) {
+    const p = gen.stdout.subarray(i, i + 188);
+    if ((((p[1] & 0x1f) << 8) | p[2]) !== 256) { keep.push(p); continue; }
+    if (p[1] & 0x40) at += 1 / 30;
+    if (at < 15 || at >= 29) keep.push(p);
+  }
+  const r = spawnSync("ffmpeg", ff.buildRelayArgs({ url: "x", output: "pipe" }), { input: Buffer.concat(keep), maxBuffer: 1e9 });
+  const tl = createFlvTimeline({ maxAheadMs: Infinity }); // emniyet değil, asıl düzeltme sınanır
+  const last = { 8: 0, 9: 0 };
+  for (const t of createFlvReader().feed(r.stdout)) if (t.type === 8 || t.type === 9) last[t.type] = tl.map(t.type, t.timestamp, 0);
+  assert.ok(Math.abs(last[9] - 50000) < 500, `görüntü ${last[9]} ms`);
+  assert.ok(Math.abs(last[8] - 50000) < 500, `ses ${last[8]} ms`);
+  assert.equal(tl.stats().backJumps, 0);
+});
+
+function hasFfmpegForGap() {
+  return require("node:child_process").spawnSync("ffmpeg", ["-version"]).status === 0;
+}
