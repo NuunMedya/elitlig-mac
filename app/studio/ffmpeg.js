@@ -487,6 +487,10 @@ function buildRelayArgs({ url, rwTimeoutMs = 10000, output = "url", tsOffsetMs =
     // 11 sn gecikme, kuyruk 1 MB görünüyordu). 64 paket ≈ 0,6 sn: birikme stdin'de görünür.
     "-fflags", "+genpts+discardcorrupt", "-thread_queue_size", "64",
     "-probesize", "2000000", "-analyzeduration", "2000000",
+    // MPEG-TS "süreksiz" biçim sayılır: ffmpeg bir izde 10 sn'yi aşan boşluk görünce (ağ darlığında
+    // görüntü atlanırken ses sürer) TÜM izlerin damgasını o kadar geri kaydırıyordu → ses ile görüntü
+    // ayrılıyor, yayın hızlı akıyordu. Kodlayıcının damgaları zaten sürekli: düzeltme kapalı.
+    "-dts_delta_threshold", "1000000",
     "-f", "mpegts", "-i", "pipe:0",
     "-map", "0:v:0", "-map", "0:a:0?",
     "-c", "copy",

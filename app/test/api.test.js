@@ -140,3 +140,20 @@ test("Not Defteri ve Rehber v2: defter, çöpten geri alma ve hedef kitle yazmal
   assert.equal(isQueueable("POST", "/api/tools/notes/12/versions/3/restore"), false);
   assert.equal(isQueueable("POST", "/api/tools/contacts/audiences/4/merge"), false);
 });
+
+test("kurulum kimliği (2.37.0): bir kez üretilir, uygulamalar ayrıdır, her isteğe eklenir", async () => {
+  const { getInstallId } = require("../installId");
+  const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), "elitlig-inst-"));
+  const a = mk();
+  const id = getInstallId({ dir: a, product: "studio" });
+  assert.match(id, /^studio:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.equal(getInstallId({ dir: a, product: "studio" }), id);
+  assert.notEqual(getInstallId({ dir: mk(), product: "studio" }), id);
+  fs.writeFileSync(path.join(a, "install-id.json"), "bozuk");
+  assert.match(getInstallId({ dir: a, product: "studio" }), /^studio:/);
+  const seen = [];
+  const api = createApi({ origin: "https://api.test", dataDir: mk(), fetchImpl: async (_u, init) => { seen.push(init.headers["X-Elitlig-Install"]); return { ok: true, status: 200, text: async () => "{}" }; }, sessionStore: { load: () => null }, userAgent: "UA", installId: id });
+  await api.request({ path: "/x" });
+  await api.upload("/y", { body: Buffer.from("a"), contentType: "text/plain" });
+  assert.deepEqual(seen, [id, id]);
+});

@@ -17,7 +17,7 @@ import { cadenceStats, createFrameGate, createTimestampSync, monitorFps, pickDue
 import { SNAPSHOT_INTERVAL_MS, createSnapshotScheduler } from "../src/lib/studio/snapshotScheduler";
 import { sceneDisplayFields, sceneDisplayOf } from "../src/views/studio/shortcuts/sceneDisplay";
 import { SourceThumb } from "../src/views/studio/SourcesPanel";
-import { connectDone, disconnectResult, normalizeYoutubeConfig, youtubeConnectView, youtubeErrorText } from "../src/lib/studio/youtubeConnect";
+import { accountTexts, connectDone, disconnectResult, normalizeYoutubeConfig, youtubeConnectView, youtubeErrorText } from "../src/lib/studio/youtubeConnect";
 
 const { act } = React;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -178,6 +178,17 @@ describe("YouTube kanal bağlantısı", () => {
     expect(connectDone(a, { switching: true, prevChannel: a.channel })).toBe(false);
     expect(connectDone(b, { switching: true, prevChannel: a.channel })).toBe(true);
     expect(connectDone(a)).toBe(true);
+  });
+  it("kurulum başına hesap (2.37.0): ortak kanaldan aynı kanala giriş tamamlanır; metin yalnız bu uygulamayı söyler", () => {
+    const base = { configured: true, connected: true, channel: { id: "UC1", title: "A" }, features: { install_accounts: true } };
+    const shared = normalizeYoutubeConfig({ ...base, account: { scope: "shared", connected_at: null } });
+    const own = normalizeYoutubeConfig({ ...base, account: { scope: "install", connected_at: "2026-12-29T10:00:00Z" } });
+    const prevAccount = { scope: shared.scope, connectedAt: shared.connectedAt };
+    expect(connectDone(shared, { switching: true, prevChannel: shared.channel, prevAccount })).toBe(false);
+    expect(connectDone(own, { switching: true, prevChannel: shared.channel, prevAccount })).toBe(true);
+    expect(accountTexts(shared).label).toBe("Ortak kanal");
+    expect(accountTexts(own).signOutConfirm).toContain("Yalnız bu uygulamada");
+    expect(accountTexts(normalizeYoutubeConfig({ configured: true })).signOutConfirm).toContain("bütün uygulamalarda");
   });
   it("bağlantıyı kes: env_fallback'te açıklama; yetki hatasında gereken izin", () => {
     expect(disconnectResult({ disconnected: true, env_fallback: true }, "NOT").text).toContain("NOT");

@@ -360,6 +360,7 @@ function createRelay({
       reconnects: st.reconnects,
       remuxSwaps: st.remuxSwaps || 0,
       lastTsMs: timeline.lastOut(),
+      timeline: timeline.stats(), // damga sağlığı: { segments, backJumps, guards, aheadMs }
       everUp: st.everUp,
       lastError: st.lastError,
       upSince: st.upSince,

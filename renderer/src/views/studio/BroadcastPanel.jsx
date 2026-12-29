@@ -7,7 +7,7 @@
 // açık yayında "YouTube ayarlarını düzenle" (başlık, açıklama, gizlilik, etiketler).
 // YouTube bölümleri yayındayken açıklamaya kendiliğinden yazılır.
 import { LinksInline } from "./links/LinkButtons";
-import { youtubeConnectView, youtubeErrorText } from "../../lib/studio/youtubeConnect";
+import { OtherChannelNote, YoutubeConnect } from "./youtube/YoutubeAccount";
 import React, { memo, useEffect, useState } from "react";
 import { Field, Icon } from "../../components/ui";
 import * as api from "./studioApi";
@@ -70,76 +70,6 @@ function EncodingCard({ encoding, onEncoding, locked, network = null }) {
 }
 
 const fmtBytes = (n) => (!Number.isFinite(Number(n)) || !n ? "" : n > 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${Math.round(n / 1e6)} MB`);
-
-/** YouTube kanal bağlantısı (sunucu OAuth). */
-function YoutubeConnect({ yt, busy, toast, ask }) {
-  const c = yt.config;
-  const [working, setWorking] = useState(false);
-  const view = youtubeConnectView(c);
-  const connect = async (switching = false) => {
-    setWorking(true);
-    try {
-      await yt.connect(switching ? { switching: true } : undefined);
-      toast(switching ? "Tarayıcıda bağlamak istediğin Google hesabını / kanalı seç; yeni kanal burada kendiliğinden görünür." : "Tarayıcıda Google hesabınla giriş yap ve kanala izin ver; bağlantı burada kendiliğinden görünür.", { tone: "info", timeout: 7000 });
-    } catch (e) { toast(youtubeErrorText(e, "YouTube bağlantısı başlatılamadı."), { tone: "error", timeout: 8000 }); } finally { setWorking(false); }
-  };
-  const disconnect = async () => {
-    if (!(await ask({ title: "YouTube bağlantısını kes", message: "Kanal bağlantısı sunucudan kaldırılır; yeni maçlarda yayın otomatik açılmaz.", confirmLabel: "Bağlantıyı kes", danger: true }))) return;
-    setWorking(true);
-    try {
-      const r = await yt.disconnect();
-      toast(r?.text || "YouTube bağlantısı kesildi.", { tone: r?.tone || "success", timeout: r?.tone === "info" ? 9000 : undefined });
-    } catch (e) { toast(youtubeErrorText(e, "Bağlantı kesilemedi."), { tone: "error", timeout: 8000 }); } finally { setWorking(false); }
-  };
-  const waiting = yt.connecting
-    ? <div className="st-note"><span className="st-spin" /> Tarayıcıda Google girişi bekleniyor… (2 dakika) <button type="button" className="btn btn--xs" onClick={() => yt.reloadConfig()}>Denetle</button></div>
-    : null;
-  if (view === "connected") {
-    return (
-      <>
-        <div className="st-yt-chan">
-          {c.channel?.thumbnail ? <img src={c.channel.thumbnail} alt="" /> : <span className="st-yt-chan__ph"><Icon name="video" size={16} /></span>}
-          <span className="st-yt-chan__t"><small>Bağlı kanal</small><strong title={c.channel?.title || ""}>{c.channel?.title || "YouTube kanalı"}</strong></span>
-          <span className="st-yt-chan__acts">
-          <button type="button" className="btn btn--xs" disabled={busy || working || Boolean(yt.connecting)} onClick={() => connect(true)} title="Başka bir Google hesabı / kanal bağla (bağlı kanalın yerine geçer)">Kanalı değiştir</button>
-          <button type="button" className="btn btn--xs btn--ghost" disabled={busy || working} onClick={disconnect} title="Kanal bağlantısını kes">Bağlantıyı kes</button>
-          </span>
-        </div>
-        {yt.connecting === "switch" && waiting}
-      </>
-    );
-  }
-  if (view === "env") {
-    return (
-      <div className="st-yt-connect">
-        <div className="st-note is-warn st-note--block">
-          <Icon name="info" size={14} />
-          <span><strong>Uygulamadan bağlı kanal yok.</strong> {c.envNote}</span>
-        </div>
-        {waiting || <button type="button" className="btn btn--red btn--block" disabled={busy || working} onClick={() => connect(false)}><Icon name="video" size={13} /> YouTube kanalını bağla</button>}
-      </div>
-    );
-  }
-  if (c.oauthKnown && !c.oauthReady) {
-    return (
-      <div className="st-note is-warn st-note--block">
-        <Icon name="info" size={14} />
-        <span>
-          <strong>YouTube bağlantısı için sunucuda bir kez kurulum gerekiyor.</strong><br />
-          Google Cloud'da bir OAuth istemcisi (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET) ve yönlendirme adresi tanımlanmalı; sonra bu ekrandan “YouTube kanalını bağla” ile giriş yapılır.{" "}
-          <button type="button" className="st-link" onClick={() => window.elitlig?.app?.openExternal?.("https://developers.google.com/youtube/v3/live/registering-an-application")}>Kurulum belgesi</button>
-          <br />Şimdilik <strong>Elle RTMP</strong> ile YouTube Studio'daki yayın anahtarını kullanabilirsin.
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div className="st-yt-connect">
-      <p className="st-hint">Kanalını bir kez bağla: her maç için yayın <strong>maç adıyla kendiliğinden açılır</strong>, yayın anahtarı gerekmez ve canlı link maç sayfasına eklenir.{c.error ? ` (${c.error})` : ""}</p>
-      {waiting || <button type="button" className="btn btn--red btn--block" disabled={busy || working} onClick={() => connect(false)}><Icon name="video" size={13} /> YouTube kanalını bağla</button>}
-    </div>
-  );
-}
 
 /** Elle RTMP'de izleme linki → maç sayfası (match_video). */
 function WatchLink({ matchId, match, toast }) {
@@ -331,6 +261,7 @@ function BroadcastPanel({ links = null, yt, engine, busy, matchId, matchName, ma
             {openStream && connected && <button type="button" className="icon-btn icon-btn--sm" disabled={busy || !yt.updateSettings} onClick={() => setEditOpen(true)} title="YouTube ayarlarını düzenle: başlık, açıklama, gizlilik, etiketler"><Icon name="pencil" size={13} /></button>}
           </header>
           {yt.config.loading ? <p className="st-hint">Kanal bağlantısı denetleniyor…</p> : <YoutubeConnect yt={yt} busy={busy || encodingNow} toast={toast} ask={ask} />}
+          <OtherChannelNote other={yt.otherStream} />
           {connected && (
             <>
               {!encodingNow

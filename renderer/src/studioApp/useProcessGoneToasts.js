@@ -8,6 +8,7 @@ const KIND = { GPU: "Ekran kartı (grafik) süreci", renderer: "Arayüz süreci"
 export function processGoneText(e) {
   const who = KIND[e?.type] || (e?.type ? `${e.type} süreci` : "Bir süreç");
   if (e?.kind === "unclean-exit") return "Önceki oturum beklenmedik şekilde kapanmıştı (günlüğe yazıldı).";
+  if (e?.kind === "hang") return "Arayüz bir süre yanıt vermedi; süresi çökme günlüğüne yazıldı (Ayarlar › Performans).";
   const why = { crashed: "çöktü", oom: "bellek yetmedi", "launch-failed": "başlatılamadı", "integrity-failure": "bütünlük hatası", "abnormal-exit": "beklenmedik şekilde kapandı" }[e?.reason] || e?.reason || "kapandı";
   return `${who} ${why}${e?.exitCode != null ? ` (kod ${e.exitCode})` : ""}. Ayrıntı: Ayarlar › Performans › Çökme günlüğü.`;
 }

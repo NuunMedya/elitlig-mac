@@ -19,6 +19,7 @@ import { keepIfSame } from "../../lib/perf/same";
 export function useYoutube(matchId, { encodingLive }) {
   const [config, setConfig] = useState({ loading: true, configured: false, privacy: "public" });
   const [stream, setStream] = useState(null);
+  const [otherStream, setOtherStream] = useState(null); // aynı maç başka bir kanalda yayında (2.37.0)
   const [privacy, setPrivacy] = useState("public");
 
   const [connecting, setConnecting] = useState(false);
@@ -46,6 +47,7 @@ export function useYoutube(matchId, { encodingLive }) {
    */
   const connect = useCallback(async ({ switching = false } = {}) => {
     const prevChannel = switching ? configRef.current?.channel || null : null;
+    const prevAccount = switching ? { scope: configRef.current?.scope || null, connectedAt: configRef.current?.connectedAt || null } : null;
     const data = await api.must(api.connectYoutube(), "YouTube bağlantısı başlatılamadı.");
     if (!data?.auth_url) throw new Error("Sunucu giriş adresi vermedi.");
     await window.elitlig?.app?.openExternal?.(data.auth_url);
@@ -54,7 +56,7 @@ export function useYoutube(matchId, { encodingLive }) {
     const poll = async () => {
       if (!mounted.current) return;
       const c = await loadConfig();
-      if (connectDone(c, { switching, prevChannel })) { setConnecting(false); return; }
+      if (connectDone(c, { switching, prevChannel, prevAccount })) { setConnecting(false); return; }
       if (Date.now() > until) { setConnecting(false); return; }
       setTimeout(poll, 3000);
     };
@@ -72,12 +74,13 @@ export function useYoutube(matchId, { encodingLive }) {
   const refresh = useCallback(async () => {
     if (!matchId) return null;
     const r = await api.getMatchStream(matchId);
-    if (r.ok) setStream(keepIfSame(r.data?.live_stream ?? null));
+    if (r.ok) { setStream(keepIfSame(r.data?.live_stream ?? null)); setOtherStream(keepIfSame(r.data?.other_stream ?? null)); }
     return r.ok ? r.data?.live_stream ?? null : null;
   }, [matchId]);
 
   // Maç değişince bir kez; görüntü giderken 30 sn'de bir (kota).
-  useEffect(() => { setStream(null); if (config.configured) refresh(); }, [config.configured, refresh]);
+  // Kanal değişince de: önceki kanalın yayını bu kanalın yayını gibi görünmesin.
+  useEffect(() => { setStream(null); setOtherStream(null); if (config.configured) refresh(); }, [config.configured, config.channel?.id, config.scope, refresh]);
   useEffect(() => {
     if (!config.configured || !encodingLive) return undefined;
     const t = setInterval(refresh, 30_000);
@@ -85,8 +88,8 @@ export function useYoutube(matchId, { encodingLive }) {
   }, [config.configured, encodingLive, refresh]);
 
   /** Yayını aç: settings (pencereden) varsa onunla, yoksa yalnız gizlilik. */
-  const open = useCallback(async (settings) => {
-    const body = settings ? startBody(settings) : { privacy };
+  const open = useCallback(async (settings, { allowOtherChannel = false } = {}) => {
+    const body = { ...(settings ? startBody(settings) : { privacy }), ...(allowOtherChannel ? { allow_other_channel: true } : {}) };
     const s = await api.must(api.createMatchStream(matchId, body), "YouTube yayını açılamadı.");
     setStream(s);
     if (body.privacy) setPrivacy(body.privacy);
@@ -115,5 +118,5 @@ export function useYoutube(matchId, { encodingLive }) {
     return s;
   }, [matchId]);
 
-  return { config, stream, privacy, setPrivacy, refresh, open, end, connect, disconnect, connecting, reloadConfig: loadConfig, loadDraft, updateSettings, matchId };
+  return { config, stream, otherStream, privacy, setPrivacy, refresh, open, end, connect, disconnect, connecting, reloadConfig: loadConfig, loadDraft, updateSettings, matchId };
 }

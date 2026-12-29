@@ -139,6 +139,8 @@ contextBridge.exposeInMainWorld("elitlig", {
       if (bytes && bytes.byteLength) ipcRenderer.send("studio:chunk", bytes);
     },
     stop: () => ipcRenderer.invoke("studio:stop"),
+    /** Süren oturum (arayüz çökmesinden sonra devralma) | null. */
+    session: () => ipcRenderer.invoke("studio:session"),
     // start({ …, backupUrl?, keepDisplayAwake? }) — backupUrl: yedek giriş adresi (YouTube backup ingest).
     // status: { state, message, rtmp, reconnects, ingest, sentKbps, lastError, network: { state, attempt, … } }
     onStatus: on("studio:status"),

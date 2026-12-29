@@ -62,7 +62,7 @@ export function statusKeyOf(p) {
     n ? `${n.state}|${n.publisher || ""}|${n.dropping ? 1 : 0}|${n.reconnects || 0}` : ""].join("§");
 }
 
-export function useEngine({ getVideoTrack, getAudioTrack, getCanvas = null, subscribeFrames = null, getRemoteEncoder = null, getDrawStats = null, onError }) {
+export function useEngine({ getVideoTrack, getAudioTrack, getCanvas = null, subscribeFrames = null, getRemoteEncoder = null, getDrawStats = null, onError, resumeKey = null, onResume = null }) {
   const [status, setStatusState] = useState({ state: "idle" });
   // 2.35.0: ana süreç kodlayıcı durumunu SANİYEDE BİR yollar (fps, bit hızı, gönderim sayaçları).
   // Her birini kök duruma yazmak bütün stüdyo ağacını saniyede bir yeniden çiziyordu. Artık
@@ -318,7 +318,8 @@ export function useEngine({ getVideoTrack, getAudioTrack, getCanvas = null, subs
       : { pipeline: "legacy" };
     const opts = { url: url || null, ...(url && backupUrl ? { backupUrl } : {}), keepDisplayAwake: keepDisplayAwake !== false, width: preset.width, height: preset.height, fps: preset.fps, videoBitrateKbps: preset.videoBitrateKbps, audioBitrateKbps, mimeType, ...extra, ...wcInfo, ...(matchId ? { matchId, matchName: matchName || null } : {}), ...(lr ? { localRecord: lr } : {}) };
     setStatus({ state: "starting" });
-    const res = await s.start(opts);
+    startingRef.current = true;
+    const res = await Promise.resolve(s.start(opts)).finally(() => { startingRef.current = false; });
     if (!res?.ok) {
       setStatus({ state: "failed", message: res?.error?.message });
       throw new Error(res?.error?.message || "Kodlayıcı başlatılamadı.");
@@ -337,6 +338,52 @@ export function useEngine({ getVideoTrack, getAudioTrack, getCanvas = null, subs
     if (!url) setSince((v) => v ?? Date.now());
     return res;
   }, [startRecorder, getCanvas, subscribeFrames]);
+
+  /**
+   * 2.37.0 — ARAYÜZ ÇÖKMESİ: ana süreç yayını (ffmpeg, RTMP bağlantısı) ayakta tutar ama yeniden
+   * yüklenen arayüz kaydediciyi kurmuyordu; yayına görüntü gitmiyor, bir süre sonra düşüyordu.
+   * Açılışta süren oturum varsa ve aynı maça aitse program görüntüsü hazır olunca devralınır:
+   * kodlama yolu yeniden yoklanır, kodlayıcı yeni başlıkla sürer (YouTube bağlantısı kopmaz).
+   */
+  const resumeCb = useRef(null);
+  resumeCb.current = onResume;
+  const resumeKeyRef = useRef(resumeKey);
+  resumeKeyRef.current = resumeKey;
+  const startingRef = useRef(false);
+  useEffect(() => {
+    let live = true;
+    let timer = null;
+    const wait = (ms) => new Promise((r) => { timer = setTimeout(r, ms); });
+    (async () => {
+      const s = studio();
+      const ses = await Promise.resolve(s?.session?.()).catch(() => null);
+      if (!live || !ses || optsRef.current || (ses.opts?.matchId ?? null) !== (resumeKeyRef.current ?? null)) return;
+      const ready = () => Boolean(getCanvas?.()) && Number(getDrawStats?.()?.fps) > 0;
+      for (let i = 0; i < 60 && live && !ready(); i += 1) await wait(500);
+      if (!live || optsRef.current || startingRef.current) return;
+      const o = ses.opts;
+      let videoCopy = false;
+      if (o.videoCopy && getCanvas && subscribeFrames) {
+        const probe = await probeWebCodecs({ width: o.width, height: o.height, fps: o.fps, videoBitrateKbps: o.videoBitrateKbps, audioBitrateKbps: o.audioBitrateKbps, allowSoftware: true }).catch(() => ({ ok: false }));
+        if (!live || optsRef.current || startingRef.current) return;
+        if (probe.ok) { videoCopy = true; wcConfigRef.current = probe.config; wcAudioConfigRef.current = probe.audioConfig || null; }
+      }
+      pipelineRef.current = videoCopy ? "webcodecs" : "legacy";
+      optsRef.current = o;
+      setMode(ses.live ? "live" : "rehearsal");
+      setSince(ses.startedAt);
+      setLocalPath(ses.localPath || null);
+      setStatus(ses.status || { state: ses.live ? "connecting" : "recording" });
+      lastRestartRef.current = Date.now();
+      const ok = await Promise.resolve(s.restartEncoder?.("RENDERER_RELOAD", { videoCopy })).catch(() => false);
+      // Kodlayıcı şu an yeniden başlıyorsa (false) kaydedici hemen kurulur; ilk başlığı o bekliyor.
+      if (!ok && live && optsRef.current && !recRef.current && !wcRef.current) startRef.current?.();
+      if (live) resumeCb.current?.();
+    })();
+    return () => { live = false; clearTimeout(timer); };
+    // Yalnız açılışta bir kez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Tanılama: kodlama yolunun anlık sayaçları (Yayın tanılama penceresi, günlük). */
   const getEncodeStats = useCallback(() => {

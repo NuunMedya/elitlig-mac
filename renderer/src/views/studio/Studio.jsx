@@ -76,6 +76,7 @@ import { getMacros, macroForCombo } from "./shortcuts/macros";
 import { fireMacroButton } from "./shortcuts/wGenel";
 import { bugVariantOf, drawBug, useCanvasImage, useCompositor } from "./useCompositor";
 import { drawScene } from "./draw";
+import { YOUTUBE_SECTION, YoutubeChip } from "./youtube/YoutubeAccount";
 import { useEngine } from "./useEngine";
 import { useYoutube } from "./useYoutube";
 import { useReplays } from "./useReplays";
@@ -490,7 +491,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
 
   /* ───────── kodlayıcı ve YouTube ───────── */
   const onEngineError = useCallback((m) => toast(m, { tone: "error", timeout: 6000 }), [toast]);
-  const engine = useEngine({ getVideoTrack: comp.getVideoTrack, getAudioTrack: mixer.audioTrack, getCanvas: comp.getCanvas, subscribeFrames: comp.subscribeFrames, getRemoteEncoder: comp.getRemoteEncoder, getDrawStats: comp.getStats, onError: onEngineError });
+  const engine = useEngine({ getVideoTrack: comp.getVideoTrack, getAudioTrack: mixer.audioTrack, getCanvas: comp.getCanvas, subscribeFrames: comp.subscribeFrames, getRemoteEncoder: comp.getRemoteEncoder, getDrawStats: comp.getStats, onError: onEngineError, resumeKey: matchId, onResume: () => { mixer.resume(); toast("Arayüz yeniden açıldı; yayın kaldığı yerden sürüyor.", { tone: "success", timeout: 7000 }); } });
   engineStatusRef.current = engine.status;
   engineGetStatusRef.current = engine.getStatus;
   // Tanılama kancası (geliştirici konsolu / ölçüm): çizim + kodlama sayaçları.
@@ -515,7 +516,15 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     if (!matchId) { toast("Önce Maç yönetimi sekmesinden maç aç.", { tone: "warn" }); return; }
     setBusy(true);
     try {
-      const open = reusableStream(yt.stream) ? yt.stream : await yt.open(ytSettings || undefined);
+      let open = reusableStream(yt.stream) ? yt.stream : null;
+      if (!open) {
+        try { open = await yt.open(ytSettings || undefined); } catch (e) {
+          // Aynı maç başka bir kanalda yayında: bilerek ikinci yayın açılabilir.
+          if (e?.code !== "YOUTUBE_OTHER_CHANNEL_ACTIVE") throw e;
+          if (!(await ask({ title: "Maç başka bir kanalda yayında", message: `${e.message} Yine de bu kanalda ikinci bir yayın açılsın mı?`, confirmLabel: "İkinci yayını aç", danger: true }))) return;
+          open = await yt.open(ytSettings || undefined, { allowOtherChannel: true });
+        }
+      }
       const url = ingestUrl(open);
       if (!url) throw new Error("YouTube yayın adresi alınamadı.");
       await begin(url, backupIngestUrl(open));
@@ -1875,6 +1884,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const settingsProps = {
     settings, set: setSetting, prefs, setPref, led, scenes: sceneList, engine, toast, rail, railCtx, hasModes, brandRef,
     extraSections: settingsExtra, dock, setDock, resetDock, dockDefs, renderRail: railBoardEditor,
+    youtube: { yt, encoding: engine.active, toast, ask },
     onProfileApplied, canReload: !onAir, RoutePicker, audio: mixer,
     // [2.33] Tekrar panelinden Ayarlar › Tekrar'a taşınanlar (açılar, sahneler, oynatma, katmanlar)
     replayTools: {
@@ -1900,6 +1910,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const ccSections = [
     ccPanel("yayin", "yayin", { kw: ["youtube", "rtmp", "prova", "kayıt", "kalite", "bit hızı", "kodlayıcı", "başlat"] }),
     ccPanel("bolumler", "yayin", { kw: ["youtube", "bölüm", "işaret"] }),
+    ccSettings(YOUTUBE_SECTION.key, "yayin", YOUTUBE_SECTION.label, YOUTUBE_SECTION.icon, ["youtube", "giriş", "çıkış", "kanal", "hesap"]),
     ccSettings("yayin", "yayin", "Yayın ayarları · kodlama", "sliders", ["çözünürlük", "fps", "kodlayıcı", "anahtar kare"]),
     ccSettings("kayit", "yayin", "Kayıt ayarları", "download", ["yerel kayıt", "kalite", "klasör"]),
     ccSettings(COVER_SECTION.key, "yayin", COVER_SECTION.label, COVER_SECTION.icon, ["kapak", "küçük resim"]),
@@ -1966,6 +1977,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
         <StatusPill state={st.state} since={engine.since} />
         <HealthChip status={st} getStatus={engine.getStatus} getEngineInfo={comp.getEngineInfo} getStats={comp.getStats} getEncodeStats={engine.getEncodeStats} targetFps={preset.fps} encoding={onAir} goalStress={goalStress.last} goalMeasuring={goalStress.measuring} />
         <span className="st-top__spacer" />
+        <YoutubeChip config={yt.config} onOpen={() => openSettings(YOUTUBE_SECTION.key)} />
         <OutMuteButton hotkey={settings.hotkeys?.outMute?.[0] ? keyText(settings.hotkeys.outMute[0]) : null} />
         <LayoutToolbar edit={lay.edit} setEdit={lay.setEdit} ctrlRef={lay.ctrlRef} preset={lay.layout.preset} onSettings={() => openSettings("yerlesim")} />
         {!railHasGoLive && (

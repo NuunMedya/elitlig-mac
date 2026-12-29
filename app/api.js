@@ -81,7 +81,7 @@ const buildUrl = (origin, pathname, query) => {
 
 const cacheName = (key) => `${crypto.createHash("sha1").update(key).digest("hex")}.json`;
 
-function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeoutMs = 20000, onUnauthorized = () => {} }) {
+function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeoutMs = 20000, installId = null, onUnauthorized = () => {} }) {
   const events = new EventEmitter();
   const cacheDir = path.join(dataDir, "cache");
   const outboxFile = path.join(dataDir, "outbox.json");
@@ -121,6 +121,7 @@ function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeou
       Accept: "application/json",
       "X-Client-Platform": "desktop",
       "User-Agent": userAgent,
+      ...(installId ? { "X-Elitlig-Install": installId } : {}), // kurulum başına YouTube kanalı (installId.js)
     };
     if (session?.token) headers.Authorization = `Bearer ${session.token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -188,7 +189,7 @@ function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeou
    */
   async function upload(pathname, { body, contentType }, { timeout = 180000 } = {}) {
     const session = sessionStore.load();
-    const headers = { Accept: "application/json", "X-Client-Platform": "desktop", "User-Agent": userAgent, "Content-Type": contentType };
+    const headers = { Accept: "application/json", "X-Client-Platform": "desktop", "User-Agent": userAgent, "Content-Type": contentType, ...(installId ? { "X-Elitlig-Install": installId } : {}) };
     if (session?.token) headers.Authorization = `Bearer ${session.token}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);

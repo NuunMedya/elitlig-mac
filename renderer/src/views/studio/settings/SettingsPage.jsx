@@ -34,6 +34,7 @@ import UploadLog from "../modes/UploadLog";
 import "./settings.css";
 import "../dock/dock.css";
 import VarThemeSection, { VAR_THEME_SECTION } from "./VarThemeSection"; // [var-tema]
+import { YOUTUBE_SECTION, YoutubeAccountSection } from "../youtube/YoutubeAccount";
 import CoverSection, { COVER_SECTION } from "../youtube/cover/CoverSection"; // [kapak]
 
 export const SETTINGS_GROUPS = [
@@ -46,6 +47,7 @@ export const SETTINGS_GROUPS = [
 ];
 export const SETTINGS_SECTIONS = [
   { key: "yayin", label: "Yayın", icon: "broadcast", group: "genel" },
+  { ...YOUTUBE_SECTION, group: "genel" }, // 2.37.0: giriş / kanal değiştir / çıkış
   { key: "kayit", label: "Kayıt", icon: "download", group: "genel" },
   { ...COVER_SECTION, group: "genel" }, // [kapak] Ayarlar › Genel › YouTube kapağı
   { key: "tekrar", label: "Tekrar", icon: "repeat", group: "genel" },
@@ -154,7 +156,7 @@ function RailManager({ rail, scenes, ctx = null }) {
 function SettingsPage({
   section, onSection, settings, set, onReset, prefs, setPref, led, scenes, engine, onClose, toast, rail = null, hasModes = false, brandRef = null,
   railCtx = null, extraSections = [], dock = null, setDock = null, resetDock = null, dockDefs = {}, onProfileApplied = null, canReload = true, RoutePicker = null, audio = null,
-  renderRail = null, embedded = false, replayTools = null,
+  renderRail = null, embedded = false, replayTools = null, youtube = null,
 }) {
   const allSections = [...SETTINGS_SECTIONS, ...extraSections.map((x) => ({ group: "panel", ...x }))];
   const enc = prefs.encoding;
@@ -341,6 +343,8 @@ function SettingsPage({
     );
   } else if (section === COVER_SECTION.key) { // [kapak]
     body = <CoverSection toast={toast} />;
+  } else if (section === YOUTUBE_SECTION.key) {
+    body = youtube ? <YoutubeAccountSection {...youtube} /> : null;
   } else if (section === VAR_THEME_SECTION.key) { // [var-tema]
     body = <VarThemeSection prefs={prefs} setPref={setPref} />;
   } else if (section === "gecis") {

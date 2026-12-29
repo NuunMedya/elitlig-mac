@@ -12,6 +12,7 @@ import "./styles.css";
 
 const ledOutput = window.location.hash === "#led-output";
 const LedOutput = lazy(() => import("./views/studio/led/LedOutput"));
+document.documentElement.dataset.product = "studio";
 const StudioApp = lazy(() => import("./studioApp/StudioApp"));
 
 document.documentElement.dataset.window = ledOutput ? "led" : "main";
