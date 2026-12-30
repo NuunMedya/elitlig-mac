@@ -15,7 +15,7 @@ import { THEME_GROUPS } from "../../../../lib/studio/panorama/themeCatalog";
 import { EDITOR_SECTIONS } from "../../../../lib/studio/panorama/themeSchema";
 import { BUNDLED_FONT_NAMES } from "../../../../lib/studio/fonts";
 import { LogoField, imageToData, useSystemFonts } from "../BrandPanel";
-import { clearThumb, demoSnapshot, drawDemoFrame, themeThumb } from "./themePreview";
+import { demoLogoReady, clearThumb, demoSnapshot, drawDemoFrame, themeThumb } from "./themePreview";
 import { useRegi } from "./RegiCtx";
 
 const COLOR_LABELS = [["primary", "Ana renk"], ["secondary", "İkincil"], ["accent", "Vurgu"], ["accent2", "2. vurgu"], ["text", "Metin"], ["background", "Zemin"], ["panel", "Kart / panel"], ["live", "CANLI rozeti"]];
@@ -24,7 +24,7 @@ export function Thumb({ brand }) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let dead = false;
-    const h = (window.requestIdleCallback || ((f) => setTimeout(f, 30)))(() => { if (!dead) setSrc(themeThumb(brand)); });
+    const h = (window.requestIdleCallback || ((f) => setTimeout(f, 30)))(() => demoLogoReady().then(() => { if (!dead) setSrc(themeThumb(brand)); }), { timeout: 400 });
     return () => { dead = true; (window.cancelIdleCallback || clearTimeout)(h); };
   }, [brand]);
   return src ? <img src={src} alt="" /> : <i className="pr-thumb__ph" style={{ background: `linear-gradient(135deg, ${brand.colors.background}, ${brand.colors.primary})` }} />;

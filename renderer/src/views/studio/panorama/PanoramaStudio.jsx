@@ -425,7 +425,7 @@ export default function PanoramaStudio({ go, onSwitchMode }) {
   /* ── grafik anlık görüntüsü ── */
   const defaultLogo = useCanvasImage(logoInline, { inline: true });
   const themeLogo = useCanvasImage(tokens.logo || null, { inline: /^data:/.test(tokens.logo || "") });
-  const branding = useMemo(() => ({ ...DEFAULT_BRANDING, primary: tokens.primary, secondary: tokens.secondary, accent: tokens.accent, name: brand.title || pano.title || DEFAULT_BRANDING.name }), [tokens, brand.title, pano.title]);
+  const branding = useMemo(() => ({ ...DEFAULT_BRANDING, primary: tokens.primary, secondary: tokens.secondary, accent: tokens.accent, skin: tokens.skin || "klasik", name: brand.title || pano.title || DEFAULT_BRANDING.name }), [tokens, brand.title, pano.title]);
   const engineRef = useRef({ active: false });
   const snapshot = useMemo(() => buildPanoramaSnapshot({
     branding, theme: pano.theme, brand, angles: pano.angles, sources: pano.sources, card, cardSince: pano.playlist.startedAt, prev,
@@ -637,7 +637,7 @@ export default function PanoramaStudio({ go, onSwitchMode }) {
   const applyTpl = async (t) => {
     if (engine.active && !(await ask({ title: "Şablonu uygula", message: "Yayın sürüyor. Açılar ve kartlar değişecek; program ilk açıya geçer. Devam edilsin mi?", confirmLabel: "Uygula" }))) return;
     const r = applyTemplate(t, pano.sources);
-    setPano((p) => normalizePanoramaState({ ...p, ...r, templateKey: t.key, brandId: /^th_/.test(p.brandId) ? `th_${r.theme}` : p.brandId, programId: r.angles[0]?.id, previewId: r.angles[1]?.id || r.angles[0]?.id, playlist: { ...r.playlist, startedAt: Date.now() } }));
+    setPano((p) => normalizePanoramaState({ ...p, ...r, templateKey: t.key, brandId: /^th_(?!pk_)/.test(p.brandId) ? `th_${r.theme}` : p.brandId, programId: r.angles[0]?.id, previewId: r.angles[1]?.id || r.angles[0]?.id, playlist: { ...r.playlist, startedAt: Date.now() } }));
     toast(`“${t.name}” şablonu uygulandı.`, { tone: "success", timeout: 2500 });
   };
   const selectBrand = useCallback((id) => setPano((p) => ({ ...p, brandId: id, theme: BUILTIN_BRANDS.find((b) => b.id === id)?.theme || p.theme })), [setPano]);

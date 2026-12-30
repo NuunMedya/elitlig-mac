@@ -31,7 +31,7 @@ import { normalizeNotices } from "./drawEvents";
 import { themedScreen } from "./drawScreens";
 import { drawLedBoard } from "./drawLed";
 import { drawInfoCard, infoVisible } from "./drawInfo";
-import { SPONSOR_LOWER_H, drawSponsorMedia, sponsorVisible } from "./drawSponsor";
+import { drawSponsorMedia, sponsorBand, sponsorHides, sponsorVisible } from "./drawSponsor";
 import { drawPanorama } from "../panorama/draw"; // [panorama] maç seçmeden içerik kartları
 
 const STAGE_W = 1920;
@@ -137,7 +137,7 @@ export function drawVariant(ctx, E, snap, { lift = 0 } = {}) {
   // Temalı skorbord: üç küçük biçimin üçü de temayı giyer.
   const bugTheme = normalizeThemes(snap.themes).scorebug;
   if (bugTheme !== "klasik" && (v === "scoreboard" || v === "scoreboardv2" || v === "bottomboard")) return drawThemedBug(ctx, E, snap, bugTheme, { lift });
-  if (bugTheme !== "klasik" && SCREENS[v]) {
+  if ((bugTheme !== "klasik" || snap.package) && SCREENS[v]) {
     const [kind, second] = SCREENS[v];
     const s = themedScreen(E, snap, bugTheme, kind, { second });
     return panel(ctx, E, dataKey("scr", bugTheme, v, staticMatch(m), kind === "pre" ? 0 : snap.timeline, readyKey(E, baseUrls(E, snap))), s.size, s.paint, { since, y: s.y });
@@ -211,7 +211,7 @@ function drawLayers(ctx, frame, snap, layers) {
   }
   if (layers.subtitle) {
     const Et = envFor(E, elementBranding(snap, "lowerThird"));
-    if (themes.ticker === "klasik") drawTicker(ctx, Et, snap); else drawThemedTicker(ctx, Et, snap, themes.ticker);
+    if (themes.ticker === "klasik" && !snap.package) drawTicker(ctx, Et, snap); else drawThemedTicker(ctx, Et, snap, themes.ticker);
   }
   ctx.restore();
 }
@@ -266,8 +266,9 @@ export function drawGraphics(ctx, frame, snap0) {
   const full = sponsor?.format === "fullscreen" && imgReady(getImage(sponsor.src));
   // Sponsor alt bandı altyazının yerini alır; diğer alt grafikler onun üstüne çıkar.
   if (lower) layers.subtitle = false;
+  if (full && sponsorHides(sponsor)) { layers.variant = null; layers.subtitle = false; layers.interviewBand = false; }
   const tt = normalizeThemes(snap.themes).ticker;
-  layers.lift = lower ? SPONSOR_LOWER_H : layers.subtitle ? (tt === "klasik" ? TICKER_LIFT : themedTickerLift(tt)) : 0;
+  layers.lift = lower ? sponsorBand(sponsor, getImage(sponsor.src)) : layers.subtitle ? (tt === "klasik" && !snap.package ? TICKER_LIFT : themedTickerLift(tt)) : 0;
   // Gol kartı açıkken skorbordun altındaki gol yazısı tekrar etmez.
   const goal = !snap.hideScorebug && !full && goalVisible(snap.goal, now) ? snap.goal : null;
   if (snap.goal && snap.event?.kind === "goal") snap = noEvent(snap);

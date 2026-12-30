@@ -6,7 +6,7 @@ import { CARD_LOOKS } from "../../../../lib/studio/panorama/drawShow";
 import { CARD_HEADS } from "../../../../lib/studio/panorama/themeSchema";
 import { LIB_GROUPS, buildLibrary, cardMissing, searchLibrary } from "../../../../lib/studio/panorama/library";
 import { airCard, makeCard, normalizeCard } from "../../../../lib/studio/panorama/model";
-import { BUILTIN_BRANDS, THEME_GROUPS, THEMES } from "../../../../lib/studio/panorama/brands";
+import { BUILTIN_BRANDS, THEMES } from "../../../../lib/studio/panorama/brands";
 import { gfxId, toggleLower, toggleTitle } from "../../../../lib/studio/panorama/gfx";
 import { mediaSceneId } from "../../../../lib/studio/panorama/mediaBin";
 import { webSceneOf } from "../../../../lib/studio/panorama/webScenes";
@@ -126,21 +126,30 @@ function TextPanel({ openFull }) {
 }
 
 /* ───────── Görünüm ───────── */
+/** Görünüm: maç yayınındaki dokuz grafik paketi + kullanıcının kendi görünümleri; eski temalar kapalı başlıkta. */
+const PACKS = BUILTIN_BRANDS.filter((b) => b.theme.startsWith("pk_"));
+const OLD = BUILTIN_BRANDS.filter((b) => !b.theme.startsWith("pk_"));
+const hintOf = (b) => THEMES.find((t) => t.key === b.theme)?.hint || "";
 function LookPanel({ openFull, ui }) {
   const R = useRegi();
-  const own = R.brands.length > 0;
   const cur = R.pano.brandId;
-  const [g, setG] = useState(() => (own && R.brands.some((b) => b.id === cur) ? "own" : THEMES.find((t) => `th_${t.key}` === cur)?.group || THEME_GROUPS[0][0]));
-  const list = g === "own" ? R.brands : BUILTIN_BRANDS.filter((b) => THEMES.find((t) => t.key === b.theme)?.group === g);
   const presets = R.presetData.list;
+  const [old, setOld] = useState(() => OLD.some((b) => b.id === cur));
+  const Gallery = ({ list, label }) => (
+    <div className="sh-lib is-looks" role="radiogroup" aria-label={label}>
+      {list.map((b) => <button key={b.id} type="button" role="radio" aria-checked={b.id === cur} title={hintOf(b)} className={b.id === cur ? "is-on" : ""} onClick={() => R.selectBrand(b.id)}><Thumb brand={b} /><span>{b.name.replace(" (paket)", "")}</span></button>)}
+    </div>
+  );
+  const custom = () => openFull("tema");
   return (
     <>
-      {presets.length > 0 && <><h5>Hazır programların</h5><div className="sh-kinds">{presets.slice(0, 8).map((p) => <button key={p.id} type="button" className={p.id === R.pano.presetId ? "is-on" : ""} onClick={() => ui.loadPreset(p)}>{p.name}</button>)}</div></>}
-      <div className="sh-tabs" role="group" aria-label="Tema türü">{[...(own ? [["own", "Benimkiler"]] : []), ...THEME_GROUPS].map(([k, l]) => <button key={k} type="button" className={g === k ? "is-on" : ""} aria-pressed={g === k} onClick={() => setG(k)}>{l}</button>)}</div>
-      <div className="sh-lib" role="radiogroup" aria-label="Yayının teması">
-        {list.map((b) => <button key={b.id} type="button" role="radio" aria-checked={b.id === cur} className={b.id === cur ? "is-on" : ""} onClick={() => R.selectBrand(b.id)}><Thumb brand={b} /><span>{b.name}</span></button>)}
-      </div>
-      <div className="sh-row"><button type="button" className="sh-b" onClick={() => openFull("tema")}>Renk ve logo</button><button type="button" className="sh-b" onClick={() => openFull("hazir")}>Hazır programlar</button></div>
+      <p className="sh-lead">Bir görünüm seç; zemin, yazılar, kartlar ve bant birlikte değişir.</p>
+      {R.brands.length > 0 && <><h5>Benim görünümlerim</h5>{Gallery({ list: R.brands, label: "Benim görünümlerim" })}<h5>Grafik paketleri</h5></>}
+      {Gallery({ list: PACKS, label: "Grafik paketleri" })}
+      <Wide onClick={custom}>Renkleri ve logoyu değiştir</Wide>
+      {presets.length > 0 && <><h5>Kayıtlı programlar</h5><div className="sh-kinds">{presets.slice(0, 8).map((p) => <button key={p.id} type="button" className={p.id === R.pano.presetId ? "is-on" : ""} onClick={() => ui.loadPreset(p)}>{p.name}</button>)}</div></>}
+      <details className="sh-more" open={old} onToggle={(e) => setOld(e.currentTarget.open)}><summary>Önceki temalar ({OLD.length})</summary>{old && Gallery({ list: OLD, label: "Önceki temalar" })}</details>
+      <Wide onClick={() => openFull("hazir")}>Programları kaydet ve yönet</Wide>
     </>
   );
 }

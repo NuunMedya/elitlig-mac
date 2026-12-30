@@ -10,6 +10,9 @@ export const INFO_TYPES = Object.freeze([
   T("mac", "matchCards", "Maçın kartları", "flag"),
   T("mac", "h2h", "Aralarındaki maçlar", "swap", { scene: "h2h" }),
   T("mac", "compare", "Takım karşılaştırma", "columns"),
+  T("mac", "matchStats", "Maçın istatistikleri", "overview"),
+  T("mac", "duel", "İki takımın golcüleri", "users"),
+  T("mac", "rivals", "İki takımın sıralaması", "list"),
   T("oyuncu", "player", "Oyuncu kartı", "user", { need: "player", scene: "oyuncu_profili" }),
   T("oyuncu", "playerForm", "Son maçları", "activity", { need: "player", scene: "oyuncu_form" }),
   T("oyuncu", "playerGoals", "Gollerini nasıl attı", "target", { need: "player", scene: "oyuncu_gol_turleri" }),
@@ -18,6 +21,7 @@ export const INFO_TYPES = Object.freeze([
   T("takim", "last5", "Son 5 maçı", "list", { need: "team", scene: "takim_profili" }),
   T("takim", "teamNext", "Fikstürü", "calendar", { need: "team", scene: "takim_fikstur" }),
   T("takim", "teamScorers", "Golcüleri", "ball", { need: "team" }),
+  T("takim", "teamAssists", "Asist yapanları", "users", { need: "team" }),
   T("lig", "table", "Puan durumu", "list"),
   T("lig", "form", "Form tablosu", "activity"),
   T("lig", "fixtures", "Sıradaki maçlar", "calendar"),
@@ -26,12 +30,26 @@ export const INFO_TYPES = Object.freeze([
   T("lig", "defence", "En iyi savunmalar", "shield"),
   T("lig", "streaks", "Yenilmezlik serileri", "zap", { scene: "seriler" }),
   T("lig", "topMatches", "En gollü maçlar", "star", { scene: "en_gollu_maclar" }),
+  T("lig", "today", "Bugünün maçları", "calendar"),
+  T("lig", "race", "Zirve yarışı", "trophy"),
+  T("lig", "bigWins", "En farklı galibiyetler", "zap"),
+  T("lig", "numbers", "Rakamlarla lig", "overview"),
+  T("lig", "cleanSheets", "Gol yemeden bitirenler", "shield", { scene: "gol_yemeyenler" }),
+  T("lig", "fairPlay", "Fair play tablosu", "check", { scene: "fair_play" }),
   T("siralama", "scorers", "Gol krallığı", "ball"),
   T("siralama", "assists", "Asist krallığı", "users"),
   T("siralama", "contributions", "Gol ve asist toplamı", "star", { scene: "gol_katkisi" }),
   T("siralama", "saves", "Kurtarış krallığı", "shield", { scene: "kurtaris_kralligi" }),
   T("siralama", "ratings", "Maç puanı ortalaması", "activity", { scene: "puan_ortalamasi" }),
   T("siralama", "cards", "En çok kart görenler", "flag", { scene: "kart_kralligi" }),
+  T("siralama", "mvp", "En değerliler", "star"),
+  T("siralama", "goalRate", "Maç başına gol", "target"),
+  T("siralama", "weekly", "Haftanın enleri", "sparkles"),
+  T("siralama", "chances", "En çok pozisyon yaratanlar", "zap", { scene: "pozisyon_kralligi" }),
+  T("siralama", "duels", "İkili mücadele liderleri", "users", { scene: "ikili_mucadele_kralligi" }),
+  T("siralama", "aerials", "Hava topu liderleri", "activity", { scene: "hava_topu_kralligi" }),
+  T("siralama", "blocks", "Kritik müdahaleler", "shield", { scene: "blok_kralligi" }),
+  T("siralama", "caps", "En çok maça çıkanlar", "user", { scene: "en_cok_mac" }),
 ]);
 export const infoType = (k) => INFO_TYPES.find((t) => t.key === k) || null;
 
@@ -96,6 +114,67 @@ export function buildInfoCard(type, { data = null, scene = null, live = null, te
     case "matchCards": {
       const list = eventRows(live, type === "matchGoals" ? ["goal"] : ["yellow", "red"]);
       return list.length ? { kind: "leaders", title: infoType(type).label, sub: type === "matchGoals" ? `${live.score?.home ?? 0} – ${live.score?.away ?? 0}` : "", even: true, rows: list } : null;
+    }
+    case "matchStats": {
+      const count = (home, re, no = null) => (live?.events || []).filter((ev) => { const c = String(ev.olay_kodu || "").toUpperCase(); return re.test(c) && !(no && no.test(c)) && same(ev.takim_id, home ? homeId : awayId); }).length;
+      const list = [["Kurtarış", /SAVE/], ["Pozisyon", /CHANCE/], ["Kritik müdahale", /BLOCK/], ["Hava topu", /AERIAL/], ["Faul", /FOUL/], ["Sarı kart", /YELLOW/], ["Kırmızı kart", /RED_CARD/]]
+        .map(([label, re]) => ({ label, left: count(true, re), right: count(false, re) })).filter((r) => r.left + r.right > 0).slice(0, 4);
+      return list.length ? { kind: "compare", title: "Maçın istatistikleri", sub: `${live.score?.home ?? 0} – ${live.score?.away ?? 0}`, left: { name: live.homeName, logo: live.homeLogo || rows.find((r) => same(r.teamId, homeId))?.teamLogo || null }, right: { name: live.awayName, logo: live.awayLogo || rows.find((r) => same(r.teamId, awayId))?.teamLogo || null }, rows: list } : null;
+    }
+    case "duel": {
+      const best = (id) => (data?.scorers || []).filter((p) => p.goals > 0 && same(p.teamId, id))[0];
+      const a = best(homeId), b = best(awayId);
+      if (!a || !b) return null;
+      return { kind: "compare", title: "İki takımın golcüleri", sub: league, people: true, left: { name: a.name, image: a.image }, right: { name: b.name, image: b.image }, rows: [["Maç", a.matches, b.matches], ["Gol", a.goals, b.goals], ["Asist", a.assists, b.assists], ["Maç başına gol", a.matches ? a.goals / a.matches : 0, b.matches ? b.goals / b.matches : 0]].map(([label, left, right]) => ({ label, left: Math.round(num(left) * 100) / 100, right: Math.round(num(right) * 100) / 100 })) };
+    }
+    case "rivals": {
+      // İki takımın çevresi: her birinin bir üstü ve bir altı.
+      const at = [homeId, awayId].map((id) => rows.findIndex((r) => same(r.teamId, id)));
+      if (at.some((i) => i < 0)) return null;
+      const list = rows.filter((_, i) => at.some((k) => Math.abs(i - k) <= 1));
+      return { kind: "table", title: "İki takımın sıralaması", sub: league, rows: list.map((r) => ({ rank: r.rank, name: r.teamName, logo: r.teamLogo, played: r.played, diff: r.goalDiff, points: r.points, mark: mark(r.teamId) })) };
+    }
+    case "race": {
+      const top = played.slice(0, 5);
+      return top.length > 1 ? leaders("Zirve yarışı", league, "Puan", top.map((x, i) => ({ name: x.teamName, logo: x.teamLogo, team: i ? (top[0].points - x.points ? `Liderin ${top[0].points - x.points} puan gerisinde` : "Liderle aynı puanda") : `${x.played} maçta ${x.wins} galibiyet`, value: x.points, mark: mark(x.teamId) }))) : null;
+    }
+    case "bigWins": {
+      const diff = (m) => Math.abs(m.homeScore - m.awayScore);
+      const list = (data?.results || []).filter((m) => m.homeScore != null && m.awayScore != null && diff(m) > 1).sort((a, b) => diff(b) - diff(a) || b.homeScore + b.awayScore - a.homeScore - a.awayScore).slice(0, 5);
+      return list.length ? { kind: "matches", title: "En farklı galibiyetler", sub: "Son maçlar", rows: list.map((m) => matchRow(m)) } : null;
+    }
+    case "today": {
+      const list = [...(data?.live || []), ...(data?.fixtures || []), ...(data?.results || [])].filter((m, i, l) => data.today && m.date === data.today && !same(m.id, live?.match?.id) && l.findIndex((x) => same(x.id, m.id)) === i).slice(0, 5);
+      return list.length ? { kind: "matches", title: "Bugünün maçları", sub: league, rows: list.map((m) => matchRow(m)) } : null;
+    }
+    case "numbers": {
+      const goals = rows.reduce((a, r) => a + num(r.goalsFor), 0), games = Math.round(rows.reduce((a, r) => a + num(r.played), 0) / 2);
+      if (!games) return null;
+      const lead = rows[0], atk = [...played].sort((a, b) => b.goalsFor - a.goalsFor)[0], def = [...played].sort((a, b) => a.goalsAgainst / a.played - b.goalsAgainst / b.played)[0], king = (data?.scorers || [])[0];
+      return { kind: "leaders", title: "Rakamlarla lig", sub: league, even: true, rows: [
+        { rank: null, name: "Atılan gol", team: `${games} maçta, maç başına ${dec(goals / games)}`, value: goals },
+        { rank: null, name: "Lider", team: lead.teamName, logo: lead.teamLogo, value: `${lead.points} p` },
+        { rank: null, name: "En golcü takım", team: atk.teamName, logo: atk.teamLogo, value: atk.goalsFor },
+        { rank: null, name: "En az gol yiyen", team: def.teamName, logo: def.teamLogo, value: def.goalsAgainst },
+        ...(king?.goals ? [{ rank: null, name: "Gol kralı", team: king.name, image: king.image, value: king.goals }] : []),
+      ] };
+    }
+    case "cleanSheets": return ranked("Maç");
+    case "fairPlay": return ranked("Ceza puanı");
+    case "chances": return ranked("Pozisyon");
+    case "duels": return ranked("Mücadele");
+    case "aerials": return ranked("Hava topu");
+    case "blocks": return ranked("Müdahale");
+    case "caps": return ranked("Maç");
+    case "mvp": return leaders("En değerliler", league, "Puan", (data?.mvp || []).filter((p) => p.points > 0).map((p) => ({ name: p.name, image: p.image, team: p.teamName, value: dec(p.points) })));
+    case "goalRate": return leaders("Maç başına gol", league, "Ortalama", (data?.scorers || []).filter((p) => p.matches >= 3 && p.goals > 0).sort((a, b) => b.goals / b.matches - a.goals / a.matches).map((p) => ({ name: p.name, image: p.image, team: `${p.matches} maçta ${p.goals} gol`, value: dec(p.goals / p.matches) })));
+    case "weekly": {
+      const list = (data?.weekly?.items || []).slice(0, 5);
+      return list.length ? { kind: "leaders", title: data.weekly.title || "Haftanın enleri", sub: data.weekly.subtitle || league, even: true, rows: list.map((x) => ({ rank: null, name: x.name, image: x.isTeam ? null : x.image, logo: x.isTeam ? x.teamLogo || x.image : null, team: x.awardLabel || x.teamName || "", value: x.stats?.goals ? `${x.stats.goals} gol` : "" })) } : null;
+    }
+    case "teamAssists": {
+      const list = (data?.assists || []).filter((p) => p.assists > 0 && same(p.teamId, team?.id));
+      return leaders(team?.name || "Takım", "Asist yapanları", "Asist", list.map((p) => ({ name: p.name, image: p.image, team: `${p.matches} maç`, value: p.assists })));
     }
     case "contributions": return ranked("Gol + asist");
     case "saves": return ranked("Kurtarış");

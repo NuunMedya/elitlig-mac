@@ -64,6 +64,7 @@ const { remuxParts, defaultRecordDir, createSettings } = require("./localrecord"
 const { createInterviews } = require("./interview");
 const { createLedManager } = require("./led");
 const { createMediaLibrary, dialogFilters } = require("./media");
+const { createSponsorStore } = require("./sponsorStore");
 const ff = require("./ffmpeg");
 const { registerLive } = require("./live");
 const { createOutMute } = require("./outmute");
@@ -622,6 +623,15 @@ function registerStudio({
     return { ok: files.length > 0, files, ...(files.length ? {} : { error: { code: "MEDIA_TYPE", message: "Bu dosya türü desteklenmiyor." } }) };
   });
   ipcMain.handle("studio:media:check", (_e, ids) => mediaLib.check(ids));
+  // Sponsor içerikleri: bir kez iner, diskten oynar (sponsorStore.js).
+  const sponsorStore = createSponsorStore({
+    dir: path.join(app.getPath("userData"), "sponsor-media"),
+    fetch: (url, init) => require("electron").net.fetch(url, init),
+    allow: (p) => mediaLib.allow(p),
+    onChange: (s) => broadcast("studio:sponsorMedia:state", s),
+  });
+  ipcMain.handle("studio:sponsorMedia:sync", (event, urls) => (ownSender(event) ? sponsorStore.sync(urls) : null));
+  ipcMain.handle("studio:sponsorMedia:clear", (event) => (ownSender(event) ? sponsorStore.clear() : null));
   ipcMain.handle("studio:media:forget", (_e, id) => mediaLib.forget(String(id || "")));
 
   ipcMain.handle("studio:revealLocal", (_e, file) => {

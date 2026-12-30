@@ -184,6 +184,27 @@ test("arama, sahne ve yayına al; hazırlık listesi; eski düzene dönüş ve g
   await done(p);
 });
 
+test("açılır düğme: skorbord türü, kapama, Esc, dışarı basma; Müzik ve kart penceresi", { skip, timeout: 90000 }, async () => {
+  const p = await open({ ...TEK, q: ["songol", "an", "var", "mik", "muzik", "sko", "kart", "spon", "alt", "bol"] });
+  const q = p.locator(".sh-q.is-menu:has-text('Skorbord')");
+  await q.click();
+  await p.click(".sh-qm__tiles button:has-text('Alt orta')");
+  await p.waitForSelector(".sh-q:has-text('Skorbord'):has-text('Alt orta')");
+  await p.click(".sh-qm__sw");
+  await p.waitForSelector(".sh-q:has-text('Skorbord'):has-text('Kapalı')");
+  const box = await p.locator(".sh-qm").boundingBox();
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= await p.evaluate(() => innerWidth));
+  await p.keyboard.press("Escape");
+  await p.waitForSelector(".sh-qm", { state: "detached" });
+  await p.click(".sh-q.is-menu:has-text('Ekrana kart')");
+  await p.click(".sh-qm__list button:has-text('Puan durumu')");
+  await p.waitForSelector(".sh-q.is-on:has-text('Ekrana kart')");
+  await p.mouse.click(700, 300);
+  await p.waitForSelector(".sh-qm", { state: "detached" });
+  assert.equal(await p.evaluate(() => document.scrollingElement.scrollHeight <= innerHeight), true);
+  await done(p);
+});
+
 test("prova: üst çubuk süreyi gösterir, önemli an açılır, bitirilir", { skip, timeout: 90000 }, async () => {
   const p = await open(TEK);
   await p.click(".sh-phases button:has-text('Hazırlık')");

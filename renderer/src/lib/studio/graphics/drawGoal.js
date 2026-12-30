@@ -3,6 +3,7 @@
 //
 //   snapshot.goal = { label, player, number, image, side, team, minute, nth, since, until }
 import { drawContain, drawCover, drawText, fitText, imgReady, initialsOf, roundRect } from "./canvas";
+import { drawMark, markOn } from "./drawMark";
 import { plate, shape } from "./drawThemes";
 import { easeBack, easeOut, inkOn, skinOf } from "./themes";
 
@@ -110,7 +111,7 @@ export function drawGoalCard(ctx, E, snap, theme, { lift = 0, event = null } = {
     ctx.globalAlpha *= a;
     ctx.translate((1 - a) * 44, 0);
     const tx = x + pw + 74;
-    const room = w - pw - 74 - 268;
+    const room = w - pw - 74 - 268 - (markOn(E) ? 44 : 0);
     const head = [g.label, g.minute != null ? `${g.minute}. dakika` : null].filter(Boolean);
     const lf = S.D(S.key === "cam" || S.glow ? 27 : 36, 800);
     drawText(ctx, head[0], tx, y + 52, { font: lf, color: S.key === "blok" ? S.strong : S.accent === col ? S.text : S.accent });
@@ -123,7 +124,7 @@ export function drawGoalCard(ctx, E, snap, theme, { lift = 0, event = null } = {
     drawText(ctx, fitText(sub, room, S.F(23, 600), E.M), tx, y + 184, { font: S.F(23, 600), color: S.sub });
     ctx.restore();
     // Yeni skor: gol atan tarafın sayısı büyüyerek gelir
-    const sx = x + w - 252;
+    const sx = x + w - 252 - (markOn(E) ? 44 : 0);
     ctx.save();
     ctx.globalAlpha *= a;
     ctx.fillStyle = S.line; ctx.fillRect(sx - 8, y + 38, 2, h - 76);
@@ -141,6 +142,7 @@ export function drawGoalCard(ctx, E, snap, theme, { lift = 0, event = null } = {
       if (side === g.side) { ctx.fillStyle = col; ctx.fillRect(cx - 30, y + h - 32, 60, 7); }
     });
     ctx.restore();
+    if (m > 0.4) drawMark(ctx, E, S, x + w + 6, y + h / 2, 58 * easeBack((t - HOLD - 300) / 560));
     ctx.restore();
   }
   ctx.restore();

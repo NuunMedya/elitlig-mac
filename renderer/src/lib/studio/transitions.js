@@ -15,6 +15,9 @@ export const TRANSITION_KINDS = [
   { key: "slideLeft", label: "Kaydırma ← (sola)", ms: 600, min: 200, max: 3000 },
   { key: "slideRight", label: "Kaydırma → (sağa)", ms: 600, min: 200, max: 3000 },
   { key: "slideUp", label: "Kaydırma ↑ (yukarı)", ms: 600, min: 200, max: 3000 },
+  { key: "slideDown", label: "Kaydırma ↓ (aşağı)", ms: 600, min: 200, max: 3000 },
+  { key: "whip", label: "Hızlı savurma", ms: 420, min: 200, max: 1500 },
+  { key: "punch", label: "İçine dalma", ms: 520, min: 250, max: 2000 },
   { key: "zoom", label: "Yakınlaştırma", ms: 550, min: 200, max: 3000 },
   { key: "wipe", label: "Silme (wipe)", ms: 650, min: 200, max: 3000 },
   { key: "blur", label: "Luma / bulanıklık", ms: 800, min: 300, max: 3000 },
@@ -52,6 +55,7 @@ const view = (patch) => ({ ...IDLE, ...patch });
 export function transitionFrame(kind, p) {
   const t = clamp01(Number(p) || 0);
   const e = easeInOut(t);
+  if (isStingerKind(kind)) return { from: view({ alpha: t < 0.5 ? 1 : 0 }), to: view({ alpha: t < 0.5 ? 0 : 1 }), wipe: null, order: "to-over", switched: t >= 0.5, stinger: true }; // üstte logo örter; görüntü ortada değişir
   switch (kind) {
     case "cut":
       return { from: view({ alpha: t >= 1 ? 0 : 1 }), to: view({ alpha: t >= 1 ? 1 : 0 }), wipe: null, order: "to-over", switched: t >= 1 };
@@ -61,6 +65,18 @@ export function transitionFrame(kind, p) {
       return { from: view({ dx: e }), to: view({ dx: -1 + e }), wipe: null, order: "to-over", switched: t >= 0.5 };
     case "slideUp":
       return { from: view({ dy: -e }), to: view({ dy: 1 - e }), wipe: null, order: "to-over", switched: t >= 0.5 };
+    case "slideDown":
+      return { from: view({ dy: e }), to: view({ dy: -1 + e }), wipe: null, order: "to-over", switched: t >= 0.5 };
+    case "whip": {
+      // Kamera savrulur gibi: hareketin ortasında en çok bulanır, sonda hafif yaslanarak oturur.
+      const b = Math.sin(Math.PI * t);
+      return { from: view({ dx: -e, blur: b * 0.8 }), to: view({ dx: 1 - e, blur: b * 0.8 }), wipe: null, order: "to-over", switched: t >= 0.5 };
+    }
+    case "punch": {
+      // Eski görüntünün içine dalınır; yeni görüntü uzaktan yerine oturur.
+      const a = easeInOut(clamp01((t - 0.35) / 0.3));
+      return { from: view({ scale: 1 + 1.1 * t * t, blur: clamp01(t * 1.3) * 0.7 }), to: view({ scale: 1 + 0.3 * (1 - t) ** 2, blur: (1 - clamp01((t - 0.35) / 0.5)) * 0.5, alpha: a }), wipe: null, order: "to-over", switched: t >= 0.5 };
+    }
     case "zoom":
       return { from: view({ scale: 1 + 0.25 * e, alpha: 1 }), to: view({ scale: 0.8 + 0.2 * e, alpha: e }), wipe: null, order: "to-over", switched: t >= 0.5 };
     case "wipe":
@@ -72,13 +88,6 @@ export function transitionFrame(kind, p) {
       const mix = clamp01((t - 0.35) / 0.3);
       return { from: view({ blur: easeInOut(blurOut) }), to: view({ blur: easeInOut(blurIn), alpha: easeInOut(mix) }), wipe: null, order: "to-over", switched: t >= 0.5 };
     }
-    case "stinger":
-    case "sweep":
-    case "panels":
-    case "iris":
-    case "shards":
-      // Logo şeridi üstte örter; alttaki görüntü tam ortada değişir.
-      return { from: view({ alpha: t < 0.5 ? 1 : 0 }), to: view({ alpha: t < 0.5 ? 0 : 1 }), wipe: null, order: "to-over", switched: t >= 0.5, stinger: true };
     case "fade":
     default:
       return { from: view({}), to: view({ alpha: e }), wipe: null, order: "to-over", switched: t >= 0.5 };

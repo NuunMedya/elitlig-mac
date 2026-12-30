@@ -152,7 +152,7 @@ describe("panorama rejisi · her hazır tema bütün öğeleri çizer", () => {
         expect(ctx.calls.fillText.join(""), `${b.id}/${sid} alt yazı`).toMatch(/AHMET YILMAZ|Ahmet Yılmaz/);
         expect(ctx.calls.fillText.join(""), `${b.id}/${sid} rozet`).toContain(b.live.text); // harf aralıklı: harf harf
         if (b.header.style !== "off") expect(txt).toContain("PANORAMA GECESİ");
-        if (sid !== "a3") expect(txt).toContain("Elle yazılan bant öğesi");
+        if (sid !== "a3") expect(txt.toLocaleLowerCase("tr")).toContain("elle yazılan bant öğesi"); // Retro paketi büyük harfle yazar
       }
       const bg = fakeCtx();
       expect(() => paintBackground(bg, brandTokens(b), 1920, 1080)).not.toThrow();

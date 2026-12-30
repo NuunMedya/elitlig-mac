@@ -69,13 +69,14 @@ export const QUICK = [
   { key: "dis", label: "Hoparlörü kapat", icon: "volumeX", hk: "outMute" },
   { key: "roband", label: "Röportaj bandı", icon: "users", hk: "interviewBand" },
   { key: "rokay", label: "Röportaj kaydı", icon: "mic", hk: "interview" },
-  { key: "led", label: "LED'e yayını ver", icon: "monitor" },
+  { key: "led", label: "LED ekranı", icon: "monitor" },
   { key: "tam", label: "Tam ekran", icon: "overview", hk: "fullscreen" },
   { key: "foto", label: "Ekran görüntüsü", icon: "image" },
   { key: "bas", label: "Başlıyor ekranı", icon: "clock" },
   { key: "dev", label: "Devre arası ekranı", icon: "coffee" },
   { key: "bit", label: "Maç bitti ekranı", icon: "check" },
   // Müzik çalar
+  { key: "muzik", label: "Müzik çalar", icon: "music", group: "Müzik" },
   { key: "mcal", label: "Müzik çal", icon: "play", hk: "musicToggle", group: "Müzik" },
   { key: "msonra", label: "Sonraki şarkı", icon: "skip", hk: "musicNext", group: "Müzik" },
   { key: "monce", label: "Önceki şarkı", icon: "skipBack", hk: "musicPrev", group: "Müzik" },
@@ -87,6 +88,7 @@ export const QUICK = [
   { key: "golev", label: "Ev sahibi gol", icon: "ball", hk: "goalHome", group: "Maç" },
   { key: "goldep", label: "Deplasman gol", icon: "ball", hk: "goalAway", group: "Maç" },
   // Ekrandaki içerik
+  { key: "kart", label: "Ekrana kart", icon: "sparkles", group: "Ekrana kart" },
   { key: "bpuan", label: "Puan durumu", icon: "list", info: "table", group: "Ekrana kart" },
   { key: "bgol", label: "Gol krallığı", icon: "star", info: "scorers", group: "Ekrana kart" },
   { key: "basist", label: "Asist krallığı", icon: "users", info: "assists", group: "Ekrana kart" },
@@ -96,6 +98,9 @@ export const QUICK = [
   { key: "bsira", label: "Sıradaki maçlar", icon: "calendar", info: "fixtures", group: "Ekrana kart" },
   { key: "bsonuc", label: "Son sonuçlar", icon: "board", info: "results", group: "Ekrana kart" },
   // Yayın
+  { key: "paket", label: "Grafik paketi", icon: "palette", group: "Yayın" },
+  { key: "gecis", label: "Geçiş", icon: "swap", group: "Yayın" },
+  { key: "sesler", label: "Sesler", icon: "volume", group: "Yayın" },
   { key: "yayina", label: "Yayına al", icon: "broadcast", hk: "transition", group: "Yayın" },
   { key: "yerel", label: "Bilgisayara kayıt", icon: "download", group: "Yayın" },
 ];
@@ -125,8 +130,8 @@ export const MAX_BAND = 6;
 export const bandDef = (key) => BAND_BUTTONS.find((b) => b.key === key) || null;
 
 export const PRESETS = [
-  { key: "tek", label: "Tek kişi", hint: "Yayını ve maçı bir kişi yönetiyorsa. Yanda tek panel açık.", L: [], R: ["tekrar"], w: "m", q: ["songol", "an", "var", "mik", "sus", "spon", "alt", "bol"], pv: true, band: true },
-  { key: "reji", label: "Tam reji", hint: "Büyük ekranda tekrar ve ses hep açık, solda maç olayları.", L: ["maclar"], R: ["tekrar", "ses"], w: "m", q: ["songol", "an", "var", "mik", "spon", "alt"], pv: true, band: true },
+  { key: "tek", label: "Tek kişi", hint: "Yayını ve maçı bir kişi yönetiyorsa. Yanda tek panel açık.", L: [], R: ["tekrar"], w: "m", q: ["songol", "an", "var", "mik", "muzik", "sko", "kart", "spon", "alt", "bol"], pv: true, band: true },
+  { key: "reji", label: "Tam reji", hint: "Büyük ekranda tekrar ve ses hep açık, solda maç olayları.", L: ["maclar"], R: ["tekrar", "ses"], w: "m", q: ["songol", "an", "var", "sko", "kart", "muzik", "spon", "alt"], pv: true, band: true },
   { key: "yayinci", label: "Yalnız görüntü", hint: "Skoru başkası giriyorsa. Skor bandı kapalı, ekranlar büyük.", L: [], R: ["ses"], w: "s", q: ["songol", "an", "mik", "sus", "spon", "siy"], pv: true, band: false },
   { key: "sade", label: "En sade", hint: "Tek ekran, sahneler ve skor. Dizüstü ve ilk kez kullananlar için.", L: [], R: [], w: "m", q: ["songol", "an", "mik", "spon"], pv: false, band: true },
 ];

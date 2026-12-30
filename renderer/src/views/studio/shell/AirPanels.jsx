@@ -7,6 +7,8 @@ import { infoBox, infoImages } from "../../../lib/studio/graphics/drawInfo";
 import { INFO_GROUPS, INFO_TYPES, buildInfoCard, infoSceneQuery, infoType } from "../../../lib/studio/infoCards";
 import { fetchWebScene, lookupWeb } from "../../../lib/studio/panorama/webScenes";
 import { EVERY_STEPS, SPONSOR_FORMATS, airSeconds, hasRule, normalizeRule, parseMinutes, ruleText } from "../../../lib/studio/sponsorAir";
+import { getImage } from "../../../lib/studio/graphics";
+import { sponsorScaleRange } from "../../../lib/studio/graphics/drawSponsor";
 import AirThumb from "../graphics/AirThumb";
 import NoticeControls from "../graphics/NoticeControls";
 import { previewOf } from "../graphics/previews";
@@ -159,9 +161,46 @@ function RuleEdit({ rule, onChange }) {
     </div>
   );
 }
-function SponsorThumb({ item }) {
-  const src = item.type === "image" ? item.url : item.posterUrl;
+function SponsorThumb({ item, saved }) {
+  const src = item.type === "image" ? saved?.[item.url]?.local || item.url : item.posterUrl;
   return <span className={`sh-spon__t is-${item.format}`}>{src ? <img src={src} alt="" /> : <Icon name={item.type === "video" ? "video" : "image"} size={18} />}</span>;
+}
+/** İçeriğin bu bilgisayardaki kopyası: tek satır durum. */
+function SavedNote({ S, item }) {
+  if (!S.canKeep || !S.keep) return null;
+  const f = S.saved[item.url];
+  if (f?.state === "ok") return <small className="sh-spon__s is-ok"><Icon name="check" size={13} />Bu bilgisayarda kayıtlı</small>;
+  if (f?.state === "error") return <small className="sh-spon__s is-bad">Kaydedilemedi, sunucudan oynatılır.<button type="button" onClick={S.retry}>Yeniden dene</button></small>;
+  return <small className="sh-spon__s">{f?.progress ? `Kaydediliyor, %${f.progress}` : "Kaydedilmeyi bekliyor"}</small>;
+}
+/** Boyut ve önizleme: yayına vermeden önce ekranda nasıl duracağı. */
+function SizeEdit({ g, item }) {
+  const S = g.sponsorAir;
+  const src = item.type === "image" ? S.srcOf(item) : item.posterUrl;
+  const size = S.sizeOf(item.key);
+  const [dim, setDim] = useState(null);
+  useEffect(() => {
+    if (!src) return undefined;
+    let t = null, n = 0;
+    const look = () => { const im = getImage(src); if (im) setDim([im.naturalWidth || im.width, im.naturalHeight || im.height]); else if ((n += 1) < 60) t = setTimeout(look, 150); };
+    look();
+    return () => clearTimeout(t);
+  }, [src]);
+  const [lo, hi] = sponsorScaleRange(item.format, dim?.[0], dim?.[1]);
+  const snap = useMemo(() => (dim ? { ...g.snapshot, fade: null, qr: null, info: null, goal: null, event: null, sponsorMedia: { id: "onizleme", format: item.format, type: "image", src, since: 1, until: 0, scale: size / 100 } } : null), [dim, g.baseSnapshot, item.format, src, size]); // eslint-disable-line react-hooks/exhaustive-deps
+  const v = Math.min(hi, Math.max(lo, size));
+  return (
+    <div className="sh-size">
+      {snap ? <div className="sh-prev"><AirThumb snapshot={snap} area={[0, 0, 1920, 1080]} width={320} /></div> : <p className="sh-note">{src ? "Önizleme hazırlanıyor…" : "Bu videonun önizlemesi yok. Boyutu yayındayken de değiştirebilirsin."}</p>}
+      <div className="sh-size__r">
+        <button type="button" className="sh-b is-sq" aria-label="Küçült" title="Küçült" disabled={v <= lo} onClick={() => S.setSize(item.key, Math.max(lo, v - 5))}>−</button>
+        <input type="range" min={lo} max={hi} step={5} value={v} aria-label={`${item.sponsor}: boyut`} aria-valuetext={`yüzde ${v}`} onChange={(e) => S.setSize(item.key, Number(e.target.value))} />
+        <button type="button" className="sh-b is-sq" aria-label="Büyüt" title="Büyüt" disabled={v >= hi} onClick={() => S.setSize(item.key, Math.min(hi, v + 5))}>+</button>
+        <button type="button" className="sh-size__v" title="Önerilen boyuta dön" onClick={() => S.setSize(item.key, 100)}>%{v}</button>
+      </div>
+      {hi === 100 && <p className="sh-note">Bu görsel ekranın genişliğini zaten dolduruyor; yalnız küçültülebilir.</p>}
+    </div>
+  );
 }
 export function SponsorPanel({ ctx, openFull }) {
   const g = matchG(ctx);
@@ -179,16 +218,20 @@ export function SponsorPanel({ ctx, openFull }) {
         return (
           <div key={i.key} className={`sh-spon ${on ? "is-on" : ""}`}>
             <div className="sh-spon__h">
-              <SponsorThumb item={i} />
+              <SponsorThumb item={i} saved={S.saved} />
               <span><b title={i.name || i.sponsor}>{i.sponsor}</b><small>{SPONSOR_FORMATS[i.format]}, {i.type === "video" && !i.durationSec ? "video süresince" : `${airSeconds(i)} sn`}</small></span>
               <button type="button" className={`sh-b ${on ? "is-live" : ""}`} onClick={() => (on ? S.hide() : S.show(i))}>{on ? (S.loading ? "Açılıyor" : "Kaldır") : "Yayına ver"}</button>
             </div>
+            <SavedNote S={S} item={i} />
+            <button type="button" className="sh-spon__r" aria-expanded={open === `b:${i.key}`} onClick={() => setOpen(open === `b:${i.key}` ? null : `b:${i.key}`)}><Icon name="sliders" size={14} />Boyut ve önizleme: %{S.sizeOf(i.key)}<Icon name={open === `b:${i.key}` ? "chevronUp" : "chevronDown"} size={14} /></button>
+            {open === `b:${i.key}` && <SizeEdit g={g} item={i} />}
             <button type="button" className="sh-spon__r" aria-expanded={ex} onClick={() => setOpen(ex ? null : i.key)}><Icon name="clock" size={14} />{ruleText(S.rules[i.key])}<Icon name={ex ? "chevronUp" : "chevronDown"} size={14} /></button>
             {ex && <RuleEdit rule={S.rules[i.key]} onChange={(r) => S.setRule(i.key, r)} />}
           </div>
         );
       })}
       {!S.items.length && <p className="sh-empty">Bu maçta sponsor görseli ya da videosu yok. Web sitesinde Yönetim, Sponsorlar bölümünden yükleyip biçimini seçince burada görünür.</p>}
+      {S.canKeep && S.items.length > 0 && <Switch label="Bu bilgisayara kaydet" note={S.keep ? "Bir kez iner, internet kesilse de oynar" : "Kapalı: her gösterimde sunucudan gelir"} on={S.keep} onChange={S.setKeep} />}
       {S.items.some((i) => i.type === "video") && <Switch label="Videonun sesi" note="Yayına videonun sesi de gider" on={S.sound} onChange={S.setSound} />}
       {old.list.length > 0 && (
         <>
@@ -196,7 +239,7 @@ export function SponsorPanel({ ctx, openFull }) {
           {old.list.map((s) => <Switch key={s.id} label={s.name} disabled={old.busy} on={old.cur?.id === s.id} onChange={(v) => (v ? old.show(s) : old.off())} />)}
         </>
       )}
-      <div className="sh-row"><button type="button" className="sh-b" onClick={() => g.desk.refresh()}>Listeyi yenile</button><button type="button" className="sh-b" onClick={() => openFull("ayar:sponsor")}>Diğer ayarlar</button></div>
+      <div className="sh-row"><button type="button" className="sh-b" onClick={() => { g.desk.refresh(); if (S.keep) S.retry(); }}>Listeyi yenile</button><button type="button" className="sh-b" onClick={() => openFull("ayar:sponsor")}>Diğer ayarlar</button></div>
     </>
   );
 }

@@ -15,7 +15,7 @@ let seq = 0;
 export const regiId = (p = "b") => `${p}_${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** Panorama rejisinde kullanılan geçişler (karıştırıcının hepsi; logo geçişleri tema logosuyla). */
-export const TAKE_KINDS = Object.freeze(["cut", "fade", "wipe", "slideLeft", "slideRight", "slideUp", "zoom", "blur", "stinger", "sweep", "panels", "iris", "shards"]);
+export const TAKE_KINDS = Object.freeze(["cut", "fade", "wipe", "slideLeft", "slideRight", "slideUp", "slideDown", "whip", "punch", "zoom", "blur", "paket", "yildiz", "perde", "tunel", "bayrak", "blok", "projektor", "ampul", "mercek", "saha", "stinger", "sweep", "panels", "iris", "shards"]);
 
 /* ─────────────────────────────── kısayollar ─────────────────────────────── */
 

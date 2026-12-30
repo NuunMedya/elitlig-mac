@@ -3,7 +3,7 @@ import React, { memo, useEffect, useMemo, useRef } from "react";
 import { preloadImages } from "../../../../lib/studio/graphics";
 import { buildPanoramaSnapshot, normalizeAngle, panoramaImageUrls } from "../../../../lib/studio/panorama/model";
 import { drawPanorama } from "../../../../lib/studio/panorama/draw";
-import { backgroundCanvas } from "../regi/themePreview";
+import { backgroundCanvas, demoLogo } from "../regi/themePreview";
 
 const ANGLE = normalizeAngle({ id: "ornek", layout: "content", slots: [] });
 const BOX = { x: 0.03, y: 0.05, w: 0.94, h: 0.9 };
@@ -12,7 +12,7 @@ const TIMES = [0, 300, 1000, 2600];
 function CardThumb({ card, brand, tokens, data, ex, scope, width = 150 }) {
   const ref = useRef(null);
   const snap = useMemo(() => {
-    const s = buildPanoramaSnapshot({ brand, angles: [ANGLE], sources: [], card, cardSince: 1, data, ticker: { on: false }, title: " ", scope, web: ex.web, weather: ex.weather, cities: ex.cities });
+    const s = buildPanoramaSnapshot({ brand, angles: [ANGLE], sources: [], card, cardSince: 1, data, ticker: { on: false }, title: " ", logoUrl: demoLogo, scope, web: ex.web, weather: ex.weather, cities: ex.cities });
     const b = { ...s.panorama.boxes.ornek, card: BOX, header: false, ticker: false, slots: [], full: false };
     return { panorama: { ...s.panorama, boxes: { ornek: b } } };
   }, [card, brand, data, scope, ex.version, ex.web, ex.weather, ex.cities]);

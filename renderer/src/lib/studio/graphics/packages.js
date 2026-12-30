@@ -57,7 +57,7 @@ export const SPONSOR_TONES = Object.freeze([
 ]);
 
 // Bağımlılık döngüsü olmasın diye geçiş / VAR / kapak anahtarları burada (kayıtlar: transitions.js, varThemes.js, cover/model.js).
-export const PACKAGE_TRANSITIONS = Object.freeze(["cut", "fade", "slideLeft", "slideRight", "slideUp", "zoom", "wipe", "blur", "stinger", "sweep", "panels", "iris", "shards"]);
+export const PACKAGE_TRANSITIONS = Object.freeze(["cut", "fade", "slideLeft", "slideRight", "slideUp", "slideDown", "whip", "punch", "zoom", "wipe", "blur", "stinger", "sweep", "panels", "iris", "shards", "paket", "yildiz", "perde", "tunel", "bayrak", "blok", "projektor", "ampul", "mercek", "saha"]);
 export const PACKAGE_VAR_THEMES = Object.freeze(["kirmizi", "stadyum", "minimal", "neon", "klasik", "gece", "beyaz"]);
 export const PACKAGE_COVER_TEMPLATES = Object.freeze(["klasik", "stadyum", "capraz", "minimal", "neon", "poster", "macgunu", "bolme", "sinema"]);
 const COVER_ACCENTS = ["team", "brand", "custom"];
@@ -184,27 +184,27 @@ export const BUILTIN_PACKAGES = Object.freeze([
     id: "elitlig-klasik", name: "Elitlig Klasik", skin: "klasik", desc: "Elitlig moru, yuvarlak köşeli paneller",
     colors: { base: "#300030", accent: "#54009c", text: "#ffffff" }, font: "inter", radius: 1,
     scorebug: { variant: "scoreboard" }, interview: { style: "classic" }, sponsor: { tone: "sponsor" },
-    transition: { kind: "stinger" }, var: { theme: "kirmizi" }, cover: { template: "klasik", accentMode: "team" },
+    transition: { kind: "paket" }, var: { theme: "kirmizi" }, cover: { template: "klasik", accentMode: "team" },
   }),
   P({
     id: "turnuva-altin", name: "Turnuva Altın", skin: "kesik", desc: "Siyah ve altın, kesik köşeler: kupa ve final maçları",
     colors: { base: "#1a1407", accent: "#d4a017", text: "#fff8e6", home: "#e8c45a", away: "#9fb3c8" }, font: "barlow", fontScale: 106, radius: 0.5,
     scorebug: { variant: "scoreboard" }, interview: { style: "stack" }, sponsor: { tone: "brand" },
-    transition: { kind: "sweep", primary: "#3a2a06", secondary: "#d4a017", accent: "#ffe08a" }, var: { theme: "stadyum" },
+    transition: { kind: "paket", primary: "#3a2a06", secondary: "#d4a017", accent: "#ffe08a" }, var: { theme: "stadyum" },
     cover: { template: "sinema", accentMode: "custom", color: "#d4a017" },
   }),
   P({
     id: "gece-neon", name: "Gece Neon", skin: "neon", desc: "Koyu zemin, ışıklı kenar çizgileri: gece maçları",
     colors: { base: "#14072e", accent: "#22d3ee", text: "#ffffff", home: "#22d3ee", away: "#f472b6" }, font: "inter", radius: 1.4,
     scorebug: { variant: "scoreboardv2" }, interview: { style: "slim" }, sponsor: { tone: "brand" },
-    transition: { kind: "shards", primary: "#1e0b4b", secondary: "#7c3aed", accent: "#22d3ee" }, var: { theme: "neon" },
+    transition: { kind: "paket", primary: "#1e0b4b", secondary: "#7c3aed", accent: "#22d3ee" }, var: { theme: "neon" },
     cover: { template: "neon", accentMode: "custom", color: "#22d3ee" },
   }),
   P({
     id: "minimal-beyaz", name: "Minimal Beyaz", skin: "blok", desc: "Beyaz zemin, dolu takım renkleri",
     colors: { base: "#2b2f36", accent: "#e5242f", text: "#111827", home: "#e5242f", away: "#1f2937", light: true }, font: "inter", radius: 0.6,
     scorebug: { variant: "scoreboardv2" }, interview: { style: "slim" }, sponsor: { tone: "brand" },
-    transition: { kind: "fade", primary: "#f4f5f7", secondary: "#d1d5db", accent: "#e5242f" }, var: { theme: "beyaz" },
+    transition: { kind: "paket", primary: "#f4f5f7", secondary: "#d1d5db", accent: "#e5242f" }, var: { theme: "beyaz" },
     cover: { template: "minimal", accentMode: "custom", color: "#e5242f" },
     overrides: { lowerThird: { base: "#16181d", accent: "#e5242f", text: "#ffffff", light: false }, interview: { base: "#16181d", accent: "#e5242f", text: "#ffffff", light: false } },
   }),
@@ -212,35 +212,35 @@ export const BUILTIN_PACKAGES = Object.freeze([
     id: "stadyum-tv", name: "Stadyum TV", skin: "arena", desc: "Eğik plakalar, televizyon yayını görünümü",
     colors: { base: "#0b1527", accent: "#e11d48", text: "#ffffff", home: "#3b82f6", away: "#e11d48" }, font: "barlow", fontScale: 108, radius: 0.35,
     scorebug: { variant: "bottomboard" }, interview: { style: "classic" }, sponsor: { tone: "sponsor" },
-    transition: { kind: "panels", primary: "#0b1527", secondary: "#1d4ed8", accent: "#e11d48" }, var: { theme: "stadyum" },
+    transition: { kind: "paket", primary: "#0b1527", secondary: "#1d4ed8", accent: "#e11d48" }, var: { theme: "stadyum" },
     cover: { template: "stadyum", accentMode: "team" },
   }),
   P({
     id: "retro", name: "Retro", skin: "tabela", desc: "Stadyum tabelası: ayrı rakam kutuları, turuncu ışık",
     colors: { base: "#2b1709", accent: "#f97316", text: "#fff4e0", home: "#fbbf24", away: "#38bdf8" }, font: "barlow", fontScale: 110, radius: 0.15,
     scorebug: { variant: "scoreboard" }, interview: { style: "side" }, sponsor: { tone: "brand" },
-    transition: { kind: "iris", primary: "#2b1709", secondary: "#c2410c", accent: "#fbbf24" }, var: { theme: "klasik" },
+    transition: { kind: "paket", primary: "#2b1709", secondary: "#c2410c", accent: "#fbbf24" }, var: { theme: "klasik" },
     cover: { template: "poster", accentMode: "custom", color: "#f97316" },
   }),
   P({
     id: "kurumsal-mavi", name: "Kurumsal Mavi", skin: "cam", desc: "Saydam kapsüller, ince yazı",
     colors: { base: "#001a3d", accent: "#0a6cff", text: "#ffffff", home: "#38bdf8", away: "#f59e0b" }, font: "inter", radius: 1.6,
     scorebug: { variant: "scoreboardv2" }, interview: { style: "classic" }, sponsor: { tone: "sponsor" },
-    transition: { kind: "wipe", primary: "#001a3d", secondary: "#0a6cff", accent: "#7dd3fc" }, var: { theme: "gece" },
+    transition: { kind: "paket", primary: "#001a3d", secondary: "#0a6cff", accent: "#7dd3fc" }, var: { theme: "gece" },
     cover: { template: "capraz", accentMode: "brand" },
   }),
   P({
     id: "sade-cizgi", name: "Sade Çizgi", skin: "cizgi", desc: "Kutusuz yazılar: görüntüyü en az kapatan paket",
     colors: { base: "#0f1a17", accent: "#2dd4a7", text: "#ffffff", home: "#2dd4a7", away: "#fb923c" }, font: "barlow", radius: 0,
     scorebug: { variant: "scoreboard" }, interview: { style: "slim" }, sponsor: { tone: "sponsor" },
-    transition: { kind: "fade", primary: "#0f1a17", secondary: "#14806a", accent: "#2dd4a7" }, var: { theme: "minimal" },
+    transition: { kind: "paket", primary: "#0f1a17", secondary: "#14806a", accent: "#2dd4a7" }, var: { theme: "minimal" },
     cover: { template: "minimal", accentMode: "team" },
   }),
   P({
     id: "takim-renkleri", name: "Takımın renklerinden", auto: "teams", skin: "katman", desc: "Renkler iki takımın armasından gelir, iki katlı bant",
     colors: { base: "#1b1b2f", accent: "#8a3fe0", text: "#ffffff" }, font: "barlow", fontScale: 104, radius: 0.8,
     scorebug: { variant: "scoreboard" }, interview: { style: "classic" }, sponsor: { tone: "brand" },
-    transition: { kind: "stinger" }, var: { theme: "minimal" }, cover: { template: "bolme", accentMode: "team" },
+    transition: { kind: "paket" }, var: { theme: "minimal" }, cover: { template: "bolme", accentMode: "team" },
   }),
 ]);
 export const DEFAULT_PACKAGE_ID = "elitlig-klasik";
@@ -620,7 +620,7 @@ export function applyPackageToSnapshot(snap, pkg) {
 
 /* ------------------------------ özet ------------------------------ */
 
-const TR_LABEL = { cut: "Kesme", fade: "Yumuşak geçiş", slideLeft: "Kaydırma ←", slideRight: "Kaydırma →", slideUp: "Kaydırma ↑", zoom: "Yakınlaştırma", wipe: "Silme", blur: "Luma", stinger: "Marka logosu", sweep: "Işık süpürmesi", panels: "Panel kayması", iris: "Halka", shards: "Parçacık" };
+const TR_LABEL = { cut: "Kesme", fade: "Yumuşak geçiş", slideLeft: "Kaydırma ←", slideRight: "Kaydırma →", slideUp: "Kaydırma ↑", zoom: "Yakınlaştırma", wipe: "Silme", blur: "Luma", stinger: "Marka logosu", sweep: "Işık süpürmesi", panels: "Panel kayması", iris: "Halka", shards: "Parçacık", slideDown: "Kaydırma ↓", whip: "Hızlı savurma", punch: "İçine dalma", paket: "Paketin logosu", yildiz: "Yıldız", perde: "Altın kalkan", tunel: "Neon tünel", bayrak: "Dalgalanan bayrak", blok: "Renk blokları", projektor: "Projektörler", ampul: "Ampul tabela", mercek: "Cam mercek", saha: "Saha" };
 const VAR_LABEL = { kirmizi: "Kırmızı Alarm", stadyum: "Stadyum", minimal: "Minimal Pro", neon: "Neon Arena", klasik: "Klasik TV", gece: "Gece Mavisi", beyaz: "Stüdyo Beyaz" };
 const COVER_LABEL = { klasik: "Klasik VS", stadyum: "Stadyum ışıkları", capraz: "Çapraz renkler", minimal: "Minimal", neon: "Neon", poster: "Poster", macgunu: "Maç günü", bolme: "İkiye bölünmüş", sinema: "Sinematik" };
 const IV_LABEL = { classic: "Klasik", slim: "İnce bant", side: "Yan panel", stack: "Merkez vitrin", vertical: "Dikey güvenli" };
