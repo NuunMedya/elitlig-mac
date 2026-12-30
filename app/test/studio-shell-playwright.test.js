@@ -9,6 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
 const studioMock = require("./fixtures/studio-mock");
+const panoData = require("./fixtures/pano-data");
 
 const PW = (() => { for (const p of ["playwright", process.env.PLAYWRIGHT_PATH].filter(Boolean)) { try { return require(p); } catch { /* sonraki */ } } return null; })();
 const DIST = path.join(__dirname, "..", "..", "renderer", "dist");
@@ -29,9 +30,10 @@ test.before(async () => {
 test.after(async () => { await browser?.close(); server?.close(); });
 
 const TEK = { chosen: true, preset: "tek", L: [], R: ["tekrar"], w: "m", q: ["songol", "an", "var", "mik", "sus", "spon", "alt", "bol"], pv: true, band: true };
-async function open(shell, { w = 1600, h = 1000, wait = ".sh-band", scale, YT = true } = {}) {
+async function open(shell, { w = 1600, h = 1000, wait = ".sh-band", scale, YT = true, pano = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } });
-  await ctx.addInitScript(studioMock, { YT, shell: "yeni", scale });
+  await ctx.addInitScript(studioMock, { YT, shell: "yeni", scale, PANO: panoData() });
+  if (pano) await ctx.addInitScript((o) => { localStorage.setItem("studio.mode", "panorama"); if (!localStorage.getItem("studio.pano.shell.v1")) localStorage.setItem("studio.pano.shell.v1", JSON.stringify(o)); }, pano);
   if (shell) await ctx.addInitScript((s) => { if (!localStorage.getItem("studio.shell.v1")) localStorage.setItem("studio.shell.v1", JSON.stringify(s)); }, shell);
   // Yazma istekleri kaydedilir (gol / kart / ayar).
   await ctx.addInitScript(() => { const r = window.elitlig.request; window.__posts = []; window.elitlig.request = (o) => { if (o.method && o.method !== "GET") { window.__posts.push(o); if (/olay/.test(o.path)) return Promise.resolve({ ok: true, data: { id: 99 } }); } return r(o); }; });
@@ -62,7 +64,7 @@ test("ilk açılış: hazır düzen sorulur; seçim ve açık görünüm kalıc�
   await p.click("button:has-text('Açık görünüm')");
   await p.click("button:has-text('Bu düzenle başla')");
   assert.equal(await p.locator(".sh-modal").count(), 0);
-  assert.deepEqual({ ...(await saved(p)), q: 0 }, { v: 1, chosen: true, preset: "sade", L: [], R: [], w: "m", q: 0, pv: false, band: true });
+  assert.deepEqual({ ...(await saved(p)), q: 0 }, { v: 1, chosen: true, preset: "sade", L: [], R: [], w: "m", q: 0, b: ["goal", "card", "sub", "pen"], pv: false, band: true });
   await p.waitForTimeout(500);
   await p.reload();
   await p.waitForSelector(".sh-band");
@@ -142,7 +144,7 @@ test("paneller: simge açar / kapatır, Sabitle kalıcı; tüm geniş paneller h
   await p.click(".sh-rail button:has-text('Grafik')");
   await p.click("button:has-text('Sabitle')");
   assert.deepEqual((await saved(p)).R, ["tekrar", "grafik"]);
-  for (const [rail, btn] of [["Maç", "Kadro"], ["Ses", "Tüm ses ayarları"], ["Tekrar", "Kesme"], ["Kamera", "Sahneleri düzenle"], ["Röportaj", "Konuğu seç"], ["LED", "Ekran seçimi"], ["Yayın", "Başka yere"]]) {
+  for (const [rail, btn] of [["Maç", "Kadro"], ["Ses", "Tüm ses ayarları"], ["Tekrar", "Kesme"], ["Kamera", "Sahneleri düzenle"], ["Röportaj", "Fotoğraf, sponsor"], ["LED", "Kayan yazı"], ["Yayın", "Başka yere"]]) {
     await p.click(`.sh-rail button:has-text('${rail}')`);
     await p.click(`.sh-panel button:has-text('${btn}')`);
     await p.waitForSelector(".sh-sheet__bd > *");
@@ -233,15 +235,81 @@ test("okunurluk: yeni düzen, tüm temalar (simge ≥ 3:1, yazı ≥ 4,5:1)", { 
   assert.deepEqual([...new Set(fails)].slice(0, 40), [], `düşük kontrast: ${fails.length}`);
 });
 
-test("Panorama: üst menüden geçilir, hatasız açılır, maç yayınına dönülür", { skip, timeout: 90000 }, async () => {
+test("Panorama: üst menüden geçilir, maç yayınına dönülür; eski düzen açılıp kapanır", { skip, timeout: 90000 }, async () => {
   const p = await open(TEK);
-  await p.click(".sh-top button[aria-haspopup='menu'] >> nth=0");
-  await p.click(".menu__list button:has-text('Panorama')");
-  await p.waitForSelector(".sh-band", { state: "detached" });
-  await p.waitForTimeout(1500);
-  if (process.env.STUDIO_SHOTS) await p.screenshot({ path: path.join(process.env.STUDIO_SHOTS, "panorama.png") });
-  await p.click("button[role='tab']:has-text('Maç rejisi')");
-  await p.waitForSelector(".sh-band", { timeout: 15000 });
+  const menu = async (t) => { await p.click(".sh-top button[aria-haspopup='menu'] >> nth=0"); await p.click(`.menu__list button:has-text('${t}')`); };
+  await menu("Panorama");
+  await p.waitForSelector(".sh.is-pano .sh-flow", { timeout: 15000 });
+  assert.ok(await p.evaluate(() => document.documentElement.dataset.stTheme), "renk teması Panorama'da da uygulanır");
+  await menu("Eski düzen");
+  await p.waitForSelector("button[role='tab']:has-text('Maç rejisi')");
+  await p.click("[data-act='new-shell']");
+  await p.waitForSelector(".sh.is-pano");
+  await menu("Maç yayınına geç");
+  await p.waitForSelector(".sh:not(.is-pano) .sh-band", { timeout: 15000 });
+  await done(p);
+});
+
+test("Panorama: içerik seçilir, yayına verilir, akışa eklenir; kayan bant ve düzen kalıcı", { skip, timeout: 90000 }, async () => {
+  const p = await open(TEK, { pano: { R: ["p_icerik"] } });
+  const now = () => p.locator(".sh-flow__now b").textContent();
+  await p.click(".sh-tabs button:has-text('Takımlar')");
+  await p.click(".sh-lib button:has-text('Formda takımlar')");
+  await p.click("button:has-text('Yayına ver')");
+  assert.equal(await now(), "Formda takımlar");
+  await p.click(".sh-flow button[aria-label='Sonraki içerik']");
+  assert.notEqual(await now(), "Formda takımlar");
+  await p.click(".sh-draft button[aria-label='Tüm içerikler']");
+  await p.fill(".sh-find", "rakam");
+  await p.click(".sh-lib button >> nth=0");
+  await p.click("button:has-text('Akışa ekle')");
+  assert.equal(await p.locator(".sh-flow__next button:has-text('Rakamlarla lig')").count(), 1);
+  const t = p.locator(".sh-q:has-text('Kayan bant')");
+  const was = await t.getAttribute("aria-pressed");
+  await t.click();
+  assert.notEqual(await t.getAttribute("aria-pressed"), was);
+  await p.click(".sh-top button[title='Ekranı düzenle']");
+  await p.click(".sh-quick [aria-label='Hoparlör: kaldır']");
+  await p.click(".sh-top button:has-text('Bitti')");
+  assert.equal(await p.locator(".sh-q:has-text('Hoparlör')").count(), 0);
+  await p.click(".sh-scenes [data-angle] >> nth=2 >> .st-tile__hit");
+  await p.click(".sh-take");
+  await p.waitForSelector(".sh-scenes [data-angle] >> nth=2");
+  await p.waitForFunction(() => document.querySelectorAll(".sh-scenes [data-angle]")[2].classList.contains("is-program"));
+  await done(p);
+});
+
+test("Panorama: bütün paneller ve geniş ekranlar hatasız; iki temada yazılar okunur", { skip, timeout: 180000 }, async () => {
+  const audit = require("./fixtures/contrast-audit");
+  const fails = [];
+  await Promise.all(["notr", "gunduz"].map(async (theme) => {
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+    await ctx.addInitScript(studioMock, { YT: true, shell: "yeni", PANO: panoData() });
+    await ctx.addInitScript((t) => { localStorage.setItem("studio.mode", "panorama"); localStorage.setItem("studio.settings.v1", JSON.stringify({ all: { view: { theme: t } } })); localStorage.setItem("studio.pano.shell.v1", JSON.stringify({ R: [] })); }, theme);
+    const p = await ctx.newPage();
+    const errors = []; p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(`http://127.0.0.1:${server.address().port}/`); await p.waitForSelector(".sh-flow", { timeout: 30000 }); await p.waitForTimeout(600);
+    const run = async (name) => { const r = await p.evaluate(audit, {}); assert.ok(r.checked > 25, `${theme} ${name}: ${r.checked}`); for (const f of r.fails) fails.push(`${theme} ${name}: ${f.kind} ${f.ratio}:1 ${f.fg} / ${f.bg} ${f.path} “${f.text}”`); };
+    for (const n of ["İçerik", "Yazılar", "Görünüm", "Medya", "Kamera", "Ses", "LED", "Yayın"]) { await p.click(`.sh-rail button:has-text('${n}')`); await p.waitForSelector(`.sh-panel[aria-label='${n}']`); await p.waitForTimeout(150); await run(n); }
+    await p.click(".sh-flow button:has-text('Akışı düzenle')"); await p.waitForSelector(".sh-sheet"); await run("akış");
+    await p.click(".sh-sheet button:has-text('Kapat') >> nth=0");
+    await p.click(".sh-top button[title='Ekranı düzenle']"); await p.waitForTimeout(200); await run("düzenle");
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }));
+  assert.deepEqual([...new Set(fails)].slice(0, 40), [], `düşük kontrast: ${fails.length}`);
+});
+
+test("Skor bandı: düzenlemede penaltı çıkar, asist eklenir", { skip, timeout: 90000 }, async () => {
+  const p = await open(TEK);
+  await p.click(".sh-top button[title='Ekranı düzenle']");
+  await p.click(".is-home [aria-label^='Penaltı'] .sh-x");
+  await p.click(".is-home [aria-label='Skor bandına düğme ekle']");
+  await p.click(".sh-modal button:has-text('Asist')");
+  await p.keyboard.press("Escape");
+  if (await p.locator(".sh-top button:has-text('Bitti')").count()) await p.click(".sh-top button:has-text('Bitti')");
+  assert.equal(await p.locator(".is-home .sh-act:has-text('Penaltı')").count(), 0);
+  assert.equal(await p.locator(".sh-act:has-text('Asist')").count(), 2, "iki takımda da");
   await done(p);
 });
 

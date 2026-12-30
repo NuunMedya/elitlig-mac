@@ -4,7 +4,7 @@
 // · shell: "eski" (bölmeli yerleşim) | "yeni" (2.38 sade düzen; ./studio-shell-playwright.test.js).
 "use strict";
 
-module.exports = function studioMock({ YT = false, scale = null, layout = null, clipMs = 1600, shell = 'eski', PANO = null } = {}) {
+module.exports = function studioMock({ YT = false, scale = null, layout = null, clipMs = 1600, shell = 'eski', PANO = null, SPONSORS = null } = {}) {
     localStorage.setItem('route', 'studio');
     localStorage.setItem('studio.match', '7');
     localStorage.removeItem('studio.v3');
@@ -27,10 +27,11 @@ module.exports = function studioMock({ YT = false, scale = null, layout = null, 
     const noop = () => () => {};
     const ok = (data) => Promise.resolve({ ok: true, data });
     const today = new Date().toISOString().slice(0, 10);
-    const match = { id: 7, first_team_name: 'Ankara Gençlikspor', second_team_name: 'Karadeniz FK', home_team_id: 3, away_team_id: 8, mac_durumu: 'canli', first_team_score: 2, second_team_score: 1, match_date: today, match_time: '21:00' };
+    const match = { id: 7, first_team_name: 'Ankara Gençlikspor', second_team_name: 'Karadeniz FK', home_team_id: 3, away_team_id: 8, mac_durumu: 'canli', first_team_score: 2, second_team_score: 1, match_date: today, match_time: '21:00', ...(PANO ? { city_id: 1, league_id: 1, season_id: 1 } : {}) };
     const ev = (id, t, c, dk, o, devre) => ({ id, mac_id: 7, takim_id: t, olay_kodu: c, dakika: dk, devre: devre || 1, oyuncu_id: o });
     const row = (id, name, num, role = 'starter') => ({ playerId: id, playerName: name, number: num, position: 'OS', role });
     const fixtures = [
+      ...(SPONSORS ? [[/broadcast-state/, { state: {}, sponsors: SPONSORS }]] : []),
       [/olaylar/, [ev(1, 3, 'GOAL_RIGHT_FOOT', 6, 101), ev(2, 8, 'GOAL_HEADER', 14, 201), ev(3, 8, 'YELLOW_CARD', 19, 202), ev(4, 3, 'GOAL_PENALTY', 6, 102, 2)]],
       [/timer/, { match_id: 7, running: true, base_ms: 33 * 60000, base_at: new Date(now).toISOString(), seq: 1, period: 2 }],
       [/kadro/, { home: [row(101, 'Can Aydın', 10), row(102, 'Mert Kılıç', 9), row(103, 'Burak Şahin', 7)], away: [row(201, 'Selim Kara', 9), row(202, 'Hakan Öz', 5)] }],
@@ -78,7 +79,7 @@ module.exports = function studioMock({ YT = false, scale = null, layout = null, 
     window.elitlig = {
       platform: 'darwin',
       auth: { state: () => Promise.resolve({ signedIn: true, user: { id: 1, fullName: 'Reji Sorumlusu', roleLabel: 'Yönetici', permissions: ['matches.live'] }, access: { known: true, requests: true, live: true } }), onChange: noop, logout: () => Promise.resolve() },
-      request: (opts) => { const p = String(opts.path || ''); if (PANO && p === '/api/broadcast/panorama') return ok(PANO); if (/content\/matches/.test(p)) return ok({ items: [{ id: 7, home: 'Ankara Gençlikspor', away: 'Karadeniz FK', time: '21:00', status: 'canli' }] }); if (p === '/maclar') return ok([Object.assign({}, match, { match_time: '21:00:00' })]); const hit = fixtures.find(([re]) => re.test(p)); if (!hit) window.__unmatched.push(p); return ok(hit ? hit[1] : (p.includes('summary') ? {} : [])); },
+      request: (opts) => { const p = String(opts.path || ''); if (PANO && /panorama-scene/.test(p)) return ok({ player: { name: 'Can Aydın', teamName: 'Ankara Gençlikspor', position: 'Forvet' }, totals: { matches: 12, goals: 17, goalsPerMatch: 1.42, yellow: 2 } }); if (PANO && p === '/api/broadcast/panorama') return ok(PANO); if (/content\/matches/.test(p)) return ok({ items: [{ id: 7, home: 'Ankara Gençlikspor', away: 'Karadeniz FK', time: '21:00', status: 'canli' }] }); if (p === '/maclar') return ok([Object.assign({}, match, { match_time: '21:00:00' })]); const hit = fixtures.find(([re]) => re.test(p)); if (!hit) window.__unmatched.push(p); return ok(hit ? hit[1] : (p.includes('summary') ? {} : [])); },
       onDataChanged: noop,
       sync: { status: () => Promise.resolve({ online: true, pending: 0 }), flush: () => Promise.resolve(), onStatus: noop, onDone: noop },
       focus: { state: () => Promise.resolve(null), command: () => Promise.resolve(), onState: noop },

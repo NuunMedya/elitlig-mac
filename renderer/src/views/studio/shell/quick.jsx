@@ -62,7 +62,12 @@ export function quickView(key, ctx) {
     case "var": return { ...v, on: ctx.var.active, label: ctx.var.active ? "VAR'dan çık" : ctx.var.previewing ? "VAR sırada" : v.label, run: () => ctx.var.toggle() };
     case "mik": return { ...v, on: !ctx.mic.muted, icon: ctx.mic.muted ? "micOff" : "mic", label: ctx.mic.muted ? "Mikrofon kapalı" : "Mikrofon açık", run: () => ctx.mic.toggle() };
     case "sus": return { ...v, warn: Boolean(ctx.mixer?.killAll), label: ctx.mixer?.killAll ? "Sesi aç" : v.label, off: !ctx.mixer?.setKillAll && "Ses karıştırıcı hazır değil", run: () => silence(ctx) };
-    case "spon": { const s = sponsorState(g); return { ...v, on: Boolean(s.cur), label: s.cur ? "Sponsoru kaldır" : v.label, off: !g ? noMatch : !s.list.length ? "Bu maçta sponsor yok" : s.busy && "Kaydediliyor", run: () => (s.cur ? s.off() : s.next()) }; }
+    case "spon": {
+      // Önce web'den yüklenen görsel ve videolar (seçilen biçimde, sırayla); yoksa eski logo bandı.
+      const A = g?.sponsorAir, s = sponsorState(g), on = Boolean(A?.cur || s.cur), media = A?.items || [];
+      return { ...v, on, label: on ? "Sponsoru kaldır" : v.label, off: !g ? noMatch : !on && !media.length && !s.list.length ? "Bu maçta sponsor yok" : s.busy && "Kaydediliyor",
+        run: () => { if (A?.cur) A.hide(); else if (s.cur) s.off(); else if (media.length) { A.show(media[mem.sponsor % media.length]); mem.sponsor += 1; } else s.next(); } };
+    }
     case "alt": return { ...v, on: Boolean(g?.subtitle?.onAir), off: !g && noMatch, run: () => g.setSubtitleOnAir(!g.subtitle?.onAir) };
     case "bol": return { ...v, off: !ctx.live.onAir && "Yayın ya da prova açıkken çalışır", run: () => ctx.chapter.add() };
     case "muz": return { ...v, on: Boolean(ctx.goalMusic?.playing), label: ctx.goalMusic?.playing ? "Müziği kes" : v.label, off: !ctx.goalMusic && noMatch, run: () => (ctx.goalMusic.playing ? ctx.goalMusic.stop() : ctx.goalMusic.play()) };
