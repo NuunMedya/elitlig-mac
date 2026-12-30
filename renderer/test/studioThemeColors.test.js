@@ -133,7 +133,7 @@ describe("stüdyo temaları · açık temalar", () => {
   const css = fs.readFileSync(path.join(STUDIO, "studio.css"), "utf8");
   const light = UI_THEMES.filter((t) => t.tone === "light");
   it("en az 3 açık, 4 koyu tema; ton ayarı korunur", () => {
-    expect(light.map((t) => t.key)).toEqual(["acik", "kagit", "buz"]);
+    expect(light.map((t) => t.key)).toEqual(["gunduz", "acik", "kagit", "buz"]);
     expect(UI_THEMES.filter((t) => t.tone !== "light").length).toBeGreaterThanOrEqual(4);
     expect(themeTone("kagit")).toBe("light");
     expect(themeTone("gece")).toBe("dark");

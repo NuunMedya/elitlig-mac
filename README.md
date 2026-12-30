@@ -578,6 +578,16 @@ Yayın Stüdyosu aynı depodan, aynı sürümle **ayrı bir uygulama** olarak da
 
 ## Yayın Stüdyosu
 
+### Ekran düzeni (2.38)
+
+- Sabit iskelet: ortada Sıradaki / Yayında, altında sahneler, skor bandı ve hızlı düğmeler; sağda sekiz panel
+  (Maç, Tekrar, Ses, Grafik, Kamera, Röportaj, LED, Yayın). Üstte aşamalar: Hazırlık, Maç, Devre arası, Maç sonu.
+- **Düzenle**: dört hazır düzen, panelleri sola / sağa sürükleme (her yana en çok iki), hızlı düğmeleri sıralama, geri al.
+- Ayrıntılı paneller yanda geniş açılır; **Ara** (Ctrl/⌘+F) hepsini bulur.
+- Ayarlar › Ekran düzeni › **Eski düzene dön**: bölmeli eski ekran. Eski yerleşim kaydı silinmez.
+  Aşağıdaki yerleşim, sekme ve Kontrol merkezi anlatımı eski düzen içindir.
+- Kod: `renderer/src/views/studio/shell/`. Kayıt: `studio.shell.v1`, `studio.settings.v1` › `view.shell`.
+
 Maçı Mac'ten canlı yayınlama (OBS benzeri): kameralar, ekran / pencere, skorbord ve tekrar tek bir
 program görüntüsünde birleşir, YouTube'a (ya da herhangi bir RTMP / RTMPS sunucusuna) gider; gol
 anında son ~10 saniye klip olarak kaydedilip oyuncunun profiline yüklenir. Yetki: `matches.live`.

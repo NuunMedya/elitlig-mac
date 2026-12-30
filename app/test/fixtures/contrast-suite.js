@@ -111,7 +111,7 @@ for (const [theme, name] of THEMES.filter(([k]) => keys.includes(k))) {
       for (const sc of screens) {
         const ctx = await browser.newContext({ viewport: { width: 1500, height: 940 }, deviceScaleFactor: 1 });
         await ctx.addInitScript(studioMock, { layout: sc.layout });
-        await ctx.addInitScript((t) => localStorage.setItem("studio.settings.v1", JSON.stringify({ view: { scale: 100, hints: true, tooltips: true, theme: t } })), theme);
+        await ctx.addInitScript((t) => localStorage.setItem("studio.settings.v1", JSON.stringify({ view: { scale: 100, hints: true, tooltips: true, theme: t, shell: "eski" } })), theme);
         const page = await ctx.newPage();
         await page.goto(url);
         await page.waitForSelector(".studio", { timeout: 20000 });

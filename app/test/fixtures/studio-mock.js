@@ -1,9 +1,10 @@
 // Yayın Stüdyosu — tarayıcıda (Playwright) stüdyoyu açmak için sahte window.elitlig köprüsü,
 // örnek maç / kaynak / sahne / tekrar verisi. page.addInitScript(studioMock, { YT: false, scale, layout }).
-// scale: arayüz ölçeği (%; Ayarlar › Görünüm) · layout: studio.layout.v1 kaydı (nesne) · clipMs: örnek tekrar süresi (ms).
+// scale: arayüz ölçeği (%; Ayarlar › Görünüm) · layout: studio.layout.v1 kaydı (nesne) · clipMs: örnek tekrar süresi (ms)
+// · shell: "eski" (bölmeli yerleşim) | "yeni" (2.38 sade düzen; ./studio-shell-playwright.test.js).
 "use strict";
 
-module.exports = function studioMock({ YT = false, scale = null, layout = null, clipMs = 1600 } = {}) {
+module.exports = function studioMock({ YT = false, scale = null, layout = null, clipMs = 1600, shell = 'eski' } = {}) {
     localStorage.setItem('route', 'studio');
     localStorage.setItem('studio.match', '7');
     localStorage.removeItem('studio.v3');
@@ -104,6 +105,6 @@ module.exports = function studioMock({ YT = false, scale = null, layout = null, 
         interview: { start: (o) => { window.__ivStart = o; return Promise.resolve({ ok: true, id: 'iv1' }); }, stop: () => Promise.resolve({ ok: true, file: { name: 'roportaj-7.mp4', path: '/tmp/r.mp4', url: '', durationMs: 42000 } }), upload: () => new Promise((r) => setTimeout(() => r({ ok: true, data: { url: 'https://cdn.elitlig.com/r/7.mp4' } }), 600)) },
       },
     };
-  if (scale) localStorage.setItem('studio.settings.v1', JSON.stringify({ view: { scale, hints: true, tooltips: true, theme: 'gece' } }));
+  if (!localStorage.getItem('studio.settings.v1')) localStorage.setItem('studio.settings.v1', JSON.stringify({ view: { scale: scale || 100, hints: true, tooltips: true, theme: 'gece', shell } }));
   if (layout) localStorage.setItem('studio.layout.v1', JSON.stringify(layout));
 };

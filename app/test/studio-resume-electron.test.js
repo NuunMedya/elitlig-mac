@@ -74,7 +74,7 @@ test("arayüz çökünce yayın aynı RTMP bağlantısında sürer", { skip: !RE
     const ahead = (v.at(-1).ts - ts0) - (Date.now() - t0);
     assert.ok(Math.abs(ahead) < 6000, `damga gerçek zamandan saptı: ${ahead} ms`);
     child.send("durum");
-    assert.match((await step("durum", 10000))?.text || "", /CANLI/);
+    assert.match((await step("durum", 10000))?.text || "", /Yayındasın|\d\d:\d\d/);
   } finally {
     child.kill("SIGKILL");
     api.close();

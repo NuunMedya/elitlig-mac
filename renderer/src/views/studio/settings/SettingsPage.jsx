@@ -156,9 +156,9 @@ function RailManager({ rail, scenes, ctx = null }) {
 function SettingsPage({
   section, onSection, settings, set, onReset, prefs, setPref, led, scenes, engine, onClose, toast, rail = null, hasModes = false, brandRef = null,
   railCtx = null, extraSections = [], dock = null, setDock = null, resetDock = null, dockDefs = {}, onProfileApplied = null, canReload = true, RoutePicker = null, audio = null,
-  renderRail = null, embedded = false, replayTools = null, youtube = null,
+  renderRail = null, embedded = false, replayTools = null, youtube = null, hideSections = [], newShell = false,
 }) {
-  const allSections = [...SETTINGS_SECTIONS, ...extraSections.map((x) => ({ group: "panel", ...x }))];
+  const allSections = [...SETTINGS_SECTIONS, ...extraSections.map((x) => ({ group: "panel", ...x }))].filter((s) => !hideSections.includes(s.key));
   const enc = prefs.encoding;
   const preset = encodingPreset(enc);
   const est = recordEstimate(settings.record, { streamVideoKbps: preset.videoBitrateKbps, audioKbps: settings.stream.audioKbps });
@@ -387,7 +387,7 @@ function SettingsPage({
   } else if (section === "gorunum") {
     body = (
       <>
-        <Section title="Çalışma alanı" sub="Ekran bölgesinin (monitörler, geçiş, sahneler) hızlı düzeni; öbür bölmeler korunur. Ekranın tamamı için Ayarlar › Yerleşim ya da üst çubukta Hazır düzen / Düzenle.">
+        {!newShell && <Section title="Çalışma alanı" sub="Ekran bölgesinin (monitörler, geçiş, sahneler) hızlı düzeni; öbür bölmeler korunur. Ekranın tamamı için Ayarlar › Yerleşim ya da üst çubukta Hazır düzen / Düzenle.">
           <div className="st-wsgrid">
             {WORKSPACES.map((w) => (
               <button key={w.key} type="button" className={`st-wscard ${prefs.workspace === w.key ? "is-on" : ""}`} onClick={() => setPref("workspace", w.key)}>
@@ -395,7 +395,7 @@ function SettingsPage({
               </button>
             ))}
           </div>
-        </Section>
+        </Section>}
         <Section title="Renk teması" sub="Panellerin, sekmelerin ve düğmelerin renkleri. Yayına giden görüntü (skorbord, grafikler) değişmez.">
           {[["dark", "Koyu temalar · gece maçı, karanlık reji"], ["light", "Açık temalar · aydınlık oda, gündüz (monitör ekranları koyu kalır)"]].map(([tone, title]) => (
           <div key={tone} className="st-themes" role="group" aria-label={title}>
@@ -420,7 +420,7 @@ function SettingsPage({
           <p className="st-hint">Küçük ekranda (13–14″ laptop) %75–85 tüm panelleri sığdırır; düzen ve panolar ölçekle birlikte küçülür.</p>
           <Toggle checked={settings.view.hints} onChange={(v) => set("view", { hints: v })} title="Kısayol rozetlerini göster" text="Düğmelerdeki tuş ipuçları (B, R, V …)" />
           <Toggle checked={settings.view.tooltips} onChange={(v) => set("view", { tooltips: v })} title="Açıklama balonlarını göster" />
-          <Toggle checked={Boolean(settings.view.panelTools)} onChange={(v) => set("view", { panelTools: v })} title="Panel araç satırını hep göster" text="Sütun · Sık / Normal / Geniş · kart boyu. Kapalıyken yalnız üstteki “Düzenle” açıkken görünür (yer kaplamaz)." />
+          {!newShell && <Toggle checked={Boolean(settings.view.panelTools)} onChange={(v) => set("view", { panelTools: v })} title="Panel araç satırını hep göster" text="Sütun · Sık / Normal / Geniş · kart boyu. Kapalıyken yalnız üstteki “Düzenle” açıkken görünür (yer kaplamaz)." />}
           <Toggle checked={Boolean(prefs.previewGraphics)} onChange={(v) => setPref("previewGraphics", v)} title="Önizlemede grafikleri göster" text="Skorbord ve bantlar önizlemede soluk görünür" />
           <Toggle checked={Boolean(prefs.sceneInline)} onChange={(v) => setPref("sceneInline", v)} title="Sahne katmanlarını yanda göster" text="Kalem büyük düzenleyici penceresi yerine Sahneler panelinde seçili sahnenin katmanlarını yanda açar" />
         </Section>
@@ -434,7 +434,7 @@ function SettingsPage({
     body = <ProfilesSection Section={Section} onApplied={onProfileApplied} canReload={canReload} toast={toast} />;
   } else if (extraSections.some((x) => x.key === section)) {
     const x = extraSections.find((e) => e.key === section);
-    body = x.group === "yerlesim" ? x.render({ Section }) : <div className="st-set__wide st-set__embed">{x.render()}</div>;
+    body = x.key === "yerlesim" ? x.render({ Section }) : <div className="st-set__wide st-set__embed">{x.render()}</div>;
   } else if (section === "serit") {
     const railBoard = renderRail?.(Section);
     body = railBoard
