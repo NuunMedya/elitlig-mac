@@ -18,5 +18,6 @@ export default defineConfig({
     outDir: "dist", emptyOutDir: true, target: "chrome120", sourcemap: false, assetsInlineLimit: (file) => (/\.worklet\.js$/.test(file) ? false : undefined),
     rollupOptions: { input: { index: fileURLToPath(new URL("./index.html", import.meta.url)), studio: fileURLToPath(new URL("./studio.html", import.meta.url)) } },
   },
-  test: { globals: true, environment: "node", include: ["test/**/*.test.js"] },
+  // Ağır bileşen testleri yavaş CI makinesinde (Windows) 5 sn sınırını aşabiliyor.
+  test: { testTimeout: 20000, hookTimeout: 20000, globals: true, environment: "node", include: ["test/**/*.test.js"] },
 });
