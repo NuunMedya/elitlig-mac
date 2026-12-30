@@ -17,7 +17,7 @@ import {
   INTERVIEW_VARIANTS, addHeadlinePatch, currentLedMode, currentOverlayMode, editAt, interviewPatch, moveItem, removeAt,
 } from "../../../lib/studio/manageBroadcast";
 import {
-  VISIBILITY_KEYS, buildGraphicsSnapshot, normalizeThemes, normalizeVisibility, normalizeVisibilityValue, patchMatchGraphics, preloadImages, readMatchGraphics, snapshotImageUrls,
+  VISIBILITY_KEYS, buildGraphicsSnapshot, normalizeNotices, normalizeThemes, normalizeVisibility, normalizeVisibilityValue, patchMatchGraphics, preloadImages, readMatchGraphics, snapshotImageUrls,
 } from "../../../lib/studio/graphics";
 import { LED_MODES, SCOREBOARD_VARIANTS, initialViewFor, isWebVariant, normalizeLedMode, normalizeVariant } from "../../../lib/studio/graphics/variants";
 import { applyPackageToSnapshot, findPackage, materializePackage } from "../../../lib/studio/graphics/packages";
@@ -29,9 +29,10 @@ import { useBranding } from "./useBranding";
 import { useLeague } from "./useLeague";
 import { useSponsorAir } from "./useSponsorAir";
 
-// Yayın görünümü (bu bilgisayarda, bütün maçlarda): temalar, gol kartı, altyazıda istatistik.
+// Yayın görünümü (bu bilgisayarda, bütün maçlarda): olay bildirimleri, altyazıda istatistik.
+// themes: 2.39'dan kalan seçim; yalnız maçta grafik paketi yokken kullanılır.
 const LOOK_KEY = "studio.airLook.v1";
-const readLook = () => { let v = null; try { v = JSON.parse(localStorage.getItem(LOOK_KEY) || "null"); } catch { /* yoksay */ } return { themes: normalizeThemes(v?.themes), goalCard: v?.goalCard !== false, tickerStats: v?.tickerStats !== false }; };
+const readLook = () => { let v = null; try { v = JSON.parse(localStorage.getItem(LOOK_KEY) || "null"); } catch { /* yoksay */ } return { themes: normalizeThemes(v?.themes), goalCard: v?.goalCard !== false, tickerStats: v?.tickerStats !== false, notices: normalizeNotices(v?.notices) }; };
 
 
 export function useGraphics({ matchId, live } = {}) {
@@ -185,7 +186,7 @@ export function useGraphics({ matchId, live } = {}) {
   const beginFade = useCallback((ms = 700) => {
     const cur = snapshotRef.current;
     if (!cur?.branding) return;
-    setFade({ branding: cur.branding, brandingFor: cur.brandingFor || null, at: Date.now(), ms });
+    setFade({ branding: cur.branding, brandingFor: cur.brandingFor || null, themes: cur.themes || null, at: Date.now(), ms });
     clearTimeout(fadeTimer.current);
     fadeTimer.current = setTimeout(() => setFade(null), ms + 250);
   }, []);
@@ -211,12 +212,8 @@ export function useGraphics({ matchId, live } = {}) {
   /* ------------------ temalar, lig verisi, köşe kartı, sponsor yayını ------------------ */
   const [look, setLookState] = useState(readLook);
   const setLook = useCallback((patch) => setLookState((l) => { const n = { ...l, ...patch }; try { localStorage.setItem(LOOK_KEY, JSON.stringify(n)); } catch { /* yoksay */ } return n; }), []);
-  const setTheme = useCallback((element, key) => setLookState((l) => {
-    const themes = normalizeThemes(element === "all" ? { scorebug: key, ticker: key, interview: key } : { ...l.themes, [element]: key });
-    const n = { ...l, themes };
-    try { localStorage.setItem(LOOK_KEY, JSON.stringify(n)); } catch { /* yoksay */ }
-    return n;
-  }), []);
+  /** Gol, kart ve değişiklik bildirimleri: { goal, card, size, pos }. */
+  const setNotices = useCallback((patch) => setLookState((l) => { const n = { ...l, notices: normalizeNotices({ ...l.notices, ...patch }) }; try { localStorage.setItem(LOOK_KEY, JSON.stringify(n)); } catch { /* yoksay */ } return n; }), []);
   const league = useLeague(match);
   const [info, setInfo] = useState(null); // { card, id, corner, since, until }
   const infoTimer = useRef(null);
@@ -245,7 +242,7 @@ export function useGraphics({ matchId, live } = {}) {
     sponsors: desk.sponsors,
     subtitle: { onAir: Boolean(local.subtitleOnAir), settings: subtitleSettings, epoch: subtitleEpoch },
     interview: { onAir: Boolean(local.interviewOnAir), style: interviewStyle, title: iv.title, people: iv.people, sponsorId: iv.sponsorId, since: interviewSince },
-    teamCodes, themes: look.themes, goalCard: look.goalCard, league: local.subtitleOnAir ? league.data : null, tickerStats: look.tickerStats,
+    teamCodes, themes: look.themes, goalCard: look.goalCard, notices: look.notices, league: local.subtitleOnAir ? league.data : null, tickerStats: look.tickerStats,
   }), [look, league.data, live, brand.branding, variant, variantSince, visibility, desk.sponsors, local.subtitleOnAir, local.interviewOnAir, subtitleSettings, subtitleEpoch, interviewStyle, iv, interviewSince, teamCodes]);
   const snapshot = useMemo(() => {
     const s = applyPackageToSnapshot(baseSnapshot, pkg);
@@ -289,8 +286,8 @@ export function useGraphics({ matchId, live } = {}) {
     package: pkg, packageId: pkg?.id || null, beginFade,
     // programda QR kartı
     qr, showQr, hideQr,
-    // temalar, gol kartı, altyazı istatistikleri (bu bilgisayarda)
-    look, setLook, setTheme,
+    // olay bildirimleri, altyazı istatistikleri (bu bilgisayarda)
+    look, setLook, setNotices,
     // lig verisi, köşe kartı, sponsor yayını
     league, info, showInfo, hideInfo, sponsorAir,
     // çizim

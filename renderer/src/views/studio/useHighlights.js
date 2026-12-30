@@ -5,7 +5,9 @@
 //   studio.uploadHighlight({ matchId, name, durationMs, width, height }) → { ok, data }
 //   studio.deleteHighlight({ matchId }) → { ok }
 import { useCallback, useEffect, useRef, useState } from "react";
+import * as api from "./studioApi";
 import { getMatchHighlights } from "./studioApi";
+import { uploadToYoutube } from "./highlightYoutube";
 import { renderHighlight } from "./renderHighlight";
 import { HIGHLIGHT_SIZE } from "../../lib/studio/highlights";
 
@@ -15,6 +17,45 @@ export function useHighlights(matchId) {
   const [server, setServer] = useState({ loading: false, item: null, error: null });
   const [job, setJob] = useState({ phase: "idle", progress: 0, elapsedMs: 0, file: null, error: null, loaded: 0, total: 0 });
   const signalRef = useRef(null);
+  // YouTube kopyası: { phase, progress, title, watchUrl, privacy, error, connected, channel, draft }
+  const [yt, setYt] = useState({ phase: "idle" });
+  const matchRef = useRef(matchId);
+  matchRef.current = matchId;
+  const ytBusy = useRef(null);
+
+  const applyYt = useCallback((cur) => setYt((y) => ({ ...y, error: null, phase: cur?.state || "idle", title: cur?.title || y.title || null, watchUrl: cur?.watch_url || null, privacy: cur?.privacy || null, progress: cur?.size ? cur.offset / cur.size : 0 })), []);
+  const loadYt = useCallback(async () => {
+    if (!matchId || ytBusy.current) return null;
+    const r = await api.getHighlightYoutubeDraft(matchId);
+    if (String(matchRef.current) !== String(matchId) || ytBusy.current) return null;
+    if (!r.ok) { setYt({ phase: "idle", unavailable: !r.offline }); return null; }
+    setYt((y) => ({ ...y, unavailable: false, connected: r.data.connected, channel: r.data.channel, draft: r.data.draft }));
+    applyYt(r.data.current);
+    return r.data;
+  }, [matchId, applyYt]);
+  useEffect(() => { setYt({ phase: "idle" }); loadYt(); }, [loadYt]);
+  // YouTube işlerken ara ara sor: hazır olunca maç sayfasına gömülür.
+  useEffect(() => {
+    if (yt.phase !== "processing" || !matchId) return undefined;
+    const t = setInterval(() => { api.getHighlightYoutube(matchId).then((r) => { if (r.ok && String(matchRef.current) === String(matchId)) applyYt(r.data); }).catch(() => {}); }, 30000);
+    return () => clearInterval(t);
+  }, [yt.phase, matchId, applyYt]);
+
+  const publishYoutube = useCallback(async (opts = {}) => {
+    if (!matchId || ytBusy.current) return { ok: false, error: ytBusy.current ? "Başka bir özet YouTube'a yükleniyor. Bitince yeniden dene." : null };
+    ytBusy.current = matchId;
+    const mine = () => String(matchRef.current) === String(matchId);
+    setYt((y) => ({ ...y, phase: "uploading", progress: 0, error: null }));
+    const res = await uploadToYoutube(api, matchId, opts, (cur) => { if (mine()) applyYt(cur); });
+    ytBusy.current = null;
+    if (!res.ok && mine()) setYt((y) => ({ ...y, phase: "error", error: res.error }));
+    return res;
+  }, [matchId, applyYt]);
+  const detachYoutube = useCallback(async () => {
+    const r = await api.detachHighlightYoutube(matchId);
+    if (r.ok) applyYt(null);
+    return r.ok ? { ok: true } : { ok: false, error: r.error?.message || "YouTube videosu sayfadan kaldırılamadı." };
+  }, [matchId, applyYt]);
 
   const reload = useCallback(async () => {
     if (!matchId) { setServer({ loading: false, item: null, error: null }); return; }
@@ -55,19 +96,20 @@ export function useHighlights(matchId) {
       });
       if (res.cancelled) setJob({ phase: "idle", progress: 0, elapsedMs: 0, file: null, error: null });
       else if (!res.ok) setJob((j) => ({ ...j, phase: "error", error: res.error?.message || "Özet oluşturulamadı." }));
-      else setJob((j) => ({ ...j, phase: "done", progress: 1, file: res.file }));
+      else { setJob((j) => ({ ...j, phase: "done", progress: 1, file: res.file })); return { ok: true, file: res.file }; }
     } catch (e) {
       setJob((j) => ({ ...j, phase: "error", error: e?.message || "Özet oluşturulamadı." }));
     } finally {
       signalRef.current = null;
     }
+    return { ok: false };
   }, []);
 
   const cancel = useCallback(() => { if (signalRef.current) signalRef.current.cancelled = true; }, []);
   useEffect(() => () => { if (signalRef.current) signalRef.current.cancelled = true; }, []);
 
-  const upload = useCallback(async () => {
-    const f = job.file;
+  const upload = useCallback(async (file = null) => {
+    const f = file?.name ? file : job.file;
     if (!f || !matchId) return { ok: false };
     setJob((j) => ({ ...j, phase: "uploading", progress: 0, error: null }));
     try {
@@ -75,6 +117,7 @@ export function useHighlights(matchId) {
       if (!res?.ok) throw new Error(res?.error?.message || "Özet yüklenemedi.");
       setJob((j) => ({ ...j, phase: "uploaded" }));
       await reload();
+      setYt((y) => ({ ...y, phase: "idle", watchUrl: null, error: null })); // yeni dosyanın YouTube kopyası yok
       return { ok: true };
     } catch (e) {
       setJob((j) => ({ ...j, phase: "done", error: e?.message || "Özet yüklenemedi." }));
@@ -91,5 +134,5 @@ export function useHighlights(matchId) {
 
   const reset = useCallback(() => setJob({ phase: "idle", progress: 0, elapsedMs: 0, file: null, error: null }), []);
 
-  return { server, job, build, cancel, upload, remove, reset, reload, available: Boolean(studio()?.render?.start) };
+  return { server, job, yt, loadYt, publishYoutube, detachYoutube, build, cancel, upload, remove, reset, reload, available: Boolean(studio()?.render?.start) };
 }

@@ -5,7 +5,8 @@ import { ON_AIR_SLOTS, onAirPatch, sponsorHas } from "../../../lib/studio/manage
 import { getMacros } from "../shortcuts/macros";
 import { fireMacroButton } from "../shortcuts/wGenel";
 import { keyText } from "../settings/settings";
-import { QUICK, quickDef } from "./shellModel";
+import { buildInfoCard } from "../../../lib/studio/infoCards";
+import { PANELS, QUICK, panelDef, quickDef } from "./shellModel";
 
 const SILENCE = "shell:silence";
 const mem = { sponsor: 0, score: null };
@@ -50,13 +51,39 @@ export function quickView(key, ctx) {
     const s = (ctx.scenes || []).find((x) => x.id === key.slice(3));
     return s ? { label: s.name, icon: "layers", on: ctx.sceneTile.programId === s.id, run: () => ctx.sceneTile.onPreview(s.id) } : null;
   }
+  if (key.startsWith("pn:")) {
+    const p = panelDef(key.slice(3));
+    return p ? { label: `${p.label} paneli`, icon: p.icon, run: () => ctx.openPanel(p.key) } : null;
+  }
   const d = quickDef(key);
   if (!d) return null;
   const g = ctx.g?.matchId ? ctx.g : null;
   const kbd = d.hk && ctx.hotkeys?.[d.hk]?.[0] ? keyText(ctx.hotkeys[d.hk][0]) : null;
   const noMatch = "Önce maç seç";
   const v = { label: d.label, icon: d.icon, kbd };
+  if (d.info) {
+    const on = Boolean(g?.info && g.info.id === d.info && (!g.info.until || g.info.until > Date.now()));
+    const card = g && ctx.match ? buildInfoCard(d.info, { data: g.league?.data, live: ctx.match }) : null;
+    return { ...v, on, label: on ? `${d.label}: kaldır` : v.label, off: !g ? noMatch : !on && !card && "Bu bilgi henüz yok", run: () => (on ? g.hideInfo() : g.showInfo(card, { id: d.info, corner: "tr", sec: 15 })) };
+  }
+  const M = ctx.music;
+  const noMusic = !M?.tracks?.length && "Müzik listesi boş; Ses panelinden şarkı ekle";
+  const sounding = Boolean(M?.playing && M.now.status !== "paused");
   switch (key) {
+    case "mcal": return { ...v, on: sounding, icon: sounding ? "pause" : "play", label: sounding ? "Müziği duraklat" : M?.playing ? "Müziğe devam et" : v.label, off: noMusic, run: () => M.toggle() };
+    case "msonra": return { ...v, off: noMusic, run: () => M.next() };
+    case "monce": return { ...v, off: noMusic, run: () => M.prev() };
+    case "mrast": return { ...v, off: noMusic, run: () => M.random() };
+    case "mkis": return { ...v, on: Boolean(M?.ducked), label: M?.ducked ? "Müziğin sesini aç" : v.label, off: !M?.playing && "Müzik çalmıyor", run: () => M.setDuck() };
+    case "mdur": return { ...v, off: !M?.playing && "Müzik çalmıyor", run: () => M.stop() };
+    case "saat": {
+      const f = ctx.matchFlow, b = f?.pause || f?.next;
+      return { ...v, on: Boolean(f?.pause), icon: f?.pause ? "pause" : "play", label: b ? b.label : v.label, off: !ctx.match ? noMatch : (!b && "Maç bitti") || (f.busy && "Kaydediliyor"), run: () => f.run(b) };
+    }
+    case "golev": return { ...v, off: !ctx.event.live && "Önce maçı başlat", run: () => ctx.goal("home") };
+    case "goldep": return { ...v, off: !ctx.event.live && "Önce maçı başlat", run: () => ctx.goal("away") };
+    case "yayina": return { ...v, off: !ctx.transition.canTake && "Sırada bir şey yok", run: () => ctx.transition.take() };
+    case "yerel": { const r = ctx.live.localRec, on = Boolean(r?.enabled); return { ...v, on, label: `Bilgisayara kayıt: ${on ? "açık" : "kapalı"}`, off: !r && "Bu bilgisayarda kayıt yok", run: () => r.set(!on) }; }
     case "songol": return { ...v, off: !ctx.replay.list?.length && "Henüz tekrar yok", run: () => ctx.replay.playLatest() };
     case "an": return { ...v, off: !ctx.live.onAir && "Yayın ya da prova açıkken çalışır", run: () => ctx.moment() };
     case "var": return { ...v, on: ctx.var.active, label: ctx.var.active ? "VAR'dan çık" : ctx.var.previewing ? "VAR sırada" : v.label, run: () => ctx.var.toggle() };
@@ -88,10 +115,12 @@ export function quickView(key, ctx) {
   }
 }
 
+const GROUP_OF = { muz: "Müzik", olay: "Maç", var: "Maç", sko: "Ekrana kart", alt: "Ekrana kart", spon: "Ekrana kart", roband: "Ekrana kart", bas: "Ekrana kart", dev: "Ekrana kart", bit: "Ekrana kart" };
 /** Eklenebilecek düğmeler (düzenleme kipi): hazırlar, makrolar, sahneler. */
 export function quickCatalog(ctx, used) {
   return [
-    { title: "Düğmeler", items: QUICK.map((q) => ({ key: q.key, label: q.label, icon: q.icon })) },
+    ...["Yayın", "Müzik", "Maç", "Ekrana kart"].map((title) => ({ title, items: QUICK.filter((q) => (q.group || GROUP_OF[q.key] || "Yayın") === title).map((q) => ({ key: q.key, label: q.label, icon: q.icon })) })),
+    { title: "Panel aç", items: PANELS.map((p) => ({ key: `pn:${p.key}`, label: `${p.label} paneli`, icon: p.icon })) },
     { title: "Makrolar", items: getMacros().map((m) => ({ key: `mk:${m.id}`, label: m.name || "Makro", icon: "zap" })) },
     { title: "Sahneler", items: (ctx.scenes || []).map((s) => ({ key: `sc:${s.id}`, label: s.name, icon: "layers" })) },
   ].map((g) => ({ ...g, items: g.items.filter((i) => !used.includes(i.key)) })).filter((g) => g.items.length);

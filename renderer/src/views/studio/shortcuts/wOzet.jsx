@@ -32,7 +32,7 @@ function useHl(ctx) {
     if (!plan.clipCount) { ctx.toast?.("Özete klip ekle.", { tone: "warn" }); return; }
     const job = O.hl.job;
     if (job.file && job.phase !== "uploaded" && ctx.ask && !(await ctx.ask({ title: "Yeniden oluştur", message: "Önizlemedeki özet atılıp yenisi oluşturulsun mu?", confirmLabel: "Yeniden oluştur" }))) return;
-    await buildHighlight({ hl: O.hl, plan, meta, live, imagesRef: O.imagesRef, stingerKind: O.stingerKind, music });
+    await buildHighlight({ hl: O.hl, plan, meta, live, imagesRef: O.imagesRef, stingerKind: O.stingerKind, music, ask: ctx.ask, toast: ctx.toast });
     if (ctx.ops?.hl?.previewWhenDone && O.hl.job.phase !== "error") ctx.modes?.setPreview?.("ozet");
   };
   const upload = async () => {

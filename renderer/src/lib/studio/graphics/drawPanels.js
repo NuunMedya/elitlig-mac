@@ -8,6 +8,7 @@
 import { teamShortCode } from "../scorebug";
 import { drawAvatar, drawContain, drawCover, drawText, fillRound, fitText, hGrad, initialsOf, roundRect, shortenName, upper, wrapLines } from "./canvas";
 import { formationOf } from "./snapshot";
+import { plate } from "./drawThemes";
 
 const POSITION_TAG = { gk: "KL", def: "DF", mid: "OS", fwd: "FV" };
 export const PANEL_W = 1240;
@@ -20,9 +21,11 @@ export function drawPanelBase(ctx, w, h, P, { radius: radius0 = 20, rail = true 
   ctx.shadowBlur = 68;
   ctx.shadowOffsetY = 28;
   const g = ctx.createLinearGradient(w * 0.4, 0, w * 0.6, h);
+  const skin = P.skin;
   g.addColorStop(0, P.surfaceTop);
   g.addColorStop(0.46, P.surfaceMid);
   g.addColorStop(1, P.surfaceEnd);
+  if (skin) { plate(ctx, 0, 0, w, h, { ...skin, skew: 0 }, { fill: g }); ctx.restore(); return; }
   fillRound(ctx, 0, 0, w, h, radius, g);
   ctx.restore();
   if (rail) {

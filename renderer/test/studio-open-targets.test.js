@@ -39,7 +39,7 @@ describe("panel açma hedefleri", () => {
   it("Ayarlar sayfasının her bölümü ve Grafik ayarları hedef", () => {
     const keys = new Set(SETTINGS_TARGETS.map((s) => s.key));
     for (const s of SETTINGS_SECTIONS) expect(keys.has(s.key), s.key).toBe(true);
-    for (const k of ["skorbord", "altyazi", "marka", "sponsor"]) expect(openTargetOf(`ayar:${k}`).group).toBe("grafik");
+    for (const k of ["paketler", "skorbord", "altyazi", "marka", "sponsor"]) expect(openTargetOf(`ayar:${k}`).group).toBe("grafik");
   });
 
   it("Kontrol merkezi bölümleri hedef; kaynaklar dahil", () => {

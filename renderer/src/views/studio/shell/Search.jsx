@@ -12,7 +12,7 @@ export default function Search({ ctx, sections, onOpen, onClose }) {
   const list = useMemo(() => {
     const secs = searchSections(sections, q).map((r) => ({ id: r.s.key, label: r.s.label, note: r.s.key.startsWith("ayar:") ? "Ayar" : "Panel", icon: r.s.icon || "sliders", open: true }));
     if (!q.trim()) return DEFAULTS.map((k) => secs.find((s) => s.id === k)).filter(Boolean);
-    const acts = searchSections(QUICK.map((x) => ({ ...x, kw: [] })), q).map((r) => ({ id: `do:${r.s.key}`, view: quickView(r.s.key, ctx) })).filter((x) => x.view)
+    const acts = searchSections(QUICK.map((x) => ({ ...x, kw: [] })), q).map((r) => ({ id: `do:${r.s.key}`, view: quickView(r.s.key, ctx) })).filter((x) => x.view && x.id !== "do:saat")
       .map((x) => ({ id: x.id, label: x.view.label, note: x.view.off || "Hemen yapar", icon: x.view.icon, off: Boolean(x.view.off), run: x.view.run }));
     return [...acts, ...secs].slice(0, 12);
   }, [q, sections, ctx]);

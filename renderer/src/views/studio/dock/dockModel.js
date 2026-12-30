@@ -10,7 +10,7 @@
 //   disabled  Ayarlar'da kapatılan paneller (alt panelde hiç görünmez)
 //   parts     { [panel]: [gizli parça kimlikleri] }  (Ayarlar › Alt panel › parçalar)
 //
-// Paneller yalnız işletim (operasyon) içeriğidir; Skorbord, Altyazı, Marka & ön ayarlar,
+// Paneller yalnız işletim (operasyon) içeriğidir; Grafik paketi, Altyazı,
 // Sponsor & linkler, Geçişler gibi yapılandırma sekmeleri Ayarlar sayfasındadır.
 export const DOCK_KEY = "studio.dock.v1";
 export const MIN_COLS = 1;

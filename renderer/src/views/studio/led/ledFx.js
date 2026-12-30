@@ -34,7 +34,7 @@ const col = (v, d) => (typeof v === "string" && HEX.test(v) ? v : d);
 const str = (v, n, d = "") => (typeof v === "string" ? v.slice(0, n) : d);
 
 export const DEFAULT_LED_FX = Object.freeze({
-  content: "scene", text: "HOŞ GELDİNİZ", textColor: "#ffffff", bg: "#000000",
+  content: "scene", text: "HOŞ GELDİNİZ", textColor: "#ffffff", bg: "#000000", brand: true,
   brightness: 100, scale: 100, offX: 0, offY: 0, freeze: false, black: false,
   countdownEndsAt: null, countdownMin: 5, countdownLabel: "MAÇ BAŞLIYOR",
   sponsorSec: 8, sponsors: [],
@@ -51,6 +51,8 @@ export function normalizeLedFx(raw) {
     text: str(r.text, 240, d.text),
     textColor: col(r.textColor, d.textColor),
     bg: col(r.bg, d.bg),
+    // Renkler grafik paketinden gelir; elle renk seçilince kapanır.
+    brand: typeof r.brand === "boolean" ? r.brand : [[r.textColor, d.textColor], [r.bg, d.bg], [t.color, d.ticker.color], [t.bg, d.ticker.bg]].every(([v, x]) => col(v, x).toLowerCase() === x),
     brightness: Math.round(clamp(r.brightness, 10, 100, d.brightness)),
     scale: Math.round(clamp(r.scale, 50, 150, d.scale)),
     offX: Math.round(clamp(r.offX, -50, 50, 0)),
@@ -74,7 +76,8 @@ export function normalizeLedFx(raw) {
 }
 
 /** Yama (iç içe ticker birleşir). */
-export const patchLedFx = (fx, patch) => normalizeLedFx({ ...fx, ...patch, ticker: { ...(fx?.ticker || {}), ...(patch?.ticker || {}) } });
+const setsColor = (p) => ["textColor", "bg"].some((k) => k in (p || {})) || ["color", "bg"].some((k) => k in (p?.ticker || {}));
+export const patchLedFx = (fx, patch) => normalizeLedFx({ ...fx, ...(setsColor(patch) ? { brand: false } : {}), ...patch, ticker: { ...(fx?.ticker || {}), ...(patch?.ticker || {}) } });
 
 /** İçeriğin LED tuvalindeki kutusu (ölçek + konum kaydırma). */
 export function ledFxRect(W, H, fx) {
@@ -107,7 +110,7 @@ export const sponsorIndex = (t, n, sec) => (n > 0 ? Math.floor(Math.max(0, t) / 
 /* ───────── LED ön ayarları (A–D): içerik + görüntü + yönlendirme ───────── */
 export const LED_PRESET_KEY = "studio.ledPresets.v1";
 export const LED_PRESET_SLOTS = ["A", "B", "C", "D"];
-const PRESET_FIELDS = ["content", "text", "textColor", "bg", "brightness", "scale", "offX", "offY", "countdownMin", "countdownLabel", "sponsorSec", "ticker"];
+const PRESET_FIELDS = ["content", "text", "textColor", "bg", "brand", "brightness", "scale", "offX", "offY", "countdownMin", "countdownLabel", "sponsorSec", "ticker"];
 
 export function ledPresetSnapshot(prefs, { name = "", at = Date.now() } = {}) {
   const fx = normalizeLedFx(prefs?.fx);

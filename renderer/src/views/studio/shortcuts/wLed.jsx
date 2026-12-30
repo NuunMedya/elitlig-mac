@@ -105,6 +105,7 @@ function ContentFlow({ ctx, onClose, setWide }) {
           <div className="wx-row is-actions">
             <input type="color" value={fx.textColor} onChange={(e) => L.setFx({ textColor: e.target.value })} title="Yazı rengi" />
             <input type="color" value={fx.bg} onChange={(e) => L.setFx({ bg: e.target.value })} title="Zemin rengi" />
+            <Chip on={fx.brand} onClick={() => L.setFx({ brand: !fx.brand })}>Paket renkleri</Chip>
             <button type="button" className="wx-primary is-sm" onClick={() => { L.setFx({ text }); onClose(); }}><Icon name="check" size={12} /> Uygula</button>
           </div>
           <div className="wx-grid is-3">{LED_TEXT_PRESETS.map((t) => <Chip key={t} onClick={() => { setText(t); L.setFx({ text: t }); }}>{t}</Chip>)}</div>

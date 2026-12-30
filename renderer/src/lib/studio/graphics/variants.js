@@ -17,7 +17,7 @@ export const VARIANT_GROUPS = [
 export const SCOREBOARD_VARIANTS = [
   ...OVERLAY_MODES.map((m) => ({
     key: m.key,
-    label: m.key === "scoreboard" ? "Skorboard (Premier)" : m.label,
+    label: m.key === "scoreboard" ? "Üst çubuk" : m.label,
     hint: m.hint,
     group: m.group,
     web: true,

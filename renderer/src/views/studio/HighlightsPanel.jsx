@@ -12,6 +12,7 @@ import React, { memo, useMemo, useRef } from "react";
 import { Icon, MenuButton } from "../../components/ui";
 import { mmss, moveItem } from "../../lib/studio/highlights";
 import { PROGRAM_ANGLE, angleLabel, defaultAngles, metaFor, replayTitle } from "../../lib/studio/replays";
+import HighlightPublish from "./HighlightPublish";
 import UploadLog from "./modes/UploadLog";
 import { CARD_LENGTHS } from "./settings/opsDefaults";
 import { buildHighlight, highlightPlan, mineOf, useHlCards, useHlMusic, useHlSelection } from "./shortcuts/hlStore";
@@ -63,7 +64,7 @@ function HighlightsInner({ replays, meta, sources, matchId, live, recordAngles, 
   const build = async () => {
     if (!plan.clipCount) { toast("Özete klip ekle.", { tone: "warn" }); return; }
     if (job.file && job.phase !== "uploaded" && !(await ask({ title: "Yeniden oluştur", message: "Önizlemedeki özet atılıp yenisi oluşturulsun mu?", confirmLabel: "Yeniden oluştur" }))) return;
-    await buildHighlight({ hl, plan, meta, live, imagesRef, stingerKind, music });
+    await buildHighlight({ hl, plan, meta, live, imagesRef, stingerKind, music, ask, toast });
   };
 
   const upload = async () => {
@@ -98,6 +99,7 @@ function HighlightsInner({ replays, meta, sources, matchId, live, recordAngles, 
             ? <button type="button" className="btn btn--xs st-hl__mini" onClick={job.phase !== "uploading" ? hl.cancel : undefined} title={`${PHASE[job.phase] || ""} · tık: vazgeç`}><span className="st-hl__minibar"><i style={{ width: `${pct}%` }} /></span>%{pct}</button>
             : <button type="button" className="btn btn--xs btn--primary" disabled={!plan.clipCount || !hl.available} onClick={build} title={`Özeti oluştur: ${plan.clipCount} klip · ≈ ${mmss(plan.durationMs)}`}><Icon name="sparkles" size={11} /> {job.file ? "Yeniden oluştur" : "Özeti oluştur"}</button>)}
         </header>
+        {view !== "build" && <HighlightPublish hl={hl} matchId={matchId} ask={ask} toast={toast} busy={busy} />}
         {view === "order" && job.error && <p className="st-hint text-red">{job.error}</p>}
         <ol className="st-hl__list">
           {items.map((it, i) => {
@@ -153,6 +155,7 @@ function HighlightsInner({ replays, meta, sources, matchId, live, recordAngles, 
 
       {showBuild && (<>
       <section className="st-hl__build">
+        {view === "build" && <HighlightPublish hl={hl} matchId={matchId} ask={ask} toast={toast} busy={busy} />}
         <h5 className="st-group">Plan</h5>
         <p className="st-hint">Sinematik giriş kartı (logo, armalar, son skor {finalScore.home}–{finalScore.away}, lig · saha · tarih) · {plan.clipCount} klip (kendi sesiyle) · kapanış kartı · aralarda logo geçişi. Klipte orta-alt büyük skorbord o anın skorunu gösterir.{inModes ? " Giriş kartı şu an önizlemede." : ""}</p>
         {sameAudio > 0 && <p className="st-hint">{sameAudio} kamera açısında ses, o anın program sesinden (yorum mikrofonu dahil) alınır.</p>}

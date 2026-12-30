@@ -1,5 +1,6 @@
 // Yeni düzen · YAN PANELLER: her panelde yalnız o işin en sık kullanılanları; gerisi "Tümünü aç"
 // ile aynı panelin eski, tam hâlinde (Sheet). İş kuralı burada yoktur: hepsi Studio'nun railCtx'i.
+import { trackName } from "../music/musicModel";
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "../../../components/ui";
 import { dbText, dbToFader, faderToDb, meterFraction, samplesLevel } from "../../../lib/studio/audio";
@@ -12,7 +13,8 @@ import { canvasLoop } from "../perf/renderLoad";
 import { BAD, STATUS_TEXT, SourceThumb } from "../SourcesPanel";
 import { teamName, useMatchFlow } from "./Band";
 import { Seg, Switch, Wide } from "./kit";
-import { GraphicsPanel, InfoPanel, InterviewSimple, SponsorPanel } from "./AirPanels";
+import { GraphicsPanel, InfoPanel, SponsorPanel } from "./AirPanels";
+import { InterviewSimple } from "./InterviewPanel";
 
 /* ───────── Maç ───────── */
 const EV_ICON = { goal: "ball", yellow: null, red: null, SUBSTITUTION: "swap" };
@@ -133,6 +135,25 @@ function Channel({ audio, strip }) {
     </div>
   );
 }
+/** Müzik çalar: önceki, çal / duraklat, sonraki, durdur ve şarkı seçimi. */
+function Player({ M, openFull }) {
+  const n = M.now;
+  const on = M.playing && n.status !== "paused";
+  if (!M.tracks.length) return <div className="sh-mus is-empty"><span>Müzik listesi boş.</span><button type="button" className="sh-b" onClick={() => openFull("muzikCalar")}>Şarkı ekle</button></div>;
+  return (
+    <div className="sh-mus" role="group" aria-label="Müzik çalar">
+      <div className="sh-mus__ctl">
+        <button type="button" className="sh-b is-sq" onClick={() => M.prev()} aria-label="Önceki şarkı" title="Önceki şarkı"><Icon name="skipBack" size={16} /></button>
+        <button type="button" className={`sh-b is-sq is-play ${on ? "is-on" : ""}`} onClick={() => M.toggle()} aria-label={on ? "Müziği duraklat" : "Müziği çal"} title={on ? "Duraklat" : "Çal"}><Icon name={on ? "pause" : "play"} size={18} /></button>
+        <button type="button" className="sh-b is-sq" onClick={() => M.next()} aria-label="Sonraki şarkı" title="Sonraki şarkı"><Icon name="skip" size={16} /></button>
+        <span className="sh-mus__t"><b title={n.title}>{M.playing ? n.title : "Müzik çalmıyor"}</b><small>{M.playing ? (n.air ? "Yayına gidiyor" : "Yalnız hoparlörde") : `Listede ${M.playable.length} şarkı`}</small></span>
+        {M.playing && <button type="button" className="sh-b is-sq is-ghost" onClick={() => M.stop()} aria-label="Müziği durdur" title="Durdur"><Icon name="stop" size={14} /></button>}
+      </div>
+      <label className="sh-sel is-wide">Şarkı<select value={n.entryId || ""} onChange={(e) => e.target.value && M.play(e.target.value)}><option value="">Şarkı seç</option>{M.playable.map((p) => <option key={p.track.id} value={p.track.id}>{trackName(p.track)}</option>)}</select></label>
+    </div>
+  );
+}
+
 function AudioSimple({ ctx, openFull }) {
   const A = ctx.mixer;
   const M = ctx.music;
@@ -141,6 +162,7 @@ function AudioSimple({ ctx, openFull }) {
     <>
       {A.strips.map((s) => <Channel key={s.id} audio={A} strip={s} />)}
       <hr />
+      {M && <Player M={M} openFull={openFull} />}
       {M?.playing && M.setDuck && <Switch label="Müziği kıs" note="Konuşurken müziğin sesi yarıya iner" on={M.ducked} onChange={() => M.setDuck()} />}
       <Switch label="Hoparlörü kapat" note="Yayının sesi değişmez" on={ctx.outMute.on} onChange={() => ctx.outMute.toggle()} />
       <Wide className={`sh-b is-wide ${A.killAll ? "is-live" : ""}`} onClick={() => A.setKillAll(!A.killAll)}>{A.killAll ? "Yayın sessiz: sesi aç" : "Yayındaki tüm sesleri kapat"}</Wide>

@@ -16,6 +16,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { drawScene } from "../draw";
 import { useStudioSources } from "../useStudioSources";
+import { drawLedBackdrop, drawLedScore, ledLook } from "../../../lib/studio/graphics";
 import { drawGraphicsSafe } from "../scenes/graphicsBridge";
 import { countdownText, ledFxRect, normalizeLedFx, sponsorIndex, tickerX } from "./ledFx";
 
@@ -23,7 +24,8 @@ const IDLE_MS = 2500;
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 
 /** Ortalı büyük yazı (çok satır; sığmazsa küçülür). size: ekran boyuna oran, dy: dikey kayma oranı. */
-function bigText(ctx, text, W, H, color, size = 0.16, dy = 0, alpha = 1) {
+function bigText(ctx, text, W, H, color, size = 0.16, dy = 0, alpha = 1, face = null) {
+  const fontOf = face || ((n) => `900 ${n}px ${FONT}`);
   const lines = String(text || "").split(/\n/).filter((l, i, a) => l || a.length === 1);
   let px = Math.round(H * size);
   ctx.save();
@@ -32,8 +34,8 @@ function bigText(ctx, text, W, H, color, size = 0.16, dy = 0, alpha = 1) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const widest = () => Math.max(...lines.map((l) => ctx.measureText(l).width));
-  ctx.font = `900 ${px}px ${FONT}`;
-  while (px > 12 && (widest() > W * 0.92 || px * lines.length * 1.15 > H * 0.9)) { px = Math.round(px * 0.9); ctx.font = `900 ${px}px ${FONT}`; }
+  ctx.font = fontOf(px);
+  while (px > 12 && (widest() > W * 0.92 || px * lines.length * 1.15 > H * 0.9)) { px = Math.round(px * 0.9); ctx.font = fontOf(px); }
   const lh = px * 1.15;
   const y0 = H / 2 + H * dy - ((lines.length - 1) * lh) / 2;
   lines.forEach((l, i) => ctx.fillText(l, W / 2, y0 + i * lh));
@@ -46,7 +48,7 @@ function drawTicker(ctx, W, H, t, ms) {
   ctx.save();
   ctx.fillStyle = t.bg || "#5b21b6";
   ctx.fillRect(0, H - h, W, h);
-  ctx.font = `800 ${Math.round(h * 0.55)}px ${FONT}`;
+  ctx.font = t.font ? t.font(Math.round(h * 0.58)) : `800 ${Math.round(h * 0.55)}px ${FONT}`;
   ctx.fillStyle = t.color || "#fff";
   ctx.textBaseline = "middle";
   const text = `${t.text}     •     `;
@@ -145,9 +147,10 @@ export default function LedOutput() {
         return;
       }
       if (fx.content === "scoreboard") {
-        if (s.graphics && drawGraphicsSafe) { try { drawGraphicsSafe(ctx, { width: W, height: H, now: Date.now(), sceneId: null, target: "led" }, s.graphics); } catch { /* yoksay */ } }
+        if (s.graphics && drawGraphicsSafe) { try { if (!(fx.brand && drawLedScore(ctx, { width: W, height: H, now: Date.now() }, s.graphics))) drawGraphicsSafe(ctx, { width: W, height: H, now: Date.now(), sceneId: null, target: "led" }, s.graphics); } catch { /* yoksay */ } }
         return;
       }
+      if (fx.brand && s.graphics) { try { drawLedBackdrop(ctx, { width: W, height: H, now: Date.now() }, s.graphics); } catch { /* düz zemin kalır */ } }
       if (fx.content === "sponsor") {
         const list = fx.sponsors || [];
         const i = sponsorIndex(now - t0, list.length, fx.sponsorSec);
@@ -156,27 +159,32 @@ export default function LedOutput() {
         if (im) {
           const k = Math.min((W * 0.7) / im.naturalWidth, (H * 0.7) / im.naturalHeight);
           const w = im.naturalWidth * k, h = im.naturalHeight * k;
+          // Renkli zeminde logo beyaz karta oturur: koyu logolar da okunur.
+          if (fx.brand && s.graphics?.package) { const p = H * 0.07; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect((W - w) / 2 - p, (H - h) / 2 - p, w + p * 2, h + p * 2, H * 0.035); ctx.fill(); }
           ctx.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
-        } else bigText(ctx, sp?.name || "SPONSOR", W, H, fx.textColor, 0.16);
+        } else bigText(ctx, sp?.name || "SPONSOR", W, H, fx.textColor, 0.16, 0, 1, fx.face);
         return;
       }
       if (fx.content === "clock") {
         const d = new Date();
-        bigText(ctx, d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), W, H, fx.textColor, 0.26, -0.04);
-        bigText(ctx, d.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }).toLocaleUpperCase("tr-TR"), W, H, fx.textColor, 0.07, 0.2, 0.75);
+        bigText(ctx, d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), W, H, fx.textColor, 0.26, -0.04, 1, fx.face);
+        bigText(ctx, d.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }).toLocaleUpperCase("tr-TR"), W, H, fx.textColor, 0.07, 0.2, 0.75, fx.face);
         return;
       }
       if (fx.content === "countdown") {
-        if (fx.countdownLabel) bigText(ctx, fx.countdownLabel.toLocaleUpperCase("tr-TR"), W, H, fx.textColor, 0.08, -0.22, 0.8);
-        bigText(ctx, countdownText(fx.countdownEndsAt), W, H, fx.textColor, 0.3, 0.06);
+        if (fx.countdownLabel) bigText(ctx, fx.countdownLabel.toLocaleUpperCase("tr-TR"), W, H, fx.textColor, 0.08, -0.22, 0.8, fx.face);
+        bigText(ctx, countdownText(fx.countdownEndsAt), W, H, fx.textColor, 0.3, 0.06, 1, fx.face);
         return;
       }
-      bigText(ctx, fx.text || "", W, H, fx.textColor, 0.16);
+      bigText(ctx, fx.text || "", W, H, fx.textColor, 0.16, 0, 1, fx.face);
     };
     const loop = () => {
       const c = canvasRef.current;
       const s = stateRef.current;
       const fx = normalizeLedFx(s?.fx);
+      // Grafik paketinin renkleri ve yazı tipi (elle renk seçilmediyse).
+      const look = fx.brand && s?.graphics ? ledLook(s.graphics) : null;
+      if (look) { fx.textColor = look.text; fx.bg = look.bg; fx.face = look.font; fx.ticker = { ...fx.ticker, color: look.bandText, bg: look.band, font: look.font }; }
       // Dondur: son kare kalır (hiç çizilmez).
       if (c && s && !fx.freeze) {
         const W = s.width || 1920;

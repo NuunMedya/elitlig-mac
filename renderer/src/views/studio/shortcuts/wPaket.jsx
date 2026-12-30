@@ -135,7 +135,7 @@ function LinksBoard({ ctx, item, w, h, togglePop }) {
 }
 
 export const PAKET_WIDGETS = {
-  gfxPackage: withOptions({ render: (p) => <PackagePicker {...p} /> }, PKG_FIELDS, { note: "Paketleri Ayarlar › Grafikler › Grafik paketleri'nden düzenle." }),
+  gfxPackage: withOptions({ render: (p) => <PackagePicker {...p} /> }, PKG_FIELDS, { note: "Paketleri Ayarlar › Grafik paketi sayfasından düzenle." }),
   gfxPackageNext: withOptions({ render: (p) => <PackageNext {...p} /> }, PKG_FIELDS),
   ...Object.fromEntries(Object.entries(LINK_DEF).map(([type, def]) => [type, withOptions({ render: (p) => <LinkButton {...p} def={def} /> }, def.key === "studio" ? LINK_FIELDS.slice(0, 1).map((f) => ({ ...f, choices: f.choices.filter(([k]) => k !== "qr") })) : LINK_FIELDS)])),
   linksBoard: withOptions({ render: (p) => <LinksBoard {...p} /> }, LINK_FIELDS.slice(1)),
