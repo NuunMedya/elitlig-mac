@@ -4,10 +4,11 @@
 // "Maç istiyor" saat seçimini, "Geri ara" hazır zamanları aynı ekranda açar;
 // son kayıt geri alınabilir. Site ve masaüstünde aynıdır.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon, NotesPanel, cls, contact, load, openUrl, send } from "./kit";
+import { Icon, NotesPanel, cls, contact, load, openUrl, send, store } from "./kit";
 import { CONFIRM_RESULTS, DECLINE_REASONS, QUEUE_GROUPS, RESULTS, ago, callbackPresets, clock, dueText, durationText, fillText, groupOf, lower, nextTeam, outcomeOf, reasonText, slotKey, slotShort, textVars, toLocalInput } from "./callDeskUtils";
 import MatchCancel from "./MatchCancel";
 import SlotChoice from "./SlotChoice";
+import TeamScore from "./TeamScore";
 import { MessageBox, TextsDialog, useTexts } from "./CallTexts";
 import "./callDesk.css";
 
@@ -48,7 +49,9 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
   // Kişilere dağıtılmış listede önce kendi payı gösterilir; istenirse hepsi açılır.
   const [share, setShare] = useState({ source: "", known: false, mine: false });
   const mineOnly = isList && share.source === source && share.mine;
-  const params = useMemo(() => (source === "mine" ? { mine: 1 } : source ? { list: source, mine: mineOnly ? 1 : "" } : { confirm: 1 }), [source, mineOnly]);
+  // Akıllı sıra: serbest aramalarda maça dönme ihtimali yüksek takım öne geçer.
+  const [smart, setSmart] = useState(() => store.get("smart-order", true));
+  const params = useMemo(() => ({ ...(source === "mine" ? { mine: 1 } : source ? { list: source, mine: mineOnly ? 1 : "" } : { confirm: 1 }), smart: smart ? 1 : "" }), [source, mineOnly, smart]);
 
   /* ---------- veri ---------- */
   const loadQueue = useCallback(async (keep) => {
@@ -268,12 +271,14 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
             </div>
           )}
           {items.length > 8 ? <label className="cd-search"><Icon name="search" /><input value={query} placeholder="Sırada ara" aria-label="Sırada takım ara" onChange={(event) => setQuery(event.target.value)} /></label> : null}
+          {items.length > 1 ? <div className="cd-order"><label className="cd-check" title="Teyitler ve zamanı gelen aramalar her zaman önce gelir"><input type="checkbox" checked={smart} onChange={(event) => { setSmart(event.target.checked); store.set("smart-order", event.target.checked); }} /> İhtimali yüksek olan önce</label></div> : null}
           {!queue ? <p className="cd-muted cd-pad">Sıra hazırlanıyor…</p> : (
             <ol className="cd-list">
               {visible.map((item) => (
                 <li key={item.team_id}><button type="button" className={`cd-item${item.team_id === teamId ? " is-on" : ""}${skipped.includes(item.team_id) ? " is-skipped" : ""}`} aria-current={item.team_id === teamId ? "true" : undefined} onClick={() => choose(item.team_id)}>
                   <i className={`cd-dot is-${groupOf(item.group).tone}`} title={groupOf(item.group).label} />
                   <span><b>{item.team_name}</b><small>{isList ? (item.last_call ? `${ago(item.last_call.created_at)}: ${outcomeOf(item.last_call.outcome).label}` : "Hiç aranmadı") : reasonText(item)}{skipped.includes(item.team_id) ? " · atlandı" : ""}</small></span>
+                  {item.chance?.level === "high" && item.group !== "confirm" ? <em className="cd-tag" title={item.chance.reasons.join(" · ")}>Yüksek</em> : null}
                   {item.assigned_name ? <em title={`Sorumlu: ${item.assigned_name}`}>{item.assigned_name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</em> : null}
                 </button></li>
               ))}
@@ -335,6 +340,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
 
             {confirming ? <p className="cd-confirm"><Icon name="ball" /><span><b>{slotShort(confirming.slot)}</b> · {confirming.slot.venue_name}{confirming.opponent_name ? ` · rakip ${confirming.opponent_name}` : ""}<small>Maça geliyorlar mı?</small></span></p> : null}
 
+            {!confirming && current.chance?.level === "high" ? <p className="cd-chance"><i className="cd-dot is-green" /><span><b>Maça dönme ihtimali yüksek.</b> {current.chance.reasons.join(" · ")}</span></p> : null}
             {current.note ? <p className="cd-lastnote"><Icon name="note" /> {current.note}</p> : null}
 
             <label className="cd-note"><span className="cd-sr">Görüşme notu</span>
@@ -389,6 +395,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
               <ul className="cd-history">{calls.slice(0, 5).map((item) => <li key={item.call_id}><i className={`cd-dot is-${outcomeOf(item.outcome).tone}`} /><div><b>{outcomeOf(item.outcome).label}</b><small>{[ago(item.created_at), item.created_by_name, durationText(item.duration_seconds)].filter(Boolean).join(" · ")}</small>{item.reason_label ? <p>Neden: {item.reason_label}</p> : null}{item.note ? <p>{item.note}</p> : null}</div></li>)}</ul>
             ) : <p className="cd-muted">Bu takımla henüz görüşülmedi.</p>}
           </section>
+          <TeamScore key={`score${teamId}`} teamId={teamId} onNotice={onNotice} onChanged={onChanged} />
           {recent.length || upcoming.length ? (
             <section><h3>Maçlar</h3><ul className="cd-matches">
               {upcoming.slice(0, 2).map((match) => <li key={`u${match.id}`}><b>{match.home} – {match.away}</b><small>{match.date ? slotShort({ date: match.date, hour: Number(match.time?.slice(0, 2)) || 0, minute: Number(match.time?.slice(3, 5)) || 0 }) : ""} · oynanacak</small></li>)}

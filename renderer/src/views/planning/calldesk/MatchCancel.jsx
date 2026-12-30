@@ -73,7 +73,7 @@ export function RecoverDialog({ cancelId, onClose, onNotice, onChanged }) {
       {data && !data.items.length ? <div className="cd-empty"><b>Bu saate uygun takım bulunamadı</b><p>Takımlar bölümünden seçerek arama listesi oluşturabilirsiniz.</p></div> : null}
       <ul className="cd-suggest">{(data?.items || []).map((team) => { const person = contact(data.teams, team.team_id); return (
         <li key={team.team_id}>
-          <span className="cd-suggest__team"><b>{team.team_name}{team.waiting ? <em className="cd-tag">Bekliyor</em> : null}</b><small>{(team.waiting ? team.reasons.slice(1) : team.reasons).join(" · ") || (team.waiting ? team.reasons[0] : "")}</small>{team.last_call ? <small>Son arama {ago(team.last_call.created_at)}: {outcomeOf(team.last_call.outcome).label}</small> : null}</span>
+          <span className="cd-suggest__team"><b>{team.team_name}{team.waiting ? <em className="cd-tag">Bekliyor</em> : team.standby ? <em className="cd-tag">Yedek</em> : null}{team.reliability?.level === "risky" ? <em className="cd-tag is-risk">Sık iptal ediyor</em> : null}</b><small>{(team.waiting ? team.reasons.slice(1) : team.reasons).join(" · ") || (team.waiting ? team.reasons[0] : "")}</small>{team.last_call ? <small>Son arama {ago(team.last_call.created_at)}: {outcomeOf(team.last_call.outcome).label}</small> : null}</span>
           {person.tel ? <button type="button" className={cls.btn} title={person.phone} aria-label={`${team.team_name} ara`} onClick={() => openUrl(person.tel)}><Icon name="phone" /> Ara</button> : <small>Telefon yok</small>}
           <button type="button" className={cls.primary} disabled={busy} aria-label={`${team.team_name} kabul etti`} onClick={() => place(team)}>Kabul etti</button>
         </li>); })}</ul>

@@ -417,7 +417,7 @@ button.cd-cell:hover { border-color: var(--cd-accent); }
 .cd-results.is-confirm { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cd-losses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
 @media (max-width: 1080px) { .cd-now { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cd-command__grid { grid-template-columns: minmax(0, 1fr); } .cd-command__main, .cd-command__side { display: contents; }
-  .cd-sec { order: 2; } #cd-sec-recover { order: 0; } #cd-sec-confirm { order: 1; } #cd-sec-half { order: 3; } #cd-sec-empty { order: 4; } }
+  .cd-sec { order: 2; } #cd-sec-recover, #cd-sec-standing { order: 0; } #cd-sec-confirm { order: 1; } #cd-sec-half { order: 3; } #cd-sec-empty { order: 4; } }
 @media (max-width: 720px) {
   .cd-week { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
   .cd-week__days { gap: 2px; } .cd-week__days li { grid-template-rows: 52px auto auto; }
@@ -427,3 +427,37 @@ button.cd-cell:hover { border-color: var(--cd-accent); }
   .cd-now__tile { padding: 9px 10px; } .cd-now__tile span { font-size: 11.5px; }
   .cd-losses { grid-template-columns: minmax(0, 1fr); gap: 18px; }
 }
+
+/* ===== düzenli takımlar ve takım karnesi ===== */
+.cd-regulars { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(290px, 1fr); gap: 14px; align-items: start; }
+.cd-regulars .cd-box { padding: 14px 16px; }
+.cd-dayblock { margin-top: 10px; }
+.cd-scope .cd-dayblock h4 { margin-bottom: 0; }
+.cd-standing__time { width: 46px; flex: none; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cd-weeks { display: flex; flex-wrap: wrap; gap: 5px; }
+.cd-weeks button { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cd-weeks .cd-dot { margin-right: 6px; }
+.cd-legend { display: flex; flex-wrap: wrap; gap: 5px 16px; padding-top: 12px; font-size: 12px; color: var(--cd-muted); }
+.cd-tag.is-risk { background: color-mix(in srgb, #dc2626 11%, var(--cd-surface)); color: color-mix(in srgb, #b91c1c 78%, var(--cd-text)); }
+.cd-score dl { margin: 0; display: grid; gap: 10px; }
+.cd-score dl > div { display: grid; gap: 1px; }
+.cd-score dt { font-size: 12px; color: var(--cd-muted); }
+.cd-score dd { margin: 0; display: grid; gap: 1px; justify-items: start; }
+.cd-score .cd-status { white-space: normal; }
+.cd-scope.cd-score > h3 { margin-bottom: 9px; }
+.mv-panel .cd-score > h3, .card .cd-score > h3 { font-size: 14px; }
+.cd-score { container: cd-score / inline-size; }
+@container cd-score (min-width: 400px) { .cd-score dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; } }
+.cd-stack { display: grid; gap: 14px; }
+.cd-stack__title { font-size: 16px; }
+.cd-field { display: grid; gap: 6px; font-weight: 600; font-size: 12.5px; justify-items: start; }
+.cd-picked { display: flex; align-items: center; gap: 12px; font-size: 16px; }
+.cd-picked .cd-link { font-size: 13px; }
+.cd-teamfield { display: grid; gap: 6px; }
+.cd-teamfield li button { width: 100%; text-align: left; border: 0; background: none; color: inherit; font-size: 14px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.cd-teamfield li button:hover { background: var(--cd-soft); }
+.cd-order { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 0; }
+.cd-item .cd-tag { margin-left: 0; width: auto; height: auto; border-radius: 6px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, #16a34a 13%, var(--cd-surface)); color: color-mix(in srgb, #15803d 80%, var(--cd-text)); }
+.cd-chance { display: flex; align-items: baseline; gap: 7px; color: var(--cd-muted); font-size: 13px; }
+@media (max-width: 1080px) { .cd-regulars { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { .cd-standing { flex-wrap: wrap; } .cd-weeks { order: 3; width: 100%; } }

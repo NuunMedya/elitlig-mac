@@ -7,6 +7,7 @@
 //               geri arama), durum gruplarıyla; talep ayrıntısı ve görüşmeler
 //   Program   — saha başına hafta panosu, tüm sahalar tek gün, saat paneli
 //   Takımlar  — hazır listeler (il, en çok oynadığı sezon, toplam maç) ve takım kartı
+//   Düzenli takımlar — sabit saatler ve son dakika çağrılabilecek yedekler
 //   Performans — arama sayısı, ulaşma / olumlu oranı, kişiler, saatler
 //   Kayıtlar  — görüşmeler ve talep hareketleri
 // Üstte özet şeridi (yeni talep, bugün aranacak, bekleyen aday, bu hafta boş
@@ -29,6 +30,9 @@ import CallView from "./calldesk/CallView";
 import Command from "./calldesk/Command";
 import MatchCancel from "./calldesk/MatchCancel";
 import Performance from "./calldesk/Performance";
+import Regulars from "./calldesk/Regulars";
+import { StandingDialog } from "./calldesk/RegularDialogs";
+import { weekdayOf } from "./calldesk/callDeskUtils";
 import TeamTable from "./calldesk/TeamTable";
 import SlotSuggest from "./calldesk/SlotSuggest";
 import { ListDialog } from "./calldesk/CallLists";
@@ -41,6 +45,7 @@ export const DESK_VIEWS = [
   { key: "inbox", label: "Görüşmeler", icon: "message" },
   { key: "program", label: "Program", icon: "calendar" },
   { key: "teams", label: "Takımlar", icon: "team" },
+  { key: "regulars", label: "Düzenli takımlar", icon: "refresh" },
   { key: "performance", label: "Performans", icon: "trend" },
   { key: "log", label: "Kayıtlar", icon: "clock" },
 ];
@@ -100,6 +105,7 @@ export default function Desk({ header = null }) {
   const [callStart, setCallStart] = useState(null);
   const [suggestSlots, setSuggestSlots] = useState(null);
   const [cancelMatch, setCancelMatch] = useState(null);
+  const [holdWeekly, setHoldWeekly] = useState(null);
   const [listTeams, setListTeams] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const cardId = reqKey?.startsWith("c-") ? reqKey.slice(2) : null;
@@ -198,6 +204,8 @@ export default function Desk({ header = null }) {
     linkMatch: (cell) => linkMatches([cell], pid),
     // Maç bozuldu: nedeni yazılır, yerine takım aranır.
     cancelMatch: (cell) => { setOpenCell(null); setCancelMatch({ slot: { ...slotBody(cell), venue_public_id: pid, venue_name: venues.find((v) => v.public_id === pid)?.name || "" }, teams: [cell.home, cell.away].map((side) => ({ team_id: side.team_id, team_name: side.team_name })) }); },
+    // Her hafta ayır: saatteki takıma sabit saat verilir.
+    holdWeekly: (cell) => { setOpenCell(null); setHoldWeekly({ slot: { venue_public_id: pid, venue_name: venues.find((v) => v.public_id === pid)?.name || "", day: weekdayOf(cell.date), date: cell.date, hour: cell.hour, minute: cell.minute || 0, league_id: cell.league_id, season_id: cell.season_id }, choices: [cell.home, cell.away].filter(Boolean).map((side) => ({ team_id: side.team_id, team_name: side.team_name })) }); },
     releaseSlot: async (cell) => { if (!(await confirm({ title: "Saati boşalt", message: "Saat boşaltılsın mı? Varsa fikstür maçı geri alınır; takımlar havuza, talepler açığa döner.", confirmLabel: "Boşalt", danger: true }))) return null; return call("DELETE", `${A}/venues/${pid}/slots`, slotBody(cell)); },
     addToPool: (cell, { teamId, note, priority }) => call("POST", `${A}/venues/${pid}/pool`, { ...slotBody(cell), teamId, note: note || undefined, priority: priority ? 1 : 0 }),
     updateEntry: (e, values) => call("PATCH", `${A}/pool/${e.entry_id}`, values, { silent: true }),
@@ -280,7 +288,7 @@ export default function Desk({ header = null }) {
   return (
     <div className="pl-desk">
       {header}
-      {!denied && !["command", "calls", "performance"].includes(view) && (
+      {!denied && !["command", "calls", "regulars", "performance"].includes(view) && (
         <div className="pl-kpis">
           {kpiTiles.map((x) => (
             <button key={x.k} type="button" className={`pl-kpi is-${x.tone} ${kpis[x.k] ? "" : "is-zero"}`} onClick={x.go}>
@@ -318,6 +326,7 @@ export default function Desk({ header = null }) {
         <div className="pl-main">
           {view === "command" && <Command refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onStart={startCalls} onChanged={refreshQuiet} />}
           {view === "calls" && <CallView start={callStart} refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onChanged={refreshQuiet} />}
+          {view === "regulars" && <Regulars teams={allTeams} refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onStart={startCalls} onChanged={refreshAll} />}
           {view === "performance" && <Performance refreshKey={refreshKey} onNotice={say} />}
           {view === "inbox" && <div className="seg seg--sm pl-listmode" role="group" aria-label="Görüşmeler görünümü"><button type="button" className={listMode === "teams" ? "is-active" : ""} aria-pressed={listMode === "teams"} onClick={() => setListMode("teams")}>Takımlar</button><button type="button" className={listMode === "requests" ? "is-active" : ""} aria-pressed={listMode === "requests"} onClick={() => setListMode("requests")}>Talepler</button></div>}
           {view === "inbox" && listMode === "teams" && <TeamTable refreshKey={refreshKey} onNotice={say} onChanged={refreshQuiet} onOpenTeam={openTeam} onOpenTask={(taskId) => openCard({ task_id: taskId })} onStartQueue={() => setView("calls")} />}
@@ -337,7 +346,8 @@ export default function Desk({ header = null }) {
         onMultiAdd={({ teamId, cell }) => openNew({ kind: "match_request", teamId, venueId: openCell.venuePid, options: [{ venueId: openCell.venuePid, date: cell.date, hour: cell.hour, minute: cell.minute || 0 }] })} onClose={() => setOpenCell(null)} />}
       {pastCell && <PastSlotPanel venue={boards.selected[pastCell.venuePid]?.venue || venues.find((v) => v.public_id === pastCell.venuePid)} cell={pastCell} teams={boards.selected[pastCell.venuePid]?.teams || {}} onOpenTeam={openTeam} onClose={() => setPastCell(null)} />}
       {reqRow && <RequestDrawer key={reqRow.key} row={reqRow} card={cardItem} teams={contacts} venues={venues} allTeams={allTeams} cards={cards} leagues={leagues} seasons={seasons} busy={busy} refreshKey={refreshKey} actions={reqActions} onClose={() => setReqKey(null)} onOpenCell={jumpToCell} onOpenTeam={openTeam} />}
-      {teamCard && <TeamDrawer key={teamCard} teamId={teamCard} venues={venues} bookingWindow={board?.booking_window} busy={busy} refreshKey={refreshKey} actions={{ logCall, editCall, addToSlot }} onOpenCell={jumpToCell} onOpenRequest={(t) => { setTeamCard(null); openCard(t); }} onNewCard={openNew} onClose={() => setTeamCard(null)} notify={(m) => toast(m, { tone: "error" })} />}
+      {teamCard && <TeamDrawer key={teamCard} teamId={teamCard} venues={venues} bookingWindow={board?.booking_window} busy={busy} refreshKey={refreshKey} actions={{ logCall, editCall, addToSlot }} onOpenCell={jumpToCell} onOpenRequest={(t) => { setTeamCard(null); openCard(t); }} onNewCard={openNew} onClose={() => setTeamCard(null)} notify={(m) => toast(m, { tone: "error" })} say={say} />}
+      {holdWeekly && <StandingDialog slot={holdWeekly.slot} choices={holdWeekly.choices} onClose={() => setHoldWeekly(null)} onNotice={say} onSaved={refreshAll} />}
       {cancelMatch && <MatchCancel match={cancelMatch} onClose={() => setCancelMatch(null)} onNotice={say} onChanged={refreshAll} />}
       {suggestSlots && <SlotSuggest slots={suggestSlots} onClose={() => setSuggestSlots(null)} onNotice={say} onStart={startCalls} />}
       {listTeams && <ListDialog teams={listTeams.teams} suggestedName={listTeams.name} onClose={() => setListTeams(null)} onNotice={say} onDone={(list) => { if (list) startCalls(list.list_id); }} />}

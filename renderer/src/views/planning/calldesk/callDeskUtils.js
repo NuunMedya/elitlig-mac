@@ -293,3 +293,22 @@ export const bestHours = (hours = [], count = 3) => [...hours].filter((row) => r
 /** "28 Ara – 3 Oca" ve gün kaydırma (haftalık doluluk). */
 export const weekTitle = (from, to) => [from, to].map((iso) => { const date = isoDay(iso); return `${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)}`; }).join(" – ");
 export const shiftDay = (iso, days) => { const date = isoDay(iso); date.setDate(date.getDate() + days); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`; };
+
+/* ===================== düzenli takımlar ve takım karnesi ===================== */
+
+// 1 = pazartesi … 7 = pazar (sunucudaki gün numaraları).
+export const WEEKDAYS = ["", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+export const WEEKDAYS_SHORT = ["", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+export const dayShort = (iso) => { const date = isoDay(iso); return `${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)}`; };
+export const money = (value) => `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(Number(value) || 0)} TL`;
+export const LEVEL_TONES = { good: "green", mixed: "amber", risky: "red", unknown: "gray" };
+export const CHANCES = { high: { label: "Yüksek", tone: "green" }, medium: { label: "Orta", tone: "amber" }, low: { label: "Düşük", tone: "gray" } };
+/** "Son 6 ayda 8 maç, 2 iptal (1 tanesi son gün)". */
+export const reliabilityText = (item) => (!item.played && !item.cancelled ? "Son 6 ayda maçı yok" : `Son 6 ayda ${item.played} maç, ${item.cancelled ? `${item.cancelled} iptal${item.late ? ` (${item.late} tanesi son gün)` : ""}` : "iptal yok"}`);
+/** "Per, Cum · 20:00–23:00 arası · 15 Oca tarihine kadar". */
+export function standbyText(entry) {
+  const { hour_from: from, hour_to: to } = entry;
+  const hours = from != null && to != null ? `${hhmm(from)}–${hhmm(to)} arası` : from != null ? `en erken ${hhmm(from)}` : to != null ? `en geç ${hhmm(to)}` : "";
+  return [entry.days?.length ? entry.days.map((day) => WEEKDAYS_SHORT[day]).join(", ") : "Her gün", hours, entry.until ? `${dayShort(entry.until)} tarihine kadar` : ""].filter(Boolean).join(" · ");
+}
+export const weekdayOf = (iso) => ((isoDay(iso).getDay() + 6) % 7) + 1;

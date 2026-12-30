@@ -4,7 +4,7 @@
 // yerinde çözülür. Site ve masaüstünde aynıdır.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, Icon, Menu, cls, contact, load, openUrl, send } from "./kit";
-import { ago, dayTitle, dueText, fillText, hhmm, messageLink, percent, slotKey, slotShort, slotsByDay, textVars, weekTitle, shiftDay } from "./callDeskUtils";
+import { ago, dayTitle, dueText, fillText, hhmm, messageLink, percent, reliabilityText, slotKey, slotShort, slotsByDay, textVars, weekTitle, shiftDay } from "./callDeskUtils";
 import MatchCancel, { RecoverDialog } from "./MatchCancel";
 import { useTexts } from "./CallTexts";
 import SlotSuggest from "./SlotSuggest";
@@ -132,7 +132,8 @@ export default function Command({ onNotice, onOpenTeam, onOpenSlot, onStart, onC
   const matchMenu = (match) => <Menu label={`${slotShort(match.slot)} maçı`} items={[match.can_cancel && { label: "Maç bozuldu", icon: "x", danger: true, onClick: () => setDialog({ type: "cancel", match }) }, onOpenSlot && { label: "Programda aç", icon: "calendar", onClick: () => onOpenSlot(match.slot) }]} />;
   const pickedKeys = new Set(picked.map(slotKey));
   const toggle = (slot) => setPicked((all) => (all.some((item) => slotKey(item) === slotKey(slot)) ? all.filter((item) => slotKey(item) !== slotKey(slot)) : [...all, slot].slice(-20)));
-  const clear = !data.recoveries.length && !unready.length && !data.overdue.length && !data.unowned.length && !data.half.length;
+  const conflicts = data.standing_conflicts || [];
+  const clear = !conflicts.length && !data.recoveries.length && !unready.length && !data.overdue.length && !data.unowned.length && !data.half.length;
 
   return (
     <div className={`cd-scope cd-command${compact ? " is-compact" : ""}`}>
@@ -152,6 +153,12 @@ export default function Command({ onNotice, onOpenTeam, onOpenSlot, onStart, onC
                 <button type="button" className={cls.primary} onClick={() => setDialog({ type: "recover", id: item.cancel_id })}>Takım bul</button></li>)}</ul>
             </Section>
           ) : null}
+          {conflicts.length ? (
+            <Section id="standing" title="Ayrılamayan sabit saatler" count={conflicts.length} tone="red">
+              <More items={conflicts}>{(list) => <ul className="cd-lines">{list.map((item) => <li key={`${item.standing_id}${item.slot.date}`}><div className="cd-lines__text"><span>{slotLink(item.slot)} <small>{item.slot.venue_name}</small></span><small>{teamName(item.team_id, item.team_name)} · {item.reason}</small></div>
+                {callButton(item.team_id, item.team_name)}<button type="button" className={cls.btn} disabled={Boolean(busy)} onClick={() => act(`st:${item.standing_id}`, () => send("post", `/call-desk/standing/${item.standing_id}/skip`, { date: item.slot.date }))}>Bu hafta geç</button></li>)}</ul>}</More>
+            </Section>
+          ) : null}
           {data.matches.length ? (
             <Section id="confirm" title="Maç teyitleri" count={unready.length} tone={unready.length ? "red" : "green"} hint={unready.length ? "" : "Bütün takımlar geliyor"}>
               <More items={unready} limit={8}>{(list) => <ul className="cd-matchlist">{list.map((match) => (
@@ -159,7 +166,7 @@ export default function Command({ onNotice, onOpenTeam, onOpenSlot, onStart, onC
                   <header><b>{hhmm(match.slot.hour, match.slot.minute)}</b><span>{dayTitle(match.slot.date)} · {match.slot.venue_name}</span><span className="cd-grow" />{matchMenu(match)}</header>
                   {match.teams.map((team) => { const person = contact(teams, team.team_id); const state = statusOf(team); const working = busy === `${slotKey(match.slot)}:${team.team_id}`; const ok = team.confirmation?.status === "confirmed"; return (
                     <div key={team.team_id} className="cd-side-row">
-                      <span className="cd-side-row__name">{teamName(team.team_id, team.team_name)}<small className="cd-status" title={team.confirmation?.by ? `${team.confirmation.by}, ${ago(team.confirmation.at)}` : undefined}><i className={`cd-dot is-${state.tone}`} />{state.label}{!ok && team.confirmation ? ` · ${team.confirmation.attempts > 1 ? `${team.confirmation.attempts}. deneme · ` : ""}${ago(team.confirmation.at)}` : ""}</small></span>
+                      <span className="cd-side-row__name"><span>{teamName(team.team_id, team.team_name)}{team.reliability?.level === "risky" ? <em className="cd-tag is-risk" title={reliabilityText(team.reliability)}>Sık iptal ediyor</em> : null}</span><small className="cd-status" title={team.confirmation?.by ? `${team.confirmation.by}, ${ago(team.confirmation.at)}` : undefined}><i className={`cd-dot is-${state.tone}`} />{state.label}{!ok && team.confirmation ? ` · ${team.confirmation.attempts > 1 ? `${team.confirmation.attempts}. deneme · ` : ""}${ago(team.confirmation.at)}` : ""}</small></span>
                       {ok ? <button type="button" className="cd-link" disabled={working} onClick={() => confirmTeam(match, team, "clear")}>Geri al</button> : (
                         <span className="cd-side-row__actions">
                           {callButton(team.team_id, team.team_name)}
@@ -176,7 +183,7 @@ export default function Command({ onNotice, onOpenTeam, onOpenSlot, onStart, onC
           ) : null}
           {data.half.length ? (
             <Section id="half" title="Rakip bekleyen saatler" count={counts.half} tone="amber">
-              <More items={data.half}>{(list) => <ul className="cd-lines">{list.map((item) => <li key={slotKey(item.slot)}><div className="cd-lines__text"><span>{slotLink(item.slot)} <small>{item.slot.venue_name}</small></span><small>{item.team_name} hazır</small></div>{callButton(item.team_id, item.team_name)}<button type="button" className={cls.btn} onClick={() => setDialog({ type: "suggest", slots: [item.slot] })}>Rakip bul</button></li>)}</ul>}</More>
+              <More items={data.half}>{(list) => <ul className="cd-lines">{list.map((item) => <li key={slotKey(item.slot)}><div className="cd-lines__text"><span>{slotLink(item.slot)} <small>{item.slot.venue_name}</small></span><small>{item.team_name} hazır{item.standing ? <em className="cd-tag">Sabit</em> : null}</small></div>{callButton(item.team_id, item.team_name)}<button type="button" className={cls.btn} onClick={() => setDialog({ type: "suggest", slots: [item.slot] })}>Rakip bul</button></li>)}</ul>}</More>
             </Section>
           ) : null}
           {data.empty.length ? (
