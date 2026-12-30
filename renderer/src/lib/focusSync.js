@@ -7,11 +7,15 @@ const KEY = (user) => `focus:synced:${user || "me"}`;
 const readMark = (user) => { try { return Number(localStorage.getItem(KEY(user))) || 0; } catch { return 0; } };
 const writeMark = (user, at) => { try { localStorage.setItem(KEY(user), String(at)); } catch { /* yoksay */ } };
 
-/** Gönderilmemiş turlar: { items, last } (eskiden yeniye; en çok 100). */
-export function unsentSessions(history = [], mark = 0) {
+/**
+ * Gönderilmemiş turlar: { items, last } (eskiden yeniye; en çok 100). Geçmiş
+ * bilgisayarda ortaktır: yalnız bu hesapla yapılan turlar gönderilir; hangi
+ * hesaba ait olduğu yazılmamış eski turlar gönderilmez.
+ */
+export function unsentSessions(history = [], mark = 0, user = null) {
   const rows = (Array.isArray(history) ? history : [])
     .map((h) => ({ h, at: Date.parse(h.at) }))
-    .filter(({ h, at }) => at > mark && h.minutes >= 1)
+    .filter(({ h, at }) => at > mark && h.minutes >= 1 && user != null && h.userId != null && String(h.userId) === String(user))
     .sort((a, b) => a.at - b.at)
     .slice(0, 100);
   return {
@@ -26,7 +30,7 @@ export function startFocusSync(user) {
   let retryAt = 0;
   const check = async (state) => {
     if (busy || Date.now() < retryAt || !state?.history?.length) return;
-    const { items, last } = unsentSessions(state.history, readMark(user));
+    const { items, last } = unsentSessions(state.history, readMark(user), user);
     if (!items.length) return;
     busy = true;
     const res = await post("/api/tools/focus", { items });

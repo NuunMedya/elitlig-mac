@@ -249,7 +249,12 @@ export default function SheetWorkspace({ id, onClose, full = false, toggleFull =
     saving.current = false;
     if (res.ok) {
       setSaveError("");
-      if (dirty.current) setSaveState("dirty");
+      if (dirty.current) {
+        // Kayıt sürerken yazılanlar: durum zaten "dirty" olduğundan zamanlayıcı kendiliğinden kurulmaz.
+        setSaveState("dirty");
+        clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(() => saveRef.current?.(), 300);
+      }
       else { clearTimeout(draftTimer.current); draftTimer.current = null; clearDraft(id); setSaveState("saved"); }
       return;
     }

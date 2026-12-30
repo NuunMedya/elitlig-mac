@@ -14,7 +14,7 @@ const DEFAULTS = { focus: 25, short: 5, long: 15, longEvery: 4, timer: 10 };
 
 const todayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-function createFocus({ dataDir, now = () => Date.now() }) {
+function createFocus({ dataDir, now = () => Date.now(), getUserId = () => null }) {
   const file = path.join(dataDir, "focus.json");
   const events = new EventEmitter();
   let saved = {};
@@ -92,7 +92,7 @@ function createFocus({ dataDir, now = () => Date.now() }) {
     if (state.mode === "pomodoro" && finished === "focus") {
       state.stats.sessions += 1;
       state.stats.minutes += minutes;
-      state.history.push({ at: new Date(now()).toISOString(), minutes, label: state.label || null, todoId: state.todoId });
+      state.history.push({ at: new Date(now()).toISOString(), minutes, label: state.label || null, todoId: state.todoId, userId: getUserId() });
       state.history = state.history.slice(-200);
       persist();
       const next = state.round % state.settings.longEvery === 0 ? "long" : "short";

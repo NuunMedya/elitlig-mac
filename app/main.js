@@ -991,7 +991,7 @@ if (!app.requestSingleInstanceLock()) {
     fileTools = registerFileTools(localDeps);
     shelf = registerShelf(localDeps);
     fileProtocol.register(protocol);
-    focus = createFocus({ dataDir: dataDir() });
+    focus = createFocus({ dataDir: dataDir(), getUserId: () => (authState().signedIn ? sessionStore.load()?.user?.id ?? null : null) });
     reminders = createReminders({
       dataDir: dataDir(),
       notify,

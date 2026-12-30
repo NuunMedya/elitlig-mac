@@ -8,7 +8,7 @@ const { createFocus, trayTitle } = require("../focus");
 
 test("pomodoro: odak turu bitince istatistik yazılır ve kısa molaya geçilir", () => {
   let t = 1_000_000;
-  const focus = createFocus({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "focus-")), now: () => t });
+  const focus = createFocus({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "focus-")), now: () => t, getUserId: () => 7 });
   const finished = [];
   focus.events.on("finished", (e) => finished.push(e));
   focus.command("start");
@@ -23,6 +23,7 @@ test("pomodoro: odak turu bitince istatistik yazılır ve kısa molaya geçilir"
   assert.equal(s.running, false);
   assert.equal(s.stats.sessions, 1);
   assert.equal(s.stats.minutes, 25);
+  assert.equal(s.history[0].userId, 7); // tur, yapan hesaba yazılır
 });
 
 test("atlanan tur sayılmaz; kronometre tur kaydeder", () => {

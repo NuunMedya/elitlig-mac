@@ -129,7 +129,9 @@ export function styleAt(sheet, r, c) {
   const cs = sheet?.colStyle?.[colName(c)];
   const rs = sheet?.rowStyle?.[r + 1];
   if (!cs && !rs) return cell || NO_STYLE;
-  return { ...(cs || {}), ...(rs || {}), ...(cell || {}) };
+  const out = { ...(cs || {}), ...(rs || {}), ...(cell || {}) };
+  for (const k of Object.keys(out)) if (out[k] === false) delete out[k]; // üst katmanın özelliği kapatılmış
+  return out;
 }
 const NO_STYLE = Object.freeze({});
 
