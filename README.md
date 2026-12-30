@@ -578,6 +578,13 @@ Yayın Stüdyosu aynı depodan, aynı sürümle **ayrı bir uygulama** olarak da
 
 ## Yayın Stüdyosu
 
+### Grafik paketleri, röportaj ve YouTube özeti (2.40.0)
+
+- **Grafik paketi:** tek seçim skorbordun üç yerleşimini, gol / kart / değişiklik bildirimlerini, altyazıyı, röportaj bandını, maç ekranlarını, LED'i ve içerik kartlarını birlikte değiştirir. Yalnız o maça, lige ya da bütün maçlara uygulanır. Bildirim boyutu Grafik panelinden ayarlanır.
+- **Müzik:** çal, duraklat ve şarkı değiştirme Ses panelinde ve hızlı düğmelerde.
+- **Röportaj:** konuğa dokun, "Röportajı başlat"; bant açılır, yayın ya da prova açıksa kayıt başlar. "Bitir" ikisini de kapatır.
+- **Maç özeti:** "Özeti oluştur" bitince özet maç sayfasına ve bağlı YouTube kanalına yüklenir; YouTube videoyu işleyince maç sayfasında o oynar. Özet panelinden kapatılabilir. Sunucunun `highlight_youtube` desteği gerekir.
+
 ### Yayın içeriği (2.39.0)
 
 - **Tema:** skorbord, altyazı ve röportaj bandı ayrı ayrı beş temadan seçilir (Grafik ve Röportaj panelleri).
