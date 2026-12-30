@@ -6,9 +6,17 @@ import { Btn, Field, Icon, Menu, Modal, MoneyInput, books, inputClass, money, se
 import { AccountSelect, Files, shortDate } from "./parts";
 import { EMPTY_FILTER, METHODS, activeFilterCount, methodLabel, newKey, parseQuick, today } from "./booksUtils";
 
-/** Aynı tür ve tutarda, 3 gün içinde bir kayıt varsa sorar. true: kaydedilebilir. */
+const SIMILAR_WAIT = 2000;
+
+/**
+ * Aynı tür ve tutarda, 3 gün içinde bir kayıt varsa sorar. true: kaydedilebilir.
+ * Yalnız bir uyarıdır: yanıt gecikirse kaydı bekletmez.
+ */
 export async function confirmDuplicate(ask, { type, amount, entry_date }) {
-  const r = await books.get("/entries/similar", { type, amount, date: entry_date });
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ ok: false }), SIMILAR_WAIT); });
+  const r = await Promise.race([books.get("/entries/similar", { type, amount, date: entry_date }), late]);
+  clearTimeout(timer);
   const hit = r.ok && r.data.items[0];
   if (!hit) return true;
   return ask({ title: "Benzer bir kayıt var", message: `${shortDate(hit.entry_date)} · ${[hit.description, hit.party].filter(Boolean).join(" · ") || (type === "income" ? "Gelir" : "Gider")} · ${money(hit.amount)}. Yine de kaydedilsin mi?`, confirm: "Yine de kaydet" });
