@@ -12,13 +12,15 @@
 //   · YouTube'un sağ alt süre / CANLI etiketi bölgesine önemli bilgi konmaz
 //   · renk takım renklerinden; yüzeyler koyu / sakin, ışık ve doku ince
 //
-// Dokuz şablon: klasik, stadyum, capraz, minimal, neon, poster, macgunu, bolme, sinema.
+// Logo dizisi (skorbord, yildiz, yirtik, saha, bilet, manset, forma) drawLogoSet.js içindedir.
+// Buradaki dokuz şablon: klasik, stadyum, capraz, minimal, neon, poster, macgunu, bolme, sinema.
 
 import {
   COVER_H, COVER_W, competitionLine, normalizeCoverSettings, resolveCoverColors, shade, upperTr, whereLine,
 } from "./model";
 import { parseHex } from "../graphics/branding";
 import { COND, SANS } from "../fonts";
+import { logoTemplates } from "./drawLogoSet";
 
 const F = (px, weight = 700, family = SANS, style = "") => `${style ? `${style} ` : ""}${weight} ${Math.max(1, px).toFixed(1)}px ${family}`;
 
@@ -916,7 +918,9 @@ function sinema(ctx, D, S, C, I) {
   if (S.show.brand) brandMark(ctx, I.brand, D.brand.name, COVER_W - 52, BAR / 2 - 19, 38);
 }
 
-export const TEMPLATE_DRAWERS = Object.freeze({ klasik, stadyum, capraz, minimal, neon, poster, macgunu, bolme, sinema });
+export const TEMPLATE_DRAWERS = Object.freeze({ klasik, stadyum, capraz, minimal, neon, poster, macgunu, bolme, sinema,
+  ...logoTemplates({ F, rgba, text, measure, fit, nameBlock, roundRect, radial, vignette, rng, grain, crest, liveBadge, brandMark, base, teamsOf, kicker, dayLine, infoRow, imgSize, drawContain }),
+});
 
 /**
  * Kapağı çizer.

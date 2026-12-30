@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // YouTube kapağı: şablonlar ve ayarlar, kapak verisi (maç + armalar + marka),
-// takım rengi (arma baskın rengi), JPEG bütçesi (< 2 MB), dokuz şablonun çizimi
+// takım rengi (arma baskın rengi), JPEG bütçesi (< 2 MB), bütün şablonların çizimi
 // (sahte tuvalle: hata yok, armalar / logo / zemin çizilir, yazılar Türkçe büyük
 // harf), yükleme gövdesi, otomatik yükleme (yayın başına bir kez) ve
 // Ayarlar › YouTube kapağı bölümü.
@@ -12,6 +12,7 @@ import {
   dataUrlBytes, dominantColor, encodeUnderBudget, initialsOf, normalizeCoverSettings, resolveCoverColors, trDateParts, whenLine, whereLine,
 } from "../src/lib/studio/cover/model";
 import { TEMPLATE_DRAWERS, drawCover } from "../src/lib/studio/cover/draw";
+import { PACKAGE_COVER_TEMPLATES } from "../src/lib/studio/graphics/packages";
 import { SETTINGS_SECTIONS } from "../src/views/studio/settings/SettingsPage";
 
 vi.mock("../src/lib/studio/cover/render", async (importOriginal) => ({
@@ -51,8 +52,8 @@ const joined = (texts) => texts.join("");
 const MATCH = { id: 7, first_team_name: "Şahinler SK", second_team_name: "Kurtlar", league_name: "Süper Lig", match_season: "2026 Güz", date: "2026-11-20", time: "21:00:00", match_field: "Arena Halı Saha", city: "Ankara" };
 
 describe("kapak modeli", () => {
-  it("dokuz şablon, varsayılanlar ve ayar doğrulama", () => {
-    expect(COVER_TEMPLATES.map((t) => t.key)).toEqual(["klasik", "stadyum", "capraz", "minimal", "neon", "poster", "macgunu", "bolme", "sinema"]);
+  it("on altı şablon, varsayılanlar ve ayar doğrulama", () => {
+    expect(COVER_TEMPLATES.map((t) => t.key)).toEqual(["skorbord", "yildiz", "yirtik", "saha", "bilet", "manset", "forma", "klasik", "stadyum", "capraz", "minimal", "neon", "poster", "macgunu", "bolme", "sinema"]);
     expect(Object.keys(TEMPLATE_DRAWERS).sort()).toEqual(COVER_TEMPLATES.map((t) => t.key).sort());
     expect(DEFAULT_COVER_SETTINGS.auto).toBe(true);
     const s = normalizeCoverSettings({ template: "yok", accentMode: "x", customColor: "zz", backgroundDim: 400, show: { venue: false, foo: true }, liveLabel: "   ", background: "javascript:alert(1)" });
@@ -178,6 +179,12 @@ function mount(el) {
   return { host, root, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
+describe("grafik paketlerinin kapakları", () => {
+  it("paket şablon listesi kapak şablonlarıyla aynı", () => {
+    expect([...PACKAGE_COVER_TEMPLATES].sort()).toEqual(COVER_TEMPLATES.map((t) => t.key).sort());
+  });
+});
+
 describe("kapak arayüzü", () => {
   afterEach(() => { delete window.elitlig; try { localStorage.clear(); } catch { /* yoksay */ } });
 
@@ -189,7 +196,7 @@ describe("kapak arayüzü", () => {
     await flush();
     const tiles = [...host.querySelectorAll(".yc-tpl")];
     expect(tiles.map((b) => b.textContent.trim())).toEqual(COVER_TEMPLATES.map((t) => t.label));
-    act(() => tiles[4].click());
+    act(() => tiles[COVER_TEMPLATES.findIndex((t) => t.key === "neon")].click());
     expect(getCoverSettings().template).toBe("neon");
     expect(JSON.parse(localStorage.getItem("elitlig.studio.youtubeCover.v1")).template).toBe("neon");
     expect(host.textContent).toContain("Yayın başlarken kapağı otomatik ayarla");

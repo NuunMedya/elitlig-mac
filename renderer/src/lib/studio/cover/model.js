@@ -14,6 +14,13 @@ export const COVER_TARGET_BYTES = Math.floor(1.9 * 1024 * 1024);
 export const JPEG_QUALITIES = [0.92, 0.88, 0.82, 0.75, 0.66, 0.56, 0.45];
 
 export const COVER_TEMPLATES = Object.freeze([
+  { key: "skorbord", label: "Dev skorbord", hint: "Yayındaki skorbordun dev hâli: iki renkli plaka, ortada logo" },
+  { key: "yildiz", label: "Yıldız", hint: "Logodaki yıldızdan yayılan iki takım rengi" },
+  { key: "yirtik", label: "Yırtık afiş", hint: "Yırtılmış iki afiş, noktalı baskı ve dev armalar" },
+  { key: "saha", label: "Halı saha", hint: "Kuşbakışı saha, logo başlama noktasında" },
+  { key: "bilet", label: "Maç bileti", hint: "Eğik duran bilet, saat koparılan parçada" },
+  { key: "manset", label: "Dev manşet", hint: "Takım adları iki dev satırda" },
+  { key: "forma", label: "Formalar", hint: "İki takımın renginde forma, armalar göğüste" },
   { key: "klasik", label: "Klasik VS", hint: "Koyu zemin, takım renginde yan ışıklar, halkalı armalar ve ortada VS" },
   { key: "stadyum", label: "Stadyum ışıkları", hint: "Gece maçı: projektör konileri, tribün silueti ve çim" },
   { key: "capraz", label: "Çapraz renkler", hint: "Takım renkleriyle çapraz bölünmüş zemin, beyaz arma tabakları" },
