@@ -565,7 +565,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     const sp = airSplitRef.current;
     if (sp && sp.replayId === r.item?.replayId) {
       const rp = r.item.replay;
-      const panes = sp.panes.map((pn, i) => ({ el: i === 0 ? r.el : pgmPanes.els[i - 1], view: pn.view, label: labelOf(rp, pn.angle), live: liveDraw(pn.angle), tracks: tracksOf(rp?.id, pn.angle) }));
+      const panes = sp.panes.map((pn, i) => ({ el: i === 0 ? r.el : isEmptyAngle(pn.angle) ? null : pgmPanes.els[i - 1], view: pn.view, label: labelOf(rp, pn.angle), live: liveDraw(pn.angle), tracks: tracksOf(rp?.id, pn.angle) }));
       drawSplitFrame(ctx, W, H, sp, panes, { now, intro: introOf("program", now), labels: sp.labels !== false });
       return;
     }
@@ -604,7 +604,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     const sp = splitRef.current;
     if (sp && previewReady && cursorItem && sp.replayId === cursorItem.replayId) {
       const rp = cursorItem.replay;
-      const panes = sp.panes.map((pn, i) => ({ el: i === 0 ? previewEl : pvwPanes.els[i - 1], view: pn.view, label: labelOf(rp, pn.angle), live: liveDraw(pn.angle), tracks: tracksOf(rp.id, pn.angle) }));
+      const panes = sp.panes.map((pn, i) => ({ el: i === 0 ? previewEl : isEmptyAngle(pn.angle) ? null : pvwPanes.els[i - 1], view: pn.view, label: labelOf(rp, pn.angle), live: liveDraw(pn.angle), tracks: tracksOf(rp.id, pn.angle) }));
       drawSplitFrame(ctx, W, H, sp, panes, { now, intro: introOf("preview", now), keys: toolRef.current.on, labels: sp.labels !== false });
       return;
     }
@@ -787,7 +787,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
       const inS = inRef.current.get(cursorKey) || 0;
       const outS = outRef.current.get(cursorKey) || 0;
       const panes = sp
-        ? sp.panes.map((pn, i) => ({ angle: pn.angle, el: i === 0 ? previewEl : pvwPanes.els[i - 1], view: pn.view, url: specs[i]?.url, delta: specs[i]?.delta || 0 }))
+        ? sp.panes.map((pn, i) => ({ angle: pn.angle, el: i === 0 ? previewEl : isEmptyAngle(pn.angle) ? null : pvwPanes.els[i - 1], view: pn.view, url: specs[i]?.url, delta: specs[i]?.delta || 0 }))
         : [{ angle: c.angle, el: previewEl, view: viewOf(cursorKey), url: c.url, delta: 0 }];
       return { replay: c.replay, sp, panes, inSec: inS, outSec: outS };
     }
@@ -796,7 +796,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     const it = r.item;
     const sp = airSplitRef.current && airSplitRef.current.replayId === it.replayId ? airSplitRef.current : null;
     const panes = sp
-      ? sp.panes.map((pn, i) => ({ angle: pn.angle, el: i === 0 ? r.el : pgmPanes.els[i - 1], view: pn.view, url: pn.url, delta: pn.delta || 0 }))
+      ? sp.panes.map((pn, i) => ({ angle: pn.angle, el: i === 0 ? r.el : isEmptyAngle(pn.angle) ? null : pgmPanes.els[i - 1], view: pn.view, url: pn.url, delta: pn.delta || 0 }))
       : [{ angle: it.angle, el: r.el, view: airViewOf(it), url: it.url, delta: 0 }];
     return { replay: it.replay, sp, panes, inSec: Number(it.startSec) || 0, outSec: Number(it.endSec) || 0 };
   };

@@ -76,8 +76,12 @@ export function useSponsorAir({ matchId, live, sponsors, toast }) {
     run.current.queue = [];
     // Kısa çıkış hareketi.
     setAir((a) => (a?.media ? { ...a, media: { ...a.media, until: Date.now() + 480 } } : a));
-    run.current.timers.forEach(clearTimeout);
-    run.current.timers = [setTimeout(finish, 560)];
+    // Hâlâ yükleniyorsa vazgeçilir: geç gelen "oynuyor" olayı içeriği yayına çıkaramaz.
+    const R = run.current;
+    R.n += 1;
+    R.off?.(); R.off = null;
+    R.timers.forEach(clearTimeout);
+    R.timers = [setTimeout(finish, 560)];
   }, [finish]);
   useEffect(() => { run.current.queue = []; clear(); setAir(null); }, [matchId, clear]);
   useEffect(() => clear, [clear]);
