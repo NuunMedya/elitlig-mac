@@ -2,7 +2,7 @@
 // ve yedek kaydı. Arama masasında ve takım kartında durur; site ve masaüstünde aynıdır.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { load } from "./kit";
-import { CHANCES, LEVEL_TONES, WEEKDAYS, dayTitle, hhmm, money, reliabilityText, standbyText } from "./callDeskUtils";
+import { CHANCES, LEVEL_TONES, WEEKDAYS, dayTitle, hhmm, money, ratingOf, reliabilityText, standbyText } from "./callDeskUtils";
 import { StandbyDialog, StandingDialog } from "./RegularDialogs";
 import "./callDesk.css";
 
@@ -22,7 +22,7 @@ export default function TeamScore({ teamId, onNotice, onChanged, title = "Takım
   const saved = () => { fetchCard(); onChanged?.(); };
   if (error && !card) return <section className="cd-scope cd-score"><h3>{title}</h3><p className="cd-muted">{error} <button type="button" className="cd-link" onClick={fetchCard}>Yeniden dene</button></p></section>;
   if (!card) return <section className="cd-scope cd-score"><h3>{title}</h3><p className="cd-muted">Yükleniyor…</p></section>;
-  const { reliability, phone, payment, chance, standing, standby } = card;
+  const { reliability, phone, payment, chance, standing, standby, feedback } = card;
   const chanceInfo = CHANCES[chance.level];
   return (
     <section className="cd-scope cd-score">
@@ -32,6 +32,7 @@ export default function TeamScore({ teamId, onNotice, onChanged, title = "Takım
         <Row label="Maça dönme ihtimali"><span className="cd-status"><i className={`cd-dot is-${chanceInfo.tone}`} />{chanceInfo.label}</span>{chance.reasons.length ? <small>{chance.reasons.join(" · ")}</small> : null}</Row>
         <Row label="Telefonu açtığı saat">{phone.best ? <>{phone.best.label}<small>{phone.best.calls} aramanın {phone.best.reached} tanesinde açtı</small></> : <span className="cd-muted">Henüz belli değil</span>}</Row>
         {payment ? <Row label="Ödeme">{payment.pending ? <><span className="cd-status"><i className="cd-dot is-red" />{money(payment.pending)} bekliyor</span><small>{payment.count} kayıt</small></> : payment.records ? <span className="cd-status"><i className="cd-dot is-green" />Bekleyen ödemesi yok</span> : <span className="cd-muted">Muhasebede kaydı yok</span>}</Row> : null}
+        {feedback ? <Row label="Son maç sonrası"><span className="cd-status"><i className={`cd-dot is-${ratingOf(feedback.rating).tone}`} />{ratingOf(feedback.rating).label}</span><small>{[dayTitle(feedback.date), feedback.note].filter(Boolean).join(" · ")}</small></Row> : null}
         <Row label="Sabit saat">{standing.map((item) => <span key={item.standing_id}>{WEEKDAYS[item.day]} {hhmm(item.hour, item.minute)} · {item.venue_name}</span>)}<button type="button" className="cd-link" onClick={() => setDialog("standing")}>{standing.length ? "Bir saat daha ver" : "Sabit saat ver"}</button></Row>
         <Row label="Yedek listesi">{standby ? <span>{standbyText(standby)}</span> : null}<button type="button" className="cd-link" onClick={() => setDialog("standby")}>{standby ? "Düzenle" : "Yedeğe ekle"}</button></Row>
       </dl>

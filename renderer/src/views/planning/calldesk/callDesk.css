@@ -461,3 +461,19 @@ button.cd-cell:hover { border-color: var(--cd-accent); }
 .cd-chance { display: flex; align-items: baseline; gap: 7px; color: var(--cd-muted); font-size: 13px; }
 @media (max-width: 1080px) { .cd-regulars { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) { .cd-standing { flex-wrap: wrap; } .cd-weeks { order: 3; width: 100%; } }
+
+.cd-close { display: grid; gap: 14px; }
+.cd-fee { display: grid; justify-items: end; border: 0; background: none; color: inherit; font: inherit; padding: 4px 8px; border-radius: 8px; line-height: 1.25; }
+button.cd-fee { cursor: pointer; } button.cd-fee:hover { background: var(--cd-soft); }
+.cd-fee b { font-variant-numeric: tabular-nums; font-size: 14px; }
+.cd-fee.is-paid small { color: color-mix(in srgb, #15803d 80%, var(--cd-text)); }
+.cd-fee.is-pending small { color: color-mix(in srgb, #dc2626 82%, var(--cd-text)); }
+.cd-feenote { padding: 0 0 8px; font-size: 12.5px; }
+.cd-sums { display: grid; gap: 6px; font-size: 14px; }
+.cd-sums b { font-variant-numeric: tabular-nums; }
+.cd-confirm .cd-chips { margin-left: auto; }
+@media (max-width: 720px) { .cd-confirm { flex-wrap: wrap; } .cd-confirm .cd-chips { margin-left: 0; width: 100%; } }
+.cd-queue .cd-search { flex: none; }
+.cd-close .cd-side-row__actions:empty { display: none; }
+.cd-fee { white-space: nowrap; }
+@media (max-width: 720px) { .cd-close .cd-side-row__actions > .cd-fee { margin-left: auto; } .cd-close .cd-ok + .cd-fee { margin-left: 0; } }

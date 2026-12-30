@@ -4,7 +4,7 @@
 // yerinde çözülür. Site ve masaüstünde aynıdır.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, Icon, Menu, cls, contact, load, openUrl, send } from "./kit";
-import { ago, dayTitle, dueText, fillText, hhmm, messageLink, percent, reliabilityText, slotKey, slotShort, slotsByDay, textVars, weekTitle, shiftDay } from "./callDeskUtils";
+import { ago, dayTitle, dueText, fillText, hhmm, lapsedText, messageLink, percent, reliabilityText, slotKey, slotShort, slotsByDay, textVars, weekTitle, shiftDay } from "./callDeskUtils";
 import MatchCancel, { RecoverDialog } from "./MatchCancel";
 import { useTexts } from "./CallTexts";
 import SlotSuggest from "./SlotSuggest";
@@ -133,7 +133,10 @@ export default function Command({ onNotice, onOpenTeam, onOpenSlot, onStart, onC
   const pickedKeys = new Set(picked.map(slotKey));
   const toggle = (slot) => setPicked((all) => (all.some((item) => slotKey(item) === slotKey(slot)) ? all.filter((item) => slotKey(item) !== slotKey(slot)) : [...all, slot].slice(-20)));
   const conflicts = data.standing_conflicts || [];
-  const clear = !conflicts.length && !data.recoveries.length && !unready.length && !data.overdue.length && !data.unowned.length && !data.half.length;
+  const after = data.after || [];
+  const lapsed = data.lapsed || [];
+  const followLine = (item, text) => <li key={item.team_id}><div className="cd-lines__text"><span>{teamName(item.team_id, item.team_name)}</span><small>{text}</small></div>{callButton(item.team_id, item.team_name)}{onStart ? <button type="button" className={cls.btn} aria-label={`${item.team_name} takımını arama masasında aç`} onClick={() => onStart("", item.team_id)}>Aç</button> : null}</li>;
+  const clear = !conflicts.length && !data.recoveries.length && !unready.length && !data.overdue.length && !data.unowned.length && !data.half.length && !after.length && !lapsed.length;
 
   return (
     <div className={`cd-scope cd-command${compact ? " is-compact" : ""}`}>
@@ -202,6 +205,16 @@ export default function Command({ onNotice, onOpenTeam, onOpenSlot, onStart, onC
             <Section id="unowned" title="Sahipsiz talepler" count={counts.unowned} tone="purple">
               <More items={data.unowned}>{(list) => <ul className="cd-lines">{list.map((item) => <li key={item.team_id}><div className="cd-lines__text"><span>{teamName(item.team_id, item.team_name)}</span><small>{[ago(item.at), item.note].filter(Boolean).join(" · ")}</small></div>
                 <select className={`${cls.input} cd-select`} aria-label={`${item.team_name} sorumlusu`} value="" disabled={busy === `own:${item.team_id}`} onChange={(event) => event.target.value && assign(item, Number(event.target.value))}><option value="">Sorumlu seç</option>{staff.items.map((person) => <option key={person.id} value={person.id}>{person.name}{person.id === staff.me ? " (ben)" : ""}</option>)}</select></li>)}</ul>}</More>
+            </Section>
+          ) : null}
+          {after.length ? (
+            <Section id="after" title="Maç sonrası aranacaklar" count={counts.after} tone="teal">
+              <More items={after}>{(list) => <ul className="cd-lines">{list.map((item) => followLine(item, `${slotShort(item.match.slot)}${item.match.opponent_name ? ` · rakip ${item.match.opponent_name}` : ""}`))}</ul>}</More>
+            </Section>
+          ) : null}
+          {lapsed.length ? (
+            <Section id="lapsed" title="Kopan takımlar" count={counts.lapsed} tone="amber">
+              <More items={lapsed}>{(list) => <ul className="cd-lines">{list.map((item) => followLine(item, lapsedText(item)))}</ul>}</More>
             </Section>
           ) : null}
         </div>

@@ -31,6 +31,7 @@ import Command from "./calldesk/Command";
 import MatchCancel from "./calldesk/MatchCancel";
 import Performance from "./calldesk/Performance";
 import Regulars from "./calldesk/Regulars";
+import DayClose from "./calldesk/DayClose";
 import { StandingDialog } from "./calldesk/RegularDialogs";
 import { weekdayOf } from "./calldesk/callDeskUtils";
 import TeamTable from "./calldesk/TeamTable";
@@ -46,6 +47,7 @@ export const DESK_VIEWS = [
   { key: "program", label: "Program", icon: "calendar" },
   { key: "teams", label: "Takımlar", icon: "team" },
   { key: "regulars", label: "Düzenli takımlar", icon: "refresh" },
+  { key: "day", label: "Gün sonu", icon: "check" },
   { key: "performance", label: "Performans", icon: "trend" },
   { key: "log", label: "Kayıtlar", icon: "clock" },
 ];
@@ -288,7 +290,7 @@ export default function Desk({ header = null }) {
   return (
     <div className="pl-desk">
       {header}
-      {!denied && !["command", "calls", "regulars", "performance"].includes(view) && (
+      {!denied && !["command", "calls", "regulars", "day", "performance"].includes(view) && (
         <div className="pl-kpis">
           {kpiTiles.map((x) => (
             <button key={x.k} type="button" className={`pl-kpi is-${x.tone} ${kpis[x.k] ? "" : "is-zero"}`} onClick={x.go}>
@@ -327,6 +329,7 @@ export default function Desk({ header = null }) {
           {view === "command" && <Command refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onStart={startCalls} onChanged={refreshQuiet} />}
           {view === "calls" && <CallView start={callStart} refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onChanged={refreshQuiet} />}
           {view === "regulars" && <Regulars teams={allTeams} refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onStart={startCalls} onChanged={refreshAll} />}
+          {view === "day" && <DayClose refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onStart={startCalls} onChanged={refreshQuiet} />}
           {view === "performance" && <Performance refreshKey={refreshKey} onNotice={say} />}
           {view === "inbox" && <div className="seg seg--sm pl-listmode" role="group" aria-label="Görüşmeler görünümü"><button type="button" className={listMode === "teams" ? "is-active" : ""} aria-pressed={listMode === "teams"} onClick={() => setListMode("teams")}>Takımlar</button><button type="button" className={listMode === "requests" ? "is-active" : ""} aria-pressed={listMode === "requests"} onClick={() => setListMode("requests")}>Talepler</button></div>}
           {view === "inbox" && listMode === "teams" && <TeamTable refreshKey={refreshKey} onNotice={say} onChanged={refreshQuiet} onOpenTeam={openTeam} onOpenTask={(taskId) => openCard({ task_id: taskId })} onStartQueue={() => setView("calls")} />}
