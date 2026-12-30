@@ -11,21 +11,8 @@ import { sourceKindLabel } from "../../../lib/studio/scenes";
 import { canvasLoop } from "../perf/renderLoad";
 import { BAD, STATUS_TEXT, SourceThumb } from "../SourcesPanel";
 import { teamName, useMatchFlow } from "./Band";
-import { scorebugState, sponsorState } from "./quick";
-import { interviewClock } from "../scenes/useInterview";
-import { useSecondNow } from "../perf/clock";
-
-export function Switch({ label, note, on, onChange, disabled, title }) {
-  return (
-    <button type="button" role="switch" aria-checked={Boolean(on)} className={`sh-sw ${on ? "is-on" : ""}`} disabled={disabled} title={title} onClick={() => onChange(!on)}>
-      <span>{label}{note && <small>{note}</small>}</span><i />
-    </button>
-  );
-}
-const Seg = ({ value, options, onChange, label }) => (
-  <div className="sh-seg" role="group" aria-label={label}>{options.map(([k, l]) => <button key={k} type="button" className={value === k ? "is-on" : ""} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>)}</div>
-);
-const Wide = ({ children, ...p }) => <button type="button" className="sh-b is-wide" {...p}>{children}</button>;
+import { Seg, Switch, Wide } from "./kit";
+import { GraphicsPanel, InfoPanel, InterviewSimple, SponsorPanel } from "./AirPanels";
 
 /* ───────── Maç ───────── */
 const EV_ICON = { goal: "ball", yellow: null, red: null, SUBSTITUTION: "swap" };
@@ -162,31 +149,8 @@ function AudioSimple({ ctx, openFull }) {
   );
 }
 
-/* ───────── Grafik ───────── */
-function GraphicsPanel({ ctx, openFull }) {
-  const g = ctx.g?.matchId ? ctx.g : null;
-  if (!g) return <p className="sh-empty">Yayın grafikleri maça bağlıdır. Önce maç seç.</p>;
-  const sb = scorebugState(g);
-  const sp = sponsorState(g);
-  const cur = (g.variants || []).find((v) => v.key === g.scorebugVariant);
-  return (
-    <>
-      <Switch label="Skorbord" note={sb.on ? cur?.label : "Yayında görünmüyor"} on={sb.on} onChange={sb.toggle} />
-      <Switch label="Altyazı" note={`${g.subtitle?.lines?.length || 0} metin hazır`} on={g.subtitle?.onAir} onChange={(v) => g.setSubtitleOnAir(v)} />
-      <Switch label="Röportaj bandı" on={g.interview?.onAir} onChange={(v) => g.setInterviewOnAir(v)} />
-      <hr />
-      <h5>Sponsor</h5>
-      {sp.list.map((s) => <Switch key={s.id} label={s.name} disabled={sp.busy} on={sp.cur?.id === s.id} onChange={(v) => (v ? sp.show(s) : sp.off())} />)}
-      {!sp.list.length && <p className="sh-empty">Bu maçta sponsor yok.</p>}
-      <hr />
-      <label className="sh-sel is-wide">Skorbord biçimi<select value={g.scorebugVariant || "off"} onChange={(e) => g.setScorebugVariant(e.target.value)}>{(g.variants || []).map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}</select></label>
-      <div className="sh-row"><button type="button" className="sh-b" onClick={() => openFull("ayar:altyazi")}>Altyazıları düzenle</button><button type="button" className="sh-b" onClick={() => openFull("ayar:paketler")}>Renk ve görünüm</button></div>
-    </>
-  );
-}
-
 /* ───────── Kamera ───────── */
-function SourcesSimple({ ctx, openFull }) {
+export function SourcesSimple({ ctx, openFull }) {
   const { config, runtimeRef, lib } = ctx.sourcesUi;
   return (
     <>
@@ -210,35 +174,38 @@ function SourcesSimple({ ctx, openFull }) {
   );
 }
 
-/* ───────── Röportaj · LED · Yayın ───────── */
-function RecClock({ since }) { useSecondNow(true); return interviewClock(Date.now() - since); }
-function InterviewSimple({ ctx, openFull }) {
-  const i = ctx.interview;
-  const g = ctx.g?.matchId ? ctx.g : null;
-  const people = (g?.interview?.people || []).map((p) => p?.name).filter(Boolean).join(", ");
-  return (
-    <>
-      <Switch label="Konuk adı yayında" note={people || "Konuk seçilmedi"} disabled={!g} on={g?.interview?.onAir} onChange={(v) => g.setInterviewOnAir(v)} />
-      <Wide onClick={() => openFull("roportaj")}>Konuğu seç</Wide>
-      <hr />
-      <Wide className={`sh-b is-wide ${i?.recording ? "is-live" : ""}`} disabled={i?.busy || (!i?.recording && (!i?.available || !ctx.live.onAir))} onClick={() => (i.recording ? i.stop() : i.start())}>{i?.recording ? <>Kaydı bitir <RecClock since={i.startedAt || Date.now()} /></> : "Röportajı kaydet"}</Wide>
-      <p className="sh-note">{ctx.live.onAir ? "Bitince izleyip maç sayfasına yükleyebilirsin." : "Kayıt için yayın ya da prova açık olmalı."}</p>
-    </>
-  );
-}
+/* ───────── LED · Yayın ───────── */
 const LED_ROUTES = [["program", "Yayındaki"], ["preview", "Sıradaki"], ["off", "Siyah"]];
-function LedSimple({ ctx, openFull }) {
+export function LedSimple({ ctx, openFull }) {
   const L = ctx.led;
   const g = ctx.g?.matchId ? ctx.g : null;
   if (!L?.available) return <p className="sh-empty">LED ekranı bu bilgisayarda açılamıyor.</p>;
   const open = Boolean(L.status?.open);
+  const cur = String((open ? L.status.displayId : L.prefs?.displayId) ?? "");
+  // LED açıksa görüntü hemen o ekrana geçer; kapalıysa yalnız seçilir.
+  const pickScreen = (d) => (open ? String(d.id) !== cur && L.openOn(d.id) : L.setPref({ displayId: d.id }));
   return (
     <>
-      <Switch label="LED ekranı" note={open ? "Açık" : `${Math.max(0, (L.displays?.length || 1) - 1)} ek ekran bağlı`} on={open} onChange={() => (open ? L.close() : L.open())} />
+      <h5>Hangi ekranda gösterilsin?</h5>
+      <div className="sh-screens" role="radiogroup" aria-label="LED ekranı seçimi">
+        {(L.displays || []).map((d) => {
+          const on = String(d.id) === cur;
+          const b = d.bounds || {};
+          return (
+            <button key={d.id} type="button" role="radio" aria-checked={on} className={on ? "is-on" : ""} onClick={() => pickScreen(d)}>
+              <i style={{ aspectRatio: b.width && b.height ? `${b.width} / ${b.height}` : "16 / 9", maxHeight: 26 }} />
+              <span><b>{d.label || `Ekran ${d.id}`}</b><small>{d.primary ? "Bu bilgisayarın ana ekranı" : b.width ? `${b.width} × ${b.height}` : "Ek ekran"}</small></span>
+              {on && <em>{open ? "Gösteriliyor" : "Seçili"}</em>}
+            </button>
+          );
+        })}
+      </div>
+      {(L.displays || []).length < 2 && <p className="sh-note">LED ekranını bilgisayara bağlayınca burada görünür.</p>}
+      <Switch label="LED ekranı" note={open ? "Açık" : "Kapalı"} on={open} onChange={() => (open ? L.close() : L.open())} />
       <Switch label="Yayını aynen göster" note="Tekrar ve VAR dahil" on={L.live} onChange={() => L.toggleLive()} />
       {open && !L.live && <><h5>Gösterilen ekran</h5><Seg label="LED'de gösterilen" value={L.prefs?.web ? "" : L.prefs?.route} onChange={(k) => { if (L.prefs?.web) L.setPref({ web: false }); L.setRoute({ route: k }); }} options={LED_ROUTES} /></>}
       {g?.setLedMode && <label className="sh-sel is-wide">Saha grafiği<select value={g.ledMode || ""} onChange={(e) => g.setLedMode(e.target.value)}>{(g.ledModes || []).map((m) => <option key={m.key} value={m.key}>{m.label.replace(/^LED\s+(.)/, (_, c) => c.toLocaleUpperCase("tr"))}</option>)}</select></label>}
-      <Wide onClick={() => openFull("led")}>Ekran seçimi ve kayan yazı</Wide>
+      <Wide onClick={() => openFull("led")}>Kayan yazı ve ayrıntılar</Wide>
     </>
   );
 }
@@ -260,7 +227,7 @@ function BroadcastSimple({ ctx, openFull }) {
   );
 }
 
-const BODIES = { maclar: MatchPanel, tekrar: ReplayPanel, ses: AudioSimple, grafik: GraphicsPanel, kaynak: SourcesSimple, roportaj: InterviewSimple, led: LedSimple, yayin: BroadcastSimple };
+const BODIES = { maclar: MatchPanel, tekrar: ReplayPanel, ses: AudioSimple, grafik: GraphicsPanel, bilgi: InfoPanel, sponsor: SponsorPanel, kaynak: SourcesSimple, roportaj: InterviewSimple, led: LedSimple, yayin: BroadcastSimple };
 export default function PanelBody({ id, ctx, openFull }) {
   const B = BODIES[id];
   return B ? <B ctx={ctx} openFull={openFull} /> : null;

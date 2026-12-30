@@ -578,6 +578,14 @@ Yayın Stüdyosu aynı depodan, aynı sürümle **ayrı bir uygulama** olarak da
 
 ## Yayın Stüdyosu
 
+### Yayın içeriği (2.39.0)
+
+- **Tema:** skorbord, altyazı ve röportaj bandı ayrı ayrı beş temadan seçilir (Grafik ve Röportaj panelleri).
+- **İçerik paneli:** oyuncu, takım ve lig kartları köşede küçük bir kart olarak yayına verilir. Altyazı aynı lig verisinden beslenir.
+- **Sponsor:** web yönetiminde yüklenen görsel ve videolar (alt bant, tam ekran, köşe kartı) elle ya da dakika, devre arası ve maç sonu kuralıyla yayına çıkar. Kurallar bu bilgisayarda saklanır.
+- **Skor bandı:** düğmeler "Düzenle" ile seçilir (en çok altı).
+- **Panorama:** Maç ekranıyla aynı kabuk (`renderer/src/views/studio/panorama/shell`). Eski düzene Stüdyo menüsünden dönülür.
+
 ### Ekran düzeni (2.38)
 
 - Sabit iskelet: ortada Sıradaki / Yayında, altında sahneler, skor bandı ve hızlı düğmeler; sağda sekiz panel

@@ -28,7 +28,7 @@
 // bölümü yüklenir (öncekiyle aynı; bölünmüş görüntü dosyaya çizilmez).
 //
 // OYUNCU TAKİBİ (lib/studio/playerTrack, trackFx, trackStore; ./trackRunner): operatör tekrarda
-// oyuncuya tıklar → anahtar kare; vurgu (halka / spot / ok + isim / daire) aradaki karelerde ara
+// oyuncuya tıklar → anahtar kare; vurgu (ok + isim / spot / ışık sütunu / zemin halkası / odak çerçevesi) aradaki karelerde ara
 // değerle ve (isteğe bağlı) otomatik izleyiciyle izler, önizlemeye ve YAYINA çizilir. İzler tekrar
 // + açı başına kalıcıdır (özet çiziminde de kullanılır). "Dondur ve göster": oynatma ilk anahtarda
 // durur, vurgu belirir, sonra devam eder.
@@ -42,8 +42,10 @@ import { drawReplayBadge } from "../../../lib/studio/scorebug";
 import { drawTransitionStinger } from "../../../lib/studio/transitions";
 import { prepare, useReplayPlayer } from "../useReplayPlayer";
 import { DEFAULT_VIEW, FRAME_SEC, clampView, drawVideoView, makeFrameBlender, setZoom, viewKey } from "./replayView";
-import { canvasToVideo, clampPaneView, hitPane, layoutFor, layoutOf, paneScale, paneSource, setPaneOffset, setPaneView as setPaneViewIn, singleSource, splitForPayload, splitFromAngles, splitRects, splitRectsNorm, swapPanes, withLayout } from "../../../lib/studio/replaySplit";
-import { TRACK_COLORS, TRACK_STYLES, addKey, autoQuality, freezeAt, freezeDue, newTrack, removeKeyNear } from "../../../lib/studio/playerTrack";
+import { LIVE_PREFIX, cellOf, fillSplit, isEmptyAngle, isLiveAngle, liveIdOf, normalizeSplit, paneRects, setCell as setCellIn, canvasToVideo, clampPaneView, hitPane, layoutFor, layoutOf, paneScale, paneSource, setPaneOffset, setPaneView as setPaneViewIn, singleSource, splitForPayload, splitFromAngles, swapPanes, withLayout } from "../../../lib/studio/replaySplit";
+import { drawSource } from "../draw";
+import { liveCameraSources } from "./VarOverlay";
+import { DEFAULT_STYLE, TRACK_COLORS, TRACK_STYLES, trackStyleOf, addKey, autoQuality, freezeAt, freezeDue, newTrack, removeKeyNear } from "../../../lib/studio/playerTrack";
 import { onTracks, setTracks, tracksOf } from "../../../lib/studio/trackStore";
 import { drawSplitFrame, drawTracksOn, makePaneGroup } from "./splitSync";
 import { runAutoTrack } from "./trackRunner";
@@ -64,15 +66,15 @@ const TOOL_KEY = "studio.replay.trackTool.v1";
 const loadTool = () => {
   try {
     const t = JSON.parse(localStorage.getItem(TOOL_KEY) || "null") || {};
-    return { on: false, style: TRACK_STYLES.some((x) => x.key === t.style) ? t.style : "halka", color: t.color || TRACK_COLORS[0], size: Number(t.size) > 0 ? Number(t.size) : 0.14, freeze: Boolean(t.freeze), label: "" };
-  } catch { return { on: false, style: "halka", color: TRACK_COLORS[0], size: 0.14, freeze: false, label: "" }; }
+    return { on: false, style: trackStyleOf(t.style), color: t.color || TRACK_COLORS[0], size: Number(t.size) > 0 ? Number(t.size) : 0.14, freeze: Boolean(t.freeze), label: "" };
+  } catch { return { on: false, style: DEFAULT_STYLE, color: TRACK_COLORS[0], size: 0.14, freeze: false, label: "" }; }
 };
 const saveTool = (t) => { try { localStorage.setItem(TOOL_KEY, JSON.stringify({ style: t.style, color: t.color, size: t.size, freeze: t.freeze })); } catch { /* yoksay */ } };
 /** Oyuncu takibi için kaplama yüzeyinin mantıksal boyutu (program tuvali 16:9). */
 const LW = 1600;
 const LH = 900;
 
-export function useReplayMode({ replays, rate, setRate: setRateProp, audio, between, onFinished, onError, brandRef, previewing, sources = null, squads = null }) {
+export function useReplayMode({ replays, rate, setRate: setRateProp, audio, between, onFinished, onError, brandRef, previewing, sources, runtimeRef = null, squads = null }) {
   const list = replays?.replays || [];
   const meta = replays?.meta || {};
   const recordAngles = replays?.recordAngles || [PROGRAM_ANGLE];
@@ -200,11 +202,33 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     splitRef.current = next ? { ...next, replayId: next.replayId || prev?.replayId || null } : null;
     setSplitState(splitRef.current);
   }, []);
-  const pvwPanes = useMemo(() => makePaneGroup(3), []);
-  const pgmPanes = useMemo(() => makePaneGroup(3), []);
+  const pvwPanes = useMemo(() => makePaneGroup(4), []);
+  const pgmPanes = useMemo(() => makePaneGroup(4), []);
   const airSplitRef = useRef(null); // yayındaki bölme (yükten kopya; yayında canlı düzenlenir)
   const paneFocusRef = useRef({ preview: 0, program: 0 }); // yakınlaştırma düğmeleri hangi pencereye
-  const labelOf = (r, angle) => angleLabel((r?.angles || []).find((a) => a.angle === angle) || { angle }, sourcesRef.current || []);
+  const runtimeRef0 = useRef(null);
+  runtimeRef0.current = runtimeRef;
+  const liveCams = () => liveCameraSources(sourcesRef.current || []);
+  /** Hücrede canlı kamera: kaynağın o anki karesi (yakınlaştırma pencere görünümünden). */
+  const liveDraw = (angle) => {
+    const id = liveIdOf(angle);
+    if (!id) return null;
+    return (ctx, r, fit, view) => {
+      const s = (sourcesRef.current || []).find((x) => x.id === id);
+      if (!s) return;
+      const z = Math.max(1, view?.zoom || 1);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+      const box = { w: r.w * z, h: r.h * z };
+      box.x = Math.min(r.x, Math.max(r.x + r.w - box.w, r.x + r.w / 2 - (view?.cx ?? 0.5) * box.w));
+      box.y = Math.min(r.y, Math.max(r.y + r.h - box.h, r.y + r.h / 2 - (view?.cy ?? 0.5) * box.h));
+      drawSource(ctx, s, runtimeRef0.current?.current?.get(id), box, fit, { placeholders: true, now: performance.now() });
+      ctx.restore();
+    };
+  };
+  const labelOf = (r, angle) => (isEmptyAngle(angle) ? "" : isLiveAngle(angle)
+    ? `Canlı ${(sourcesRef.current || []).find((x) => x.id === liveIdOf(angle))?.name || "kamera"}`
+    : angleLabel((r?.angles || []).find((a) => a.angle === angle) || { angle }, sourcesRef.current || []));
 
   /* ───────── OYUNCU TAKİBİ ───────── */
   const [trackRev, setTrackRev] = useState(0);
@@ -294,7 +318,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     const r = splitReplay;
     const sp = split && r ? split : null;
     pvwSpecRef.current = sp ? (splitForPayload(sp, r)?.panes || []).map((p) => ({ delta: p.delta, offsetFrames: p.offsetFrames, dur: (p.durationMs || 0) / 1000 })) : null;
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       const pane = sp?.panes?.[i + 1];
       const a = pane ? r.angles.find((x) => x.angle === pane.angle && x.url) : null;
       pvwPanes.load(i, a?.url || null).then(() => tick());
@@ -441,7 +465,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     const prevSplit = airSplitRef.current;
     if (sp) {
       const loads = sp.panes.slice(1).map((pn, i) => pgmPanes.load(i, pn.url));
-      for (let i = sp.panes.length - 1; i < 3; i += 1) pgmPanes.load(i, null);
+      for (let i = sp.panes.length - 1; i < 4; i += 1) pgmPanes.load(i, null);
       await Promise.race([Promise.all(loads), new Promise((r) => setTimeout(r, 2500))]);
       airSplitRef.current = { ...sp, replayId: pl.replayId, panes: sp.panes.map((p) => ({ ...p, view: { ...p.view } })) };
     } else airSplitRef.current = null;
@@ -499,8 +523,12 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
   const openSplit = useCallback((replay, angles, { layout = null } = {}) => {
     const rp = typeof replay === "string" ? listRef.current.find((x) => x.id === replay) : listRef.current.find((x) => x.id === replay?.id) || replay;
     if (!rp?.id) return false;
-    const sp = splitFromAngles(rp, Array.isArray(angles) && angles.length >= 2 ? angles : defaultSplitAngles(rp), { layout });
-    if (!sp) { errRef.current?.("Yan yana tekrar için bu pozisyonda en az iki açı gerekli."); return false; }
+    const cams = liveCams().map((s) => s.id);
+    const want = Array.isArray(angles) && angles.length >= 2 ? angles : defaultSplitAngles(rp);
+    // Tek açılı pozisyonda ikinci pencere canlı kamerayla açılır.
+    const base = splitFromAngles(rp, want.length >= 2 ? want : [...want, ...(cams.length ? [`${LIVE_PREFIX}${cams[0]}`] : [])], { layout });
+    const sp = layout ? fillSplit(base, rp, cams) : base;
+    if (!sp) { errRef.current?.("Yan yana tekrar için ikinci bir açı ya da canlı kamera gerekli."); return false; }
     if (!load(rp, { angles: [sp.panes[0].angle], keepSplit: true })) return false;
     setSplit({ ...sp, replayId: rp.id });
     paneFocusRef.current.preview = 0;
@@ -537,7 +565,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     const sp = airSplitRef.current;
     if (sp && sp.replayId === r.item?.replayId) {
       const rp = r.item.replay;
-      const panes = sp.panes.map((pn, i) => ({ el: i === 0 ? r.el : pgmPanes.els[i - 1], view: pn.view, label: labelOf(rp, pn.angle), tracks: tracksOf(rp?.id, pn.angle) }));
+      const panes = sp.panes.map((pn, i) => ({ el: i === 0 ? r.el : isEmptyAngle(pn.angle) ? null : pgmPanes.els[i - 1], view: pn.view, label: labelOf(rp, pn.angle), live: liveDraw(pn.angle), tracks: tracksOf(rp?.id, pn.angle) }));
       drawSplitFrame(ctx, W, H, sp, panes, { now, intro: introOf("program", now), labels: sp.labels !== false });
       return;
     }
@@ -576,7 +604,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     const sp = splitRef.current;
     if (sp && previewReady && cursorItem && sp.replayId === cursorItem.replayId) {
       const rp = cursorItem.replay;
-      const panes = sp.panes.map((pn, i) => ({ el: i === 0 ? previewEl : pvwPanes.els[i - 1], view: pn.view, label: labelOf(rp, pn.angle), tracks: tracksOf(rp.id, pn.angle) }));
+      const panes = sp.panes.map((pn, i) => ({ el: i === 0 ? previewEl : isEmptyAngle(pn.angle) ? null : pvwPanes.els[i - 1], view: pn.view, label: labelOf(rp, pn.angle), live: liveDraw(pn.angle), tracks: tracksOf(rp.id, pn.angle) }));
       drawSplitFrame(ctx, W, H, sp, panes, { now, intro: introOf("preview", now), keys: toolRef.current.on, labels: sp.labels !== false });
       return;
     }
@@ -678,24 +706,28 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
       tick();
     };
     const paneEl = (i) => (i === 0 ? (isP ? previewEl : replayRef.current?.el) : (isP ? pvwPanes : pgmPanes).els[i - 1]);
-    const pixelRects = cur ? splitRects(cur.layout, cur.panes.length, LW, LH) : [];
-    const scaleOf = (i) => { const el = paneEl(i); return cur && el?.videoWidth ? paneScale(el.videoWidth, el.videoHeight, pixelRects[i], cur.fit) : { x: 1, y: 1 }; };
+    const pixelRects = cur ? paneRects(cur, LW, LH) : [];
+    const cams = liveCams();
+    const scaleOf = (i) => { const el = paneEl(i); return cur && pixelRects[i] && !isLiveAngle(cur.panes[i]?.angle) && el?.videoWidth ? paneScale(el.videoWidth, el.videoHeight, pixelRects[i], cur.fit) : { x: 1, y: 1 }; };
     const focus = Math.min(paneFocusRef.current[target] || 0, Math.max(0, (cur?.panes?.length || 1) - 1));
     const api = {
-      available: all.length >= 2,
+      available: all.length >= 2 || (all.length === 1 && cams.length > 0),
       active: Boolean(cur),
       layout: cur?.layout || null,
       fit: cur?.fit || "cover",
       labels: cur ? cur.labels !== false : true,
-      panes: cur ? cur.panes.map((p, i) => ({ angle: p.angle, label: labelOf(r, p.angle), offsetFrames: p.offsetFrames || 0, view: p.view, ready: i === 0 || (isP ? pvwPanes : pgmPanes).ready(i - 1) })) : [],
-      rects: cur ? splitRectsNorm(cur.layout, cur.panes.length) : [],
+      panes: cur ? cur.panes.map((p, i) => ({ angle: p.angle, label: labelOf(r, p.angle), offsetFrames: p.offsetFrames || 0, view: p.view, cell: cellOf(cur, i), live: isLiveAngle(p.angle), empty: isEmptyAngle(p.angle), ready: i === 0 || !all.includes(p.angle) || (isP ? pvwPanes : pgmPanes).ready(i - 1) })) : [],
+      rects: cur ? paneRects(cur, 1, 1, { norm: true }) : [],
+      cameras: cams.map((s) => ({ id: s.id, angle: `${LIVE_PREFIX}${s.id}`, label: s.name })),
+      /** Hücreye açı / canlı kamera / boş koy (önizlemede ve yayında; ana açı zamanı sürmeye devam eder). */
+      setCell: (cell, angle) => write((x) => (x ? setCellIn(x, cell, angle, r) : x)),
       angles: all.map((a) => ({ angle: a, label: labelOf(r, a), on: Boolean(cur?.panes.some((p) => p.angle === a)) })),
       focus,
       setFocus: (i) => { paneFocusRef.current[target] = i; tick(); },
       scaleOf,
       setLayout: (key) => {
         if (!cur) { if (isP && r) openSplit(r, null, { layout: key }); return; }
-        write((x) => withLayout(x, key, r, all));
+        write((x) => fillSplit(withLayout(x, key, r, all), r, cams.map((s) => s.id)));
       },
       setFit: (f) => write((x) => (x ? { ...x, fit: f === "contain" ? "contain" : "cover" } : x)),
       toggleLabels: () => write((x) => (x ? { ...x, labels: x.labels === false } : x)),
@@ -727,11 +759,15 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
         const on = cur.panes.some((p) => p.angle === angle);
         if (on) {
           if (cur.panes.length <= 2 || cur.panes[0].angle === angle) return; // ana açı çıkarılmaz (önce yer değiştir)
-          write((x) => ({ ...x, layout: layoutFor(x.panes.length - 1), panes: x.panes.filter((p) => p.angle !== angle) }));
+          write((x) => {
+            const keep = x.panes.map((p, i) => i).filter((i) => x.panes[i].angle !== angle);
+            return normalizeSplit({ ...x, layout: layoutFor(keep.length), panes: keep.map((i) => x.panes[i]), cells: keep.map((i) => cellOf(x, i)) }, r);
+          });
         } else if (cur.panes.length < 4) {
           write((x) => {
             const panes = [...x.panes, { angle, offsetFrames: 0, view: { zoom: 1, cx: 0.5, cy: 0.5 } }];
-            return { ...x, layout: panes.length > layoutOf(x.layout).n || x.layout === "grid" ? layoutFor(panes.length) : x.layout, panes };
+            const cells = x.cells ? [...x.cells, x.panes.length] : undefined;
+            return { ...x, cells, layout: panes.length > layoutOf(x.layout).n || x.layout === "grid" ? layoutFor(panes.length) : x.layout, panes };
           });
         }
       },
@@ -751,7 +787,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
       const inS = inRef.current.get(cursorKey) || 0;
       const outS = outRef.current.get(cursorKey) || 0;
       const panes = sp
-        ? sp.panes.map((pn, i) => ({ angle: pn.angle, el: i === 0 ? previewEl : pvwPanes.els[i - 1], view: pn.view, url: specs[i]?.url, delta: specs[i]?.delta || 0 }))
+        ? sp.panes.map((pn, i) => ({ angle: pn.angle, el: i === 0 ? previewEl : isEmptyAngle(pn.angle) ? null : pvwPanes.els[i - 1], view: pn.view, url: specs[i]?.url, delta: specs[i]?.delta || 0 }))
         : [{ angle: c.angle, el: previewEl, view: viewOf(cursorKey), url: c.url, delta: 0 }];
       return { replay: c.replay, sp, panes, inSec: inS, outSec: outS };
     }
@@ -760,7 +796,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
     const it = r.item;
     const sp = airSplitRef.current && airSplitRef.current.replayId === it.replayId ? airSplitRef.current : null;
     const panes = sp
-      ? sp.panes.map((pn, i) => ({ angle: pn.angle, el: i === 0 ? r.el : pgmPanes.els[i - 1], view: pn.view, url: pn.url, delta: pn.delta || 0 }))
+      ? sp.panes.map((pn, i) => ({ angle: pn.angle, el: i === 0 ? r.el : isEmptyAngle(pn.angle) ? null : pgmPanes.els[i - 1], view: pn.view, url: pn.url, delta: pn.delta || 0 }))
       : [{ angle: it.angle, el: r.el, view: airViewOf(it), url: it.url, delta: 0 }];
     return { replay: it.replay, sp, panes, inSec: Number(it.startSec) || 0, outSec: Number(it.endSec) || 0 };
   };
@@ -804,7 +840,7 @@ export function useReplayMode({ replays, rate, setRate: setRateProp, audio, betw
         if (!c) return false;
         let i = 0;
         let rects = null;
-        if (c.sp) { rects = splitRects(c.sp.layout, c.panes.length, LW, LH); i = hitPane(rects, nx * LW, ny * LH); if (i < 0) return false; }
+        if (c.sp) { rects = paneRects(c.sp, LW, LH); i = hitPane(rects, nx * LW, ny * LH); if (i < 0) return false; }
         const pn = c.panes[i];
         const el = pn.el;
         const vw = el?.videoWidth;

@@ -20,7 +20,7 @@ import { useRegi } from "./RegiCtx";
 
 const COLOR_LABELS = [["primary", "Ana renk"], ["secondary", "İkincil"], ["accent", "Vurgu"], ["accent2", "2. vurgu"], ["text", "Metin"], ["background", "Zemin"], ["panel", "Kart / panel"], ["live", "CANLI rozeti"]];
 
-function Thumb({ brand }) {
+export function Thumb({ brand }) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let dead = false;

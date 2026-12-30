@@ -8,6 +8,9 @@
 //   uclu    1 büyük + 2 küçük (sağda üst üste)
 //   grid    2 × 2
 // Bölme: { layout, fit: "cover" | "contain", panes: [{ angle, offsetFrames, view }] }
+//   HÜCRELER (2.39): split.cells[i] = pencere i'nin hücresi (yoksa i). Hücreye dokunup içerik seçmek
+//   (setCell) ana açıyı değiştirmez: ana açı hücresini kaybederse -1 olur (görünmez, zamanı sürer).
+//   Açı adı "live:<kaynak>" canlı kamera, "bos:<n>" boş hücredir; ikisinin de klibi yoktur.
 //   panes[0] ANA açıdır: ortak taşıma (oynat / duraklat / sar / hız / kare kare) onu sürer,
 //   öbür açılar ona eşlenir (paneTime) ve sapma düzeltmesiyle (driftAction) izler.
 //
@@ -29,6 +32,13 @@ export const SPLIT_LAYOUTS = Object.freeze([
   { key: "grid", label: "2 × 2", short: "2×2", n: 4 },
 ]);
 export const MAX_PANES = 4;
+export const LIVE_PREFIX = "live:";
+export const EMPTY_PREFIX = "bos:";
+export const isLiveAngle = (a) => String(a || "").startsWith(LIVE_PREFIX);
+export const isEmptyAngle = (a) => String(a || "").startsWith(EMPTY_PREFIX);
+export const liveIdOf = (a) => (isLiveAngle(a) ? String(a).slice(LIVE_PREFIX.length) : null);
+/** Pencere i'nin hücresi (-1: görünmez ana açı). */
+export const cellOf = (split, i) => (split?.cells ? split.cells[i] ?? i : i);
 export const MAX_OFFSET_FRAMES = 90;
 
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -86,13 +96,21 @@ export function splitRects(layout, n, W, H, { gap } = {}) {
 export function hitPane(rects, x, y) {
   for (let i = (rects || []).length - 1; i >= 0; i -= 1) {
     const r = rects[i];
-    if (r.inset && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return i;
+    if (r?.inset && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return i;
   }
   for (let i = 0; i < (rects || []).length; i += 1) {
     const r = rects[i];
-    if (!r.inset && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return i;
+    if (r && !r.inset && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return i;
   }
   return -1;
+}
+
+/** Pencere sırasıyla dikdörtgenler (hücre eşlemesi uygulanmış; görünmez pencere → null). norm: 0…1 birimi. */
+export function paneRects(split, W, H, { norm = false } = {}) {
+  const panes = split?.panes || [];
+  const visible = panes.filter((_, i) => cellOf(split, i) >= 0).length;
+  const base = norm ? splitRectsNorm(split.layout, visible) : splitRects(split.layout, visible, W, H);
+  return panes.map((_, i) => base[cellOf(split, i)] || null);
 }
 
 /* ───────────────────────── zaman eşi ───────────────────────── */
@@ -155,19 +173,74 @@ const copyView = (v) => ({ zoom: Math.max(1, num(v?.zoom, 1)), cx: num(v?.cx, 0.
  */
 export function normalizeSplit(split, replay) {
   const have = (replay?.angles || []).filter((a) => a?.url).map((a) => String(a.angle));
+  const src = split?.panes || [];
+  const raw = Array.isArray(split?.cells) && split.cells.length === src.length ? split.cells : null;
   const seen = new Set();
-  const panes = [];
-  for (const p of split?.panes || []) {
+  let items = [];
+  src.forEach((p, i) => {
     const a = String(p?.angle || "");
-    if (!have.includes(a) || seen.has(a)) continue;
+    if (seen.has(a) || !(have.includes(a) || isLiveAngle(a) || isEmptyAngle(a))) return;
     seen.add(a);
-    panes.push({ angle: a, offsetFrames: Math.round(clamp(num(p.offsetFrames, 0), -MAX_OFFSET_FRAMES, MAX_OFFSET_FRAMES)), view: copyView(p.view) });
-    if (panes.length >= MAX_PANES) break;
-  }
-  if (panes.length < 2) return null;
-  const layout = SPLIT_LAYOUTS.some((l) => l.key === split?.layout) ? split.layout : layoutFor(panes.length);
+    items.push({ cell: raw ? num(raw[i], i) : i, pane: { angle: a, offsetFrames: Math.round(clamp(num(p.offsetFrames, 0), -MAX_OFFSET_FRAMES, MAX_OFFSET_FRAMES)), view: copyView(p.view) } });
+  });
+  // Ana açı (sıra 0) her zaman bir tekrar açısıdır.
+  const m = items.findIndex((x) => have.includes(x.pane.angle));
+  if (m < 0) return null;
+  if (m > 0) items = [items[m], ...items.filter((_, i) => i !== m)];
+  const master = items[0];
+  const count = items.filter((x) => x.cell >= 0).length;
+  if (count < 2) return null;
+  const layout = SPLIT_LAYOUTS.some((l) => l.key === split?.layout) ? split.layout : layoutFor(Math.min(MAX_PANES, count));
+  const max = layout === "grid" ? MAX_PANES : layoutOf(layout).n;
+  // Hücre sırasıyla ilk `max` pencere kalır; görünen ana açı düşmez.
+  const order = items.filter((x) => x.cell >= 0).sort((x, y) => x.cell - y.cell);
+  let kept = order.slice(0, max);
+  if (master.cell >= 0 && !kept.includes(master)) kept = [...kept.slice(0, max - 1), master];
+  const out = items.filter((x) => x === master || kept.includes(x));
+  const cells = out.map((x) => kept.indexOf(x));
   const fit = split?.fit === "contain" ? "contain" : "cover";
-  return { layout, fit, labels: split?.labels !== false, panes: panes.slice(0, layout === "grid" ? 4 : layoutOf(layout).n) };
+  return { layout, fit, labels: split?.labels !== false, panes: out.map((x) => x.pane), ...(cells.some((c, i) => c !== i) ? { cells } : {}) };
+}
+
+/** Yerleşimin eksik hücrelerini doldur: sırayla kalan açılar, canlı kameralar, boş hücre. */
+export function fillSplit(split, replay, liveIds = []) {
+  if (!split) return null;
+  const want = layoutOf(split.layout).n;
+  const panes = [...split.panes];
+  const cells = panes.map((_, i) => cellOf(split, i));
+  const pool = [
+    ...(replay?.angles || []).filter((a) => a?.url).map((a) => String(a.angle)),
+    ...liveIds.map((id) => `${LIVE_PREFIX}${id}`),
+    ...[1, 2, 3, 4].map((k) => `${EMPTY_PREFIX}${k}`),
+  ].filter((a) => !panes.some((p) => p.angle === a));
+  let n = cells.filter((c) => c >= 0).length;
+  while (n < want && pool.length) { panes.push({ angle: pool.shift(), offsetFrames: 0, view: copyView(null) }); cells.push(n); n += 1; }
+  return normalizeSplit({ ...split, panes, cells }, replay);
+}
+
+/**
+ * Hücreye içerik koy (açı, "live:<kaynak>" ya da boş: null). İçerik başka hücredeyse ikisi yer değişir.
+ * Ana açı hücresini kaybederse görünmez kalır (zamanı o sürer).
+ */
+export function setCell(split, cell, angle, replay) {
+  if (!split?.panes) return split;
+  let panes = [...split.panes];
+  let cells = panes.map((_, i) => cellOf(split, i));
+  const at = cells.indexOf(cell);
+  let a = angle ? String(angle) : null;
+  if (!a) a = [1, 2, 3, 4].map((k) => `${EMPTY_PREFIX}${k}`).find((x) => !panes.some((p) => p.angle === x));
+  const from = panes.findIndex((p) => p.angle === a);
+  if (from >= 0 && from === at) return split;
+  if (from >= 0 && cells[from] >= 0) {
+    if (at >= 0) cells[at] = cells[from];
+    cells[from] = cell;
+  } else {
+    if (from >= 0) cells[from] = cell;
+    else { panes.push({ angle: a, offsetFrames: 0, view: copyView(null) }); cells.push(cell); }
+    if (at === 0) cells[0] = -1;
+    else if (at > 0) { panes = panes.filter((_, i) => i !== at); cells = cells.filter((_, i) => i !== at); }
+  }
+  return normalizeSplit({ ...split, panes, cells }, replay);
 }
 
 /** Açılardan yeni bölme (sıra korunur; layout verilmezse açı sayısına göre). */
@@ -179,8 +252,9 @@ export function splitFromAngles(replay, angles, { layout = null, fit = "cover" }
 export function withLayout(split, layout, replay, angles = null) {
   if (!split) return null;
   const pool = [...split.panes];
-  for (const a of angles || []) if (!pool.some((p) => p.angle === a)) pool.push({ angle: a });
-  return normalizeSplit({ ...split, layout, panes: pool }, replay);
+  const cells = pool.map((_, i) => cellOf(split, i));
+  for (const a of angles || []) if (!pool.some((p) => p.angle === a)) { pool.push({ angle: a }); cells.push(cells.length + 4); }
+  return normalizeSplit({ ...split, layout, panes: pool, cells }, replay);
 }
 
 /** Pencerenin kare kayması (±1 ya da mutlak). */
@@ -197,13 +271,24 @@ export function swapPanes(split, i, j = 0) {
   if (!split?.panes?.[i] || !split.panes[j] || i === j) return split;
   const panes = [...split.panes];
   [panes[i], panes[j]] = [panes[j], panes[i]];
+  if (split.cells && (split.cells[j] < 0 || split.cells[i] < 0)) {
+    // Görünmez ana açının yerine geçen pencere kendi hücresinde kalır, eski ana açı düşer.
+    const cells = [...split.cells];
+    [cells[i], cells[j]] = [cells[j], cells[i]];
+    const k = cells.indexOf(-1);
+    return { ...split, panes: panes.filter((_, x) => x !== k), cells: cells.filter((_, x) => x !== k) };
+  }
   return { ...split, panes };
 }
+
+/** Açının bulunduğu hücre (deste pencerelerinden; yoksa -1). */
+export const cellPick = (panes, angle) => { const p = (panes || []).find((x) => x.angle === angle); return p ? p.cell : -1; };
 
 /** İki bölme aynı mı (yük karşılaştırması). */
 export function sameSplit(a, b) {
   if (!a || !b) return !a && !b;
   if (a.layout !== b.layout || a.fit !== b.fit || (a.labels !== false) !== (b.labels !== false) || a.panes.length !== b.panes.length) return false;
+  if (a.panes.some((_, i) => cellOf(a, i) !== cellOf(b, i))) return false;
   return a.panes.every((p, i) => {
     const q = b.panes[i];
     return p.angle === q.angle && p.offsetFrames === q.offsetFrames && p.view.zoom === q.view.zoom && p.view.cx === q.view.cx && p.view.cy === q.view.cy;
@@ -223,7 +308,9 @@ export function splitForPayload(split, replay) {
     layout: s.layout,
     fit: s.fit,
     labels: s.labels,
+    ...(s.cells ? { cells: s.cells } : {}),
     panes: s.panes.map((p) => {
+      if (isLiveAngle(p.angle) || isEmptyAngle(p.angle)) return { angle: p.angle, url: null, durationMs: 0, startWall: null, offsetFrames: 0, view: { ...p.view }, delta: 0 };
       const a = by(p.angle);
       return { angle: p.angle, url: a.url, durationMs: num(a.durationMs, 0) || num(replay.durationMs, 0), startWall: num(a.startWall, 0) || null, offsetFrames: p.offsetFrames, view: { ...p.view }, delta: angleDelta(main, a) };
     }),
@@ -275,7 +362,7 @@ export function canvasToVideo(src, vw, vh, x, y) {
  */
 export function splitDividers(rects, W, H) {
   const out = [];
-  const tiles = (rects || []).filter((r) => !r.inset);
+  const tiles = (rects || []).filter((r) => r && !r.inset);
   const eps = 0.5;
   for (const a of tiles) {
     for (const b of tiles) {

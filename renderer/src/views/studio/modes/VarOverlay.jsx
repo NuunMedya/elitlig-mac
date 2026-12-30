@@ -38,10 +38,10 @@ export const liveCameraSources = (sources) => recordableSources(sources).filter(
  * (1 → Tek, 2 → 50/50, 3 → 1+2, 4 → 2×2). Var olan konu / durum korunur.
  */
 export function varFromReplay(cur, replayId, angles) {
-  const list = (angles || []).filter(Boolean).slice(0, 4);
+  const list = (angles || []).filter((a) => a && !String(a).startsWith("bos:")).slice(0, 4);
   const n = normalizeVarV2(cur);
   const layout = list.length >= 4 ? "grid" : list.length === 3 ? "three" : list.length === 2 ? "two" : "single";
-  const slots = list.map((a) => ({ kind: "replay", replayId, angle: a }));
+  const slots = list.map((a) => (String(a).startsWith("live:") ? { kind: "source", sourceId: String(a).slice(5) } : { kind: "replay", replayId, angle: a }));
   while (slots.length < 4) slots.push({ kind: "none" });
   return normalizeVarV2({ ...n, layout, slots, state: n.state === "decision" ? "review" : n.state, replayId });
 }

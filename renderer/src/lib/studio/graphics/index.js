@@ -11,3 +11,4 @@ export { TICKER_LIFT } from "./drawTicker";
 export { getImage, preloadImages, putImage, setImageLoadListener } from "./images";
 export { graphicsLayers } from "./draw";
 export * from "./visibility";
+export { THEMES, THEME_ELEMENTS, normalizeTheme, normalizeThemes } from "./themes";

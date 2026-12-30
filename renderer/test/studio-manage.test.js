@@ -127,9 +127,9 @@ describe("maç yönetimi · maçlar", () => {
   });
 
   it("fikstür doğrulama", () => {
-    expect(validateFixture(f, { hasGroups: true })).toBe("");
+    expect(validateFixture(f)).toBe("");
     expect(validateFixture({ ...f, away: f.home })).toMatch(/iki kez/);
-    expect(validateFixture({ ...f, groupId: null }, { hasGroups: true })).toMatch(/grubu/);
+    expect(validateFixture({ ...f, groupId: null })).toBe(""); // grup isteğe bağlı
     expect(validateFixture({ ...f, city: "" })).toBe("İl seçilmeli.");
   });
 

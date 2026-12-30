@@ -53,9 +53,9 @@ export function ScopeFields({ value, onChange, withGroup = false, onGroupsLoaded
         </select>
       </label>
       {withGroup && groupList.length > 0 && (
-        <label className="mg-field"><span>Grup</span>
+        <label className="mg-field"><span>Grup (isteğe bağlı)</span>
           <select value={value.groupId || ""} onChange={(e) => { const g = sel(groupList, e.target.value); onChange({ ...value, groupId: g?.id || null, groupLabel: g?.group_name || "" }); }}>
-            <option value="">Grup seç</option>
+            <option value="">Grup yok</option>
             {groupList.map((g) => <option key={g.id} value={g.id}>{g.group_name}</option>)}
           </select>
         </label>

@@ -1,4 +1,4 @@
-// Yeni düzen · SKOR BANDI: her takımın Gol / Kart / Değişiklik / Penaltı düğmesi kendi tarafında,
+// Yeni düzen · SKOR BANDI: her takımın düğmeleri (düzenlemede seçilir; shell.b) kendi tarafında,
 // ortada skor ve saat. Düğmeye basınca bandın üstünde tek adımlı küçük pencere açılır (FlowPop).
 // Kayıt tek yoldan: ctx.flow.submit (Studio) → tekrar klibi, bölüm, gol müziği, "Geri al".
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { pitchState } from "../../../lib/studio/manage";
 import { LiveClockText } from "../perf/clock";
 import { flowButtons } from "../manage/rejiLogic";
 import { addPending, needsPlayerError, pendingForm, resolvePending, usePendingGoals } from "../shortcuts/goalPending";
+import { bandDef, moveBand, removeBand } from "./shellModel";
 import { GOAL_KINDS, PENALTY_RESULTS, cardForm, filterPlayers, goalAsksAssist, goalEventSide, goalForms, penForm, penPlayerSide } from "../shortcuts/flowLogic";
 
 export const teamName = (ctx, s) => (s === "home" ? ctx.event?.homeName || "Ev sahibi" : ctx.event?.awayName || "Deplasman");
@@ -159,6 +160,20 @@ function PenPop({ ctx, side, onClose }) {
   );
 }
 
+/** Tek oyunculu olay (asist, kurtarış, faul…): oyuncuya dokununca kaydedilir. */
+function EventPop({ ctx, side, def, onClose }) {
+  const [busy, save] = useSave(ctx, onClose);
+  const go = async (playerId) => {
+    const r = await save([def.card ? cardForm({ color: def.card, side, playerId, reason: "" }) : { side, code: def.code, playerId, note: "" }], {});
+    if (r !== true) ctx.toast(r?.message || `${def.label} kaydedilemedi.`, { tone: "error" });
+  };
+  return (
+    <Pop side={side} title={def.ask} onClose={onClose} footer={<><span className="sh-note">Oyuncuya dokununca kaydedilir.</span>{def.card && <><span className="sh-sp" /><button type="button" className="sh-b" disabled={busy} onClick={() => go("")}>Teknik ekibe</button></>}</>}>
+      <Players list={squad(ctx, side)} busy={busy} onPick={go} />
+    </Pop>
+  );
+}
+
 /** Maçın saati ve akışı (başlat, durdur, devre, bitir). Bitirme onay sorar. */
 export function useMatchFlow(ctx) {
   const [busy, setBusy] = useState(false);
@@ -190,7 +205,43 @@ export function Middle({ ctx }) {
   );
 }
 
-function Team({ ctx, side, onFlow, pending }) {
+const BandLabel = ({ d }) => <>{(d.key === "card" || d.card) && <i className={`sh-card ${d.card ? `is-${d.card}` : ""}`} />}<span>{d.label}</span></>;
+
+/** Düzenleme kipi: düğmeler sürüklenir, çarpıyla kalkar. İki takımda aynıdır. */
+function TeamEdit({ ctx, side, edit }) {
+  const { sh, dnd, onAdd } = edit;
+  const b = sh.shell.b;
+  const key = (e, k) => {
+    const i = b.indexOf(k);
+    const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+    const to = b[i + (side === "away" ? -step : step)];
+    if (step && to) sh.update((s) => moveBand(s, k, to));
+    else if (e.key === "Delete" || e.key === "Backspace") sh.update((s) => removeBand(s, k));
+    else return;
+    e.preventDefault();
+  };
+  return (
+    <div className={`sh-team is-${side}`}>
+      <h3><i />{teamName(ctx, side)}</h3>
+      <div className="sh-acts">
+        {b.map((k) => {
+          const d = bandDef(k);
+          return (
+            <div key={k} data-drop={`band:${k}`} tabIndex={0} role="group" aria-label={`${d.label}: ok tuşlarıyla taşı, Delete ile kaldır`}
+              className={`sh-act ${k === "goal" ? "is-goal" : ""} ${dnd.drag?.kind === "band" && dnd.drag.over === k ? "is-over" : ""} ${dnd.drag?.kind === "band" && dnd.drag.key === k ? "is-drag" : ""}`}
+              onPointerDown={(e) => dnd.start(e, { kind: "band", key: k, label: d.label, icon: "grid" })} onKeyDown={(e) => key(e, k)}>
+              <BandLabel d={d} />
+              <button type="button" data-nodrag="1" className="sh-x" tabIndex={-1} aria-label={`${d.label}: skor bandından kaldır`} onClick={() => sh.update((s) => removeBand(s, k))}><Icon name="x" size={12} strokeWidth={3} /></button>
+            </div>
+          );
+        })}
+        {onAdd && <button type="button" className="sh-act is-add" onClick={onAdd} aria-label="Skor bandına düğme ekle"><Icon name="plus" size={16} /><span>Ekle</span></button>}
+      </div>
+    </div>
+  );
+}
+
+function Team({ ctx, side, onFlow, pending, buttons }) {
   const live = Boolean(ctx.event?.live);
   const why = live ? undefined : "Önce maçı başlat";
   const mine = pending.filter((p) => p.side === side);
@@ -198,10 +249,7 @@ function Team({ ctx, side, onFlow, pending }) {
     <div className={`sh-team is-${side}`}>
       <h3><i />{teamName(ctx, side)}{mine.length > 0 && <button type="button" className="sh-wait" onClick={() => onFlow({ kind: "pending", pending: mine[0], side })}>{mine.length > 1 ? `${mine.length} golün golcüsünü seç` : "Golcüyü seç"}</button>}</h3>
       <div className="sh-acts">
-        <button type="button" className="is-goal" disabled={!live} title={why} onClick={() => onFlow({ kind: "goal", side })}>Gol</button>
-        <button type="button" disabled={!live} title={why} onClick={() => onFlow({ kind: "card", side })}><i className="sh-card" />Kart</button>
-        <button type="button" disabled={!live} title={why} onClick={() => onFlow({ kind: "sub", side })}>Değişiklik</button>
-        <button type="button" className="is-opt" disabled={!live} title={why} onClick={() => onFlow({ kind: "pen", side })}>Penaltı</button>
+        {buttons.map((k) => <button key={k} type="button" className={`sh-act ${k === "goal" ? "is-goal" : ""}`} disabled={!live} title={why} onClick={() => onFlow({ kind: k, side })}><BandLabel d={bandDef(k)} /></button>)}
       </div>
     </div>
   );
@@ -210,16 +258,26 @@ function Team({ ctx, side, onFlow, pending }) {
 const POPS = { goal: GoalPop, card: CardPop, sub: SubPop, pen: PenPop };
 export function FlowPop({ ctx, flow, onClose, maxHeight }) {
   const P = POPS[flow.kind];
+  const def = P ? null : bandDef(flow.kind);
   return (
     <PopSize.Provider value={maxHeight}>
-      {flow.kind === "pending" ? <PendingPop ctx={ctx} pending={flow.pending} onClose={onClose} /> : P ? <P ctx={ctx} side={flow.side} onClose={onClose} /> : null}
+      {flow.kind === "pending" ? <PendingPop ctx={ctx} pending={flow.pending} onClose={onClose} /> : P ? <P ctx={ctx} side={flow.side} onClose={onClose} /> : def?.code ? <EventPop key={def.key} ctx={ctx} side={flow.side} def={def} onClose={onClose} /> : null}
     </PopSize.Provider>
   );
 }
 
-export default function Band({ ctx, onFlow, onPickMatch }) {
+export default function Band({ ctx, onFlow, onPickMatch, buttons, edit = null }) {
   const all = usePendingGoals();
   const pending = all.filter((p) => p.matchId == null || Number(p.matchId) === Number(ctx.matchId));
+  if (edit) {
+    return (
+      <div className="sh-band">
+        <TeamEdit ctx={ctx} side="home" edit={edit} />
+        <div className="sh-mid" inert=""><small>İki takımda<br />aynı düğmeler</small></div>
+        <TeamEdit ctx={ctx} side="away" edit={edit} />
+      </div>
+    );
+  }
   if (!ctx.match) {
     return (
       <div className="sh-band is-msg">
@@ -230,9 +288,9 @@ export default function Band({ ctx, onFlow, onPickMatch }) {
   }
   return (
     <div className="sh-band">
-      <Team ctx={ctx} side="home" onFlow={onFlow} pending={pending} />
+      <Team ctx={ctx} side="home" onFlow={onFlow} pending={pending} buttons={buttons} />
       <Middle ctx={ctx} />
-      <Team ctx={ctx} side="away" onFlow={onFlow} pending={pending} />
+      <Team ctx={ctx} side="away" onFlow={onFlow} pending={pending} buttons={buttons} />
     </div>
   );
 }

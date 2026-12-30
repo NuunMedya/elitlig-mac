@@ -37,15 +37,15 @@ function ModeChooser({ onPick, go }) {
           <button type="button" className="pn-gate__card" onClick={() => onPick("match")} data-mode="match">
             <Icon name="ball" size={34} />
             <b>Maç yayını</b>
-            <span>Bir maç seçilir: skorbord, reji, olaylar, tekrar, VAR, röportaj, özet, gol klipleri.</span>
+            <span>Bir maç seç; skorbord, tekrar, VAR, röportaj ve sponsor hazır.</span>
           </button>
           <button type="button" className="pn-gate__card is-pano" onClick={() => onPick("panorama")} data-mode="panorama">
             <Icon name="overview" size={34} />
             <b>Elitlig Panorama</b>
-            <span>Maç seçmeden: 4-5 kamera açısı yan yana; puan durumu, fikstür, sonuçlar, canlı skorlar, krallıklar, haberler ve sponsorlar ekranda dönen kartlarla.</span>
+            <span>Maç seçmeden stüdyo programı; puan durumu, sonuçlar, oyuncular ve haberler ekranda.</span>
           </button>
         </div>
-        <p className="st-hint">Seçimin hatırlanır; üst çubuktaki “Maç yayını | Panorama” düğmesiyle istediğin an değiştirebilirsin.</p>
+        <p className="st-hint">Seçimin hatırlanır. Yayında değilken üstteki logonun yanındaki menüden değiştirebilirsin.</p>
       </div>
     </div>
   );

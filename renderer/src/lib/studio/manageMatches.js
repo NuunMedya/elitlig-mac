@@ -146,11 +146,10 @@ export function rangePreset(key, today = isoDay()) {
 
 /* ------------------------------ maç oluştur ------------------------------ */
 
-/** Formun eksikleri (mobil mac-olustur ile aynı sıra). */
-export function validateFixture(f, { hasGroups = false } = {}) {
+/** Formun eksikleri. Grup isteğe bağlıdır: sezon gruplara ayrılmış olsa da maç grupsuz açılabilir. */
+export function validateFixture(f) {
   if (!f?.city) return "İl seçilmeli.";
   if (!f.leagueId || !f.seasonId) return "Lig ve sezon seçimi zorunludur.";
-  if (hasGroups && !f.groupId) return "Bu sezon gruplara ayrılmış; grubu seç.";
   if (!f.home?.id || !f.away?.id) return "İki takımı da seç.";
   if (Number(f.home.id) === Number(f.away.id)) return "Aynı takımı iki kez seçemezsin.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f.date || ""))) return "Tarih seçmelisin.";

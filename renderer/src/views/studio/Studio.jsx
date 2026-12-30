@@ -142,6 +142,7 @@ import { reloadDensity } from "./dock/density";
 import Shell from "./shell/Shell";
 import Chooser, { PresetCards } from "./shell/Chooser";
 import { panelForSection } from "./shell/shellModel";
+import { useUiTheme } from "./useUiTheme";
 import { useShell } from "./shell/useShell";
 import "./shell/shell.css";
 import Workspace from "./layout/Workspace";
@@ -515,6 +516,10 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   try { globalThis.__elitligStudio = { draw: comp.getStats, enc: engine.getEncodeStats, engine: comp.engine }; } catch { /* yoksay */ }
   const goalStress = useGoalStress({ active: engine.active, getDrawStats: comp.getStats, getEncodeStats: engine.getEncodeStats, getStatus: () => engineGetStatusRef.current?.() || engineStatusRef.current });
   goalMarkRef.current = goalStress.mark;
+  // Sponsor videosunun sesi: "Medya" kanalından yayına (Sponsor panelindeki anahtar açıksa).
+  const spAir = g?.sponsorAir;
+  const spVideo = spAir?.media?.type === "video";
+  useEffect(() => { const el = spAir?.videoRef?.current; if (el && spVideo) mixer.attachMedia?.(el, { strip: "media" })?.setOn?.(Boolean(spAir.sound)); }, [spVideo, spAir?.sound]); // eslint-disable-line react-hooks/exhaustive-deps
   const yt = useYoutube(matchId, { encodingLive: engine.mode === "live" && engine.active });
   // [bağlantılar] YouTube yayını / YouTube Studio / maç sayfası: aç, kopyala, programda QR.
   const links = useBroadcastLinks({ stream: yt.stream, match: live.match, g, toast });
@@ -1261,13 +1266,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   // Renk teması (Ayarlar › Görünüm): <html data-st-theme> — gövdeye taşınan pencereler de alır.
   // Yeni düzenin ilk açılışında (hazır düzen seçilene kadar) onun koyu / açık görünümü gösterilir.
   const uiTheme = newShell && !sh.shell.chosen ? (themeTone(settings.view.theme) === "light" ? "gunduz" : "notr") : settings.view.theme || "gece";
-  useEffect(() => {
-    const el = document.documentElement;
-    // Her zaman yazılır (gece dahil): gövdeye taşınan menüler / bildirimler de stüdyo belirteçlerini alır.
-    el.dataset.stTheme = uiTheme;
-    el.dataset.stTone = themeTone(uiTheme);
-    return () => { delete el.dataset.stTheme; delete el.dataset.stTone; };
-  }, [uiTheme]);
+  useUiTheme(uiTheme);
   // ⌘ + / ⌘ − / ⌘ 0 (Windows'ta Ctrl): arayüz ölçeği %70…%125 (uygulama menüsünün yakınlaştırması yerine).
   const scaleRef = useRef(settings.view.scale);
   scaleRef.current = settings.view.scale;

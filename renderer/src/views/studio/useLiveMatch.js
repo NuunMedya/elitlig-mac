@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./studioApi";
 import { updateEvent as putEvent } from "./manage/manageApi";
-import { BUG_EVENT_MS, TIMELINE_CODES, bugEventOf, controlSteps, eventBody, isManualResult, livePhase, normalizeMatchStatus, scoreFromEvents, sortEvents, timerNowMs, toSquad } from "../../lib/studio/match";
+import { BUG_EVENT_MS, GOAL_CARD_MS, TIMELINE_CODES, bugEventOf, controlSteps, goalCardOf, eventBody, isGoalCode, isManualResult, livePhase, normalizeMatchStatus, scoreFromEvents, sortEvents, timerNowMs, toSquad } from "../../lib/studio/match";
 import { eventUpdateBody, fullEventBody } from "../../lib/studio/manage";
 import { mergeEvents } from "../../lib/studio/goalClips";
 // 2.35.0: yoklama aynı veriyi döndürdüyse eski nesne kalır (kök durum değişmez → ağaç yeniden çizilmez).
@@ -76,6 +76,8 @@ export function useLiveMatch(matchId, userId) {
   const status = normalizeMatchStatus(match?.mac_durumu);
   const manual = isManualResult(match);
   const events = useMemo(() => [...(rawEvents || [])].sort(sortEvents), [rawEvents]);
+  const homeName = match?.first_team_name || teams?.home?.name || "Ev sahibi";
+  const awayName = match?.second_team_name || teams?.away?.name || "Deplasman";
   const squads = useMemo(() => ({ home: toSquad(lineup?.home), away: toSquad(lineup?.away) }), [lineup]);
   const nameOf = useMemo(() => {
     const map = new Map();
@@ -159,6 +161,27 @@ export function useLiveMatch(matchId, userId) {
     return { ...meta, player: player ? player.toLocaleUpperCase("tr-TR") : null };
   }, [banner, events, nameOf, now]);
 
+  /* ───────── gol kartı (graphics/drawGoal.js): yeni gol, golcü ve skor ───────── */
+  const lastGoal = useMemo(() => events.reduce((a, e) => (isGoalCode(e.olay_kodu) && Number(e.id) > Number(a?.id || 0) ? e : a), null), [events]);
+  const goalSeen = useRef(null);
+  const [goalAir, setGoalAir] = useState(null);
+  useEffect(() => { goalSeen.current = null; setGoalAir(null); }, [matchId]);
+  useEffect(() => {
+    if (rawEvents == null) return;
+    const gid = Number(lastGoal?.id) || 0;
+    if (goalSeen.current === null) { goalSeen.current = gid; return; }
+    if (gid > goalSeen.current) { goalSeen.current = gid; const since = Date.now(); setGoalAir({ id: gid, since, until: since + GOAL_CARD_MS }); }
+  }, [lastGoal, rawEvents]);
+  useEffect(() => {
+    if (!goalAir) return undefined;
+    const t = setTimeout(() => setGoalAir(null), Math.max(0, goalAir.until - Date.now()) + 60);
+    return () => clearTimeout(t);
+  }, [goalAir]);
+  const goalEvent = useMemo(() => {
+    const ev = goalAir && events.find((e) => Number(e.id) === goalAir.id);
+    return ev ? goalCardOf(ev, { events, squads, homeTeamId, awayTeamId, homeName, awayName, nameOf, since: goalAir.since, until: goalAir.until }) : null;
+  }, [goalAir, events, squads, homeTeamId, awayTeamId, homeName, awayName, nameOf]);
+
   /* ───────── eylemler ───────── */
   const control = useCallback(async (action) => {
     const plan = controlSteps(action, { clockMs: clockNow(), manual, score: eventScore });
@@ -222,8 +245,6 @@ export function useLiveMatch(matchId, userId) {
     await syncScore();
   }, [matchId, syncScore]);
 
-  const homeName = match?.first_team_name || teams?.home?.name || "Ev sahibi";
-  const awayName = match?.second_team_name || teams?.away?.name || "Deplasman";
   // Arma adresleri ham hâlleriyle; tuvale çizim için CORS'lu yükleme useImage'da.
   const logos = useMemo(() => ({ home: teams?.home?.logo || null, away: teams?.away?.logo || null }), [teams]);
 
@@ -231,7 +252,7 @@ export function useLiveMatch(matchId, userId) {
     enabled, match, error, loading: enabled && !match && !error,
     status, manual, homeTeamId, awayTeamId, homeName, awayName, logos,
     events, timeline, squads, nameOf,
-    timer, clockMs, clockNow, minute, period, running, phase, score, bannerEvent,
+    timer, clockMs, clockNow, minute, period, running, phase, score, bannerEvent, goalEvent,
     control, nudgeClock, addEvent, addFullEvent, updateEvent, removeEvent,
     lineup, teams,
     refresh: () => { loadMatch(); loadEvents(); loadTimer(); loadLineup(); },

@@ -4,8 +4,8 @@ import { applyPreset, loadShell, normalizeShell, saveShell, sideOf } from "./she
 
 const store = () => { try { return window.localStorage; } catch { return null; } };
 
-export function useShell() {
-  const [shell, setRaw] = useState(() => loadShell(store()));
+export function useShell(kind = null) {
+  const [shell, setRaw] = useState(() => loadShell(store(), kind));
   const [editing, setEditing] = useState(false);
   const [peek, setPeek] = useState(null); // sağda geçici açılan panel
   const [undoCount, setUndoCount] = useState(0);
@@ -33,7 +33,7 @@ export function useShell() {
     if (sideOf(cur.current, key) && !colsHidden.current) { setPeek(null); return; }
     setPeek((p) => (toggle && p === key ? null : key));
   }, []);
-  const reload = useCallback(() => { undoRef.current = []; setUndoCount(0); setRaw(loadShell(store())); }, []);
+  const reload = useCallback(() => { undoRef.current = []; setUndoCount(0); setRaw(loadShell(store(), kind)); }, [kind]);
   useEffect(() => { if (editing) setPeek(null); else { undoRef.current = []; setUndoCount(0); } }, [editing]);
   return { shell, update, undo, canUndo: undoCount > 0, editing, setEditing, peek, setPeek, openPanel, colsHidden, reload, choose: (k) => update((s) => applyPreset(s, k)) };
 }

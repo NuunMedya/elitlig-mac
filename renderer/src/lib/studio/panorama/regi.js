@@ -110,7 +110,7 @@ function normScene(s) {
 export const BUTTON_TYPES = Object.freeze([
   ["take", "GEÇİŞ"], ["cut", "KES"], ["ftb", "Siyaha geç"], ["scene", "Sahne (önizleme)"], ["sceneAir", "Sahne (doğrudan yayına)"], ["lower", "Alt yazı göster / gizle"], ["lowerNext", "Sıradaki alt yazı"],
   ["lowerHide", "Alt yazıyı gizle"], ["title", "Tam ekran kart"], ["media", "Medya (önizlemeye)"], ["mediaAir", "Medya (doğrudan yayına)"], ["overlay", "Medya PiP / üst katman"], ["mediaStop", "Medya katmanını kaldır"],
-  ["ticker", "Kayan bant aç / kapat"], ["live", "CANLI rozeti"], ["theme", "Temaya geç"], ["preset", "Hazır ayarı yükle"], ["cardNext", "Sonraki kart"], ["transition", "Geçiş türü seç"],
+  ["ticker", "Kayan bant aç / kapat"], ["live", "CANLI rozeti"], ["theme", "Temaya geç"], ["preset", "Hazır ayarı yükle"], ["cardNext", "Sonraki kart"], ["transition", "Geçiş türü seç"], ["mic", "Mikrofon aç / kapat"], ["mute", "Hoparlörü kapat / aç"],
 ]);
 const TYPE_KEYS = new Set(BUTTON_TYPES.map(([k]) => k));
 export const BUTTON_COLORS = Object.freeze(["", "#e11d48", "#f59e0b", "#10b981", "#0ea5e9", "#6366f1", "#a855f7", "#ec4899", "#64748b"]);

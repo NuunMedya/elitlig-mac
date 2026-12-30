@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../../components/ui";
-import { MAX_PER_SIDE, PANELS, PRESETS, WIDTHS, addQuick, moveQuick, panelDef, putPanel, removePanel, setFlag, setWidth, sideOf, togglePanel } from "./shellModel";
+import { BAND_BUTTONS, BAND_DEFAULT, MAX_BAND, MAX_PER_SIDE, PANELS, PRESETS, WIDTHS, addBand, addQuick, moveBand, moveQuick, panelDef, putPanel, removePanel, setFlag, setWidth, sideOf, togglePanel } from "./shellModel";
 import { quickCatalog } from "./quick";
 
 /** Tutup sürükleme. start(e, { kind, key, label, icon, onTap }); bırakınca onDrop(item, hedef, alttaYarı). */
@@ -20,7 +20,7 @@ export function useDrag(onDrop) {
     let over = null;
     const find = (ev) => {
       const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.("[data-drop]");
-      if (!el || el.dataset.drop.split(":")[0] !== (item.kind === "panel" ? "zone" : "quick")) return null;
+      if (!el || el.dataset.drop.split(":")[0] !== (item.kind === "panel" ? "zone" : item.kind)) return null;
       const r = el.getBoundingClientRect();
       return { target: el.dataset.drop.slice(el.dataset.drop.indexOf(":") + 1), low: ev.clientY > r.top + r.height / 2 };
     };
@@ -52,6 +52,7 @@ export function useDrag(onDrop) {
 
 export const dropPanel = (sh) => (item, target, low) => {
   if (item.kind === "quick") { sh.update((s) => moveQuick(s, item.key, target)); return; }
+  if (item.kind === "band") { sh.update((s) => moveBand(s, item.key, target)); return; }
   sh.update((s) => putPanel(s, item.key, target, low ? null : 0));
 };
 
@@ -100,12 +101,12 @@ export function PanelEditButtons({ id, side, sh }) {
   );
 }
 
-export function Drawer({ sh, dnd }) {
+export function Drawer({ sh, dnd, panels = PANELS }) {
   return (
     <section className="sh-drawer" aria-label="Paneller">
       <h4>Paneller <span>Kartı yanlardan birine sürükle ya da üstüne tıkla. Her yana en çok iki panel sığar.</span></h4>
       <div>
-        {PANELS.map((p) => {
+        {panels.map((p) => {
           const side = sideOf(sh.shell, p.key);
           return (
             <button key={p.key} type="button" className={`sh-card2 ${side ? "is-used" : ""}`} aria-pressed={Boolean(side)}
@@ -117,6 +118,28 @@ export function Drawer({ sh, dnd }) {
         })}
       </div>
     </section>
+  );
+}
+
+/** Skor bandına düğme ekle. */
+export function BandPicker({ sh, onClose }) {
+  const { b } = sh.shell;
+  const left = BAND_BUTTONS.filter((x) => !b.includes(x.key));
+  const full = b.length >= MAX_BAND;
+  useEffect(() => {
+    const k = (e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [onClose]);
+  return (
+    <div className="sh-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-label="Skor bandına düğme ekle" className="is-picker">
+        <header><h2>Skor bandına düğme ekle</h2><button type="button" className="sh-b" onClick={onClose}>Kapat</button></header>
+        <p>{full ? `En çok ${MAX_BAND} düğme sığar. Yenisi için önce birini kaldır.` : "Eklediğin düğme iki takımda da görünür."}</p>
+        <div className="sh-picker"><section><div>{left.map((x) => <button key={x.key} type="button" disabled={full} onClick={() => sh.update((s) => addBand(s, x.key))}>{x.card && <i className={`sh-card is-${x.card}`} />}{x.label}</button>)}</div></section></div>
+        <footer><button type="button" className="sh-b" disabled={b.join() === BAND_DEFAULT.join()} onClick={() => sh.update((s) => ({ ...s, b: [...BAND_DEFAULT] }))}>İlk hâline döndür</button></footer>
+      </div>
+    </div>
   );
 }
 

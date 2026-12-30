@@ -272,8 +272,27 @@ export function createWorkerCompositor({ width, height, fps, mirrorCanvas, onFai
   // yükler (önbellekli protokol), hazır olan bir kez ImageBitmap olarak işçiye gider.
   const sentImages = new Map(); // adres → görsel öğesi
   let imgSnap = null;
+  // Sponsor videosu: kareler küçük bir döngüyle işçiye görsel olarak akar (yalnız yayındayken).
+  let pump = null;
+  function syncVideo(m) {
+    const on = m?.type === "video" && m.src;
+    if (pump && (!on || pump.src !== m.src)) { clearInterval(pump.t); pump = null; }
+    if (!on || pump) return;
+    const p = { src: m.src, busy: false, at: -1, t: 0 };
+    p.t = setInterval(() => {
+      const el = getImage(p.src);
+      if (dead) { clearInterval(p.t); return; }
+      if (p.busy || !el?.videoWidth || el.readyState < 2 || el.currentTime === p.at) return;
+      p.busy = true; p.at = el.currentTime;
+      const h = Math.min(m.format === "fullscreen" ? 1080 : 540, el.videoHeight);
+      createImageBitmap(el, h < el.videoHeight ? { resizeHeight: h, resizeWidth: Math.round((el.videoWidth * h) / el.videoHeight) } : undefined)
+        .then((bmp) => { if (!post({ type: "image", url: p.src, bmp }, [bmp])) bmp.close(); }).catch(() => {}).finally(() => { p.busy = false; });
+    }, 33);
+    pump = p;
+  }
   function syncImages(snapshot) {
     if (dead || !snapshot) return;
+    syncVideo(snapshot.sponsorMedia);
     let urls = [];
     try { urls = snapshotImageUrls(snapshot) || []; } catch { urls = []; }
     if (snapshot === imgSnap && urls.every((u) => sentImages.has(u))) return;

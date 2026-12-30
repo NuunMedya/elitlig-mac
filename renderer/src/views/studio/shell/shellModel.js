@@ -7,6 +7,7 @@
 //   q      hızlı düğmeler (sıralı anahtarlar; "mk:<makro>" ve "sc:<sahne>" da olur)
 //   pv     "Sıradaki" ekranı açık mı (kapalıysa sahneye tık doğrudan yayına verir)
 //   band   skor bandı açık mı
+//   b      skor bandındaki düğmeler (sıralı; iki takımda aynı)
 export const SHELL_KEY = "studio.shell.v1";
 export const MAX_PER_SIDE = 2;
 export const MAX_QUICK = 18;
@@ -17,14 +18,31 @@ export const PANELS = [
   { key: "maclar", label: "Maç", icon: "board", hint: "Olaylar, kadro, maç seçimi, maç sonu", full: ["yonetimMaclar", "yonetimReji", "yonetimKadro", "yonetimMacsonu", "yonetimTakimlar", "olaylar", "ozet", "ozetKontrol"] },
   { key: "tekrar", label: "Tekrar", icon: "repeat", hint: "Goller ve anlar, açılar, ağır çekim", full: ["tekrar", "yukleme"] },
   { key: "ses", label: "Ses", icon: "volume", hint: "Mikrofon, müzik, yayına giden sesler", full: ["ses", "muzikCalar", "golMuzigi"] },
-  { key: "grafik", label: "Grafik", icon: "trophy", hint: "Skorbord, altyazı, sponsor, görünüm", full: ["ayar:skorbord", "ayar:altyazi", "ayar:sponsor", "ayar:paketler", "ayar:marka"] },
+  { key: "grafik", label: "Grafik", icon: "trophy", hint: "Skorbord, altyazı, temalar", full: ["ayar:skorbord", "ayar:altyazi", "ayar:paketler", "ayar:marka"] },
+  { key: "bilgi", label: "İçerik", icon: "sparkles", hint: "Oyuncu, takım ve lig kartları (interaktif içerik)", full: [] },
+  { key: "sponsor", label: "Sponsor", icon: "handshake", hint: "Sponsor görsel ve videoları, otomatik yayın", full: ["ayar:sponsor"] },
   { key: "kaynak", label: "Kamera", icon: "camera", hint: "Kamera, telefon, ekran, görsel, video", full: ["kaynaklar", "sahne"] },
   { key: "roportaj", label: "Röportaj", icon: "mic", hint: "Konuk bandı, kayıt, yükleme", full: ["roportaj", "roportajKontrol"] },
   { key: "led", label: "LED", icon: "monitor", hint: "Saha ekranına giden görüntü", full: ["led"] },
   { key: "yayin", label: "Yayın", icon: "broadcast", hint: "YouTube, kalite, kayıt, bölümler", full: ["yayin", "bolumler"] },
 ];
 const PANEL_KEYS = PANELS.map((p) => p.key);
-export const panelDef = (key) => PANELS.find((p) => p.key === key) || null;
+/** Panorama ekranının panelleri (aynı kabuk; full: panorama/PanoramaStudio.jsx gövdeleri). */
+export const PANO_SHELL_KEY = "studio.pano.shell.v1";
+export const PANO_PANELS = [
+  { key: "p_icerik", label: "İçerik", icon: "sparkles", hint: "Yayına ver, akışa ekle", full: ["kartlar", "icerik", "veri"] },
+  { key: "p_yazi", label: "Yazılar", icon: "type", hint: "Alt yazı, tam ekran, bant", full: ["grafikler"] },
+  { key: "p_tema", label: "Görünüm", icon: "palette", hint: "Yayının teması", full: ["tema", "hazir"] },
+  { key: "p_medya", label: "Medya", icon: "image", hint: "Görsel ve video", full: ["medya"] },
+  { key: "p_kamera", label: "Kamera", icon: "camera", hint: "Görüntü kaynakları", full: ["kaynaklar", "sahneler", "multiview"] },
+  { key: "p_ses", label: "Ses", icon: "mic", hint: "Mikrofon ve müzik", full: ["ses", "muzik"] },
+  { key: "p_led", label: "LED", icon: "monitor", hint: "Saha ekranı", full: ["led"] },
+  { key: "p_yayin", label: "Yayın", icon: "broadcast", hint: "Hedef, kalite, kayıt", full: ["yayin"] },
+];
+const PANO_KEYS = PANO_PANELS.map((p) => p.key);
+const PANO_DEFAULT = { L: [], R: ["p_icerik"], w: "m", pv: true, band: true };
+export const panoPanelForSection = (key) => PANO_PANELS.find((p) => p.full.includes(key))?.key || null;
+export const panelDef = (key) => PANELS.find((p) => p.key === key) || PANO_PANELS.find((p) => p.key === key) || null;
 
 /** Eski panel / Kontrol merkezi anahtarı hangi yan panelin işi. */
 export function panelForSection(section) {
@@ -62,6 +80,26 @@ const QUICK_KEYS = new Set(QUICK.map((q) => q.key));
 export const isQuickKey = (k) => QUICK_KEYS.has(k) || /^(mk|sc):.+/.test(String(k));
 export const quickDef = (key) => QUICK.find((q) => q.key === key) || null;
 
+/** Skor bandı düğmeleri. code: tek oyunculu olay (sunucunun olay kodu); yoksa kendi penceresi var. */
+export const BAND_BUTTONS = [
+  { key: "goal", label: "Gol" },
+  { key: "card", label: "Kart" },
+  { key: "sub", label: "Değişiklik" },
+  { key: "pen", label: "Penaltı" },
+  { key: "assist", label: "Asist", code: "ASSIST", ask: "Asisti kim yaptı?" },
+  { key: "yellow", label: "Sarı kart", code: "YELLOW_CARD", card: "yellow", ask: "Sarı kart kime?" },
+  { key: "red", label: "Kırmızı kart", code: "RED_CARD", card: "red", ask: "Kırmızı kart kime?" },
+  { key: "save", label: "Kurtarış", code: "SAVE", ask: "Kurtarışı kim yaptı?" },
+  { key: "chance", label: "Tehlike", code: "CHANCE_CREATED", ask: "Pozisyonu kim yarattı?" },
+  { key: "block", label: "Müdahale", code: "CRITICAL_BLOCK", ask: "Kritik müdahaleyi kim yaptı?" },
+  { key: "foul", label: "Faul", code: "FOUL", ask: "Faulü kim yaptı?" },
+  { key: "injury", label: "Sakatlık", code: "INJURY", ask: "Kim sakatlandı?" },
+  { key: "aerial", label: "Hava topu", code: "AERIAL_WON", ask: "Hava topunu kim kazandı?" },
+];
+export const BAND_DEFAULT = ["goal", "card", "sub", "pen"];
+export const MAX_BAND = 6;
+export const bandDef = (key) => BAND_BUTTONS.find((b) => b.key === key) || null;
+
 export const PRESETS = [
   { key: "tek", label: "Tek kişi", hint: "Yayını ve maçı bir kişi yönetiyorsa. Yanda tek panel açık.", L: [], R: ["tekrar"], w: "m", q: ["songol", "an", "var", "mik", "sus", "spon", "alt", "bol"], pv: true, band: true },
   { key: "reji", label: "Tam reji", hint: "Büyük ekranda tekrar ve ses hep açık, solda maç olayları.", L: ["maclar"], R: ["tekrar", "ses"], w: "m", q: ["songol", "an", "var", "mik", "spon", "alt"], pv: true, band: true },
@@ -75,11 +113,14 @@ const bool = (v, d) => (typeof v === "boolean" ? v : d);
 /** Bozuk / eski kayıt güvenli hâle gelir. chosen: ilk açılış sorusu yanıtlandı mı. */
 export function normalizeShell(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
-  const d = PRESETS[0];
-  const side = (a, not = []) => uniq((Array.isArray(a) ? a : []).filter((k) => PANEL_KEYS.includes(k) && !not.includes(k))).slice(0, MAX_PER_SIDE);
+  const pano = r.kind === "pano";
+  const d = pano ? { ...PANO_DEFAULT, q: [] } : PRESETS[0];
+  const keys = pano ? PANO_KEYS : PANEL_KEYS;
+  const side = (a, not = []) => uniq((Array.isArray(a) ? a : []).filter((k) => keys.includes(k) && !not.includes(k))).slice(0, MAX_PER_SIDE);
   const L = side(Array.isArray(r.L) ? r.L : d.L);
   return {
     v: 1,
+    ...(pano ? { kind: "pano" } : {}),
     chosen: Boolean(r.chosen),
     preset: PRESETS.some((p) => p.key === r.preset) ? r.preset : null,
     L,
@@ -88,26 +129,28 @@ export function normalizeShell(raw) {
     q: uniq((Array.isArray(r.q) ? r.q : d.q).filter(isQuickKey)).slice(0, MAX_QUICK),
     pv: bool(r.pv, d.pv),
     band: bool(r.band, d.band),
+    b: uniq((Array.isArray(r.b) ? r.b : BAND_DEFAULT).filter((k) => bandDef(k))).slice(0, MAX_BAND),
   };
 }
-export function loadShell(storage) {
-  try { return normalizeShell(JSON.parse(storage?.getItem(SHELL_KEY) || "null")); } catch { return normalizeShell(null); }
+export function loadShell(storage, kind = null) {
+  const base = kind === "pano" ? { kind } : null;
+  try { const r = JSON.parse(storage?.getItem(base ? PANO_SHELL_KEY : SHELL_KEY) || "null"); return normalizeShell(base ? { ...r, ...base } : r); } catch { return normalizeShell(base); }
 }
 export function saveShell(storage, shell) {
-  try { storage?.setItem(SHELL_KEY, JSON.stringify(shell)); return true; } catch { return false; }
+  try { storage?.setItem(shell.kind === "pano" ? PANO_SHELL_KEY : SHELL_KEY, JSON.stringify(shell)); return true; } catch { return false; }
 }
 
 /** Düzende elle değişiklik: hazır düzen işareti kalkar. */
 const edit = (s, patch) => normalizeShell({ ...s, ...patch, preset: null });
 export function applyPreset(s, key) {
   const p = PRESETS.find((x) => x.key === key);
-  return p ? normalizeShell({ L: p.L, R: p.R, w: p.w, q: p.q, pv: p.pv, band: p.band, preset: p.key, chosen: true }) : s;
+  return p ? normalizeShell({ L: p.L, R: p.R, w: p.w, q: p.q, pv: p.pv, band: p.band, b: s.b, preset: p.key, chosen: true }) : s;
 }
 export const sideOf = (s, key) => (s.L.includes(key) ? "L" : s.R.includes(key) ? "R" : null);
 export const removePanel = (s, key) => (sideOf(s, key) ? edit(s, { L: s.L.filter((k) => k !== key), R: s.R.filter((k) => k !== key) }) : s);
 /** Paneli yana koy (yer doluysa en alttakinin yerine). index: yandaki sıra. */
 export function putPanel(s, key, side = "R", index = null) {
-  if (!PANEL_KEYS.includes(key) || !["L", "R"].includes(side)) return s;
+  if (!(s.kind === "pano" ? PANO_KEYS : PANEL_KEYS).includes(key) || !["L", "R"].includes(side)) return s;
   const base = { L: s.L.filter((k) => k !== key), R: s.R.filter((k) => k !== key) };
   const list = base[side].slice(0, base[side].length >= MAX_PER_SIDE ? MAX_PER_SIDE - 1 : MAX_PER_SIDE);
   list.splice(index == null ? list.length : Math.max(0, Math.min(list.length, index)), 0, key);
@@ -129,6 +172,15 @@ export function moveQuick(s, key, toKey) {
   const q = s.q.filter((k) => k !== key);
   q.splice(to, 0, key);
   return edit(s, { q });
+}
+export const addBand = (s, key) => (s.b.includes(key) || s.b.length >= MAX_BAND ? s : edit(s, { b: [...s.b, key] }));
+export const removeBand = (s, key) => edit(s, { b: s.b.filter((k) => k !== key) });
+export function moveBand(s, key, toKey) {
+  const from = s.b.indexOf(key), to = s.b.indexOf(toKey);
+  if (from < 0 || to < 0 || from === to) return s;
+  const b = s.b.filter((k) => k !== key);
+  b.splice(to, 0, key);
+  return edit(s, { b });
 }
 /** Hızlı düğme sırası: 9'dan çoksa ya da dar ekranda yazılar sığmıyorsa iki sıra. */
 export const quickRows = (n, w = 0) => (n > 9 || (n > 3 && w > 0 && (w + 8) / n < 122) ? 2 : 1);
