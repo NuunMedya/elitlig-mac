@@ -121,7 +121,7 @@ import { useVar } from "./var/useVar";
 import { InterviewReviewHost } from "./modes/InterviewPanel";
 import { useLed } from "./led/useLed";
 import LedPanel from "./led/LedPanel";
-import SettingsPage from "./settings/SettingsPage";
+import SettingsPage, { SETTINGS_SECTIONS } from "./settings/SettingsPage";
 import ControlCenter, { controlLastSection, controlPinned } from "./control/ControlCenter";
 import { SourceLibrary } from "./SourcesPanel";
 import { COVER_SECTION } from "./youtube/cover/CoverSection";
@@ -139,6 +139,11 @@ import { panelOf } from "./dock/dockModel";
 import { PanelFrame } from "./dock/PanelFrame";
 import { reloadDensity } from "./dock/density";
 // ── ekran yerleşimi (./layout): dockview bölmeleri + panolar ──
+import Shell from "./shell/Shell";
+import Chooser, { PresetCards } from "./shell/Chooser";
+import { panelForSection } from "./shell/shellModel";
+import { useShell } from "./shell/useShell";
+import "./shell/shell.css";
 import Workspace from "./layout/Workspace";
 import LayoutToolbar from "./layout/LayoutToolbar";
 import LayoutSettings, { BoardEditor } from "./layout/LayoutSettings";
@@ -174,6 +179,7 @@ const useGoalMusicSafe = useGoalMusicMod || useNoGoalMusic;
 // "Yayına giden ses" seçicisi (modes/ModeTab) — Ayarlar › Tekrar'da da (modül yoksa gösterilmez).
 const RoutePicker = firstMod(import.meta.glob("./modes/ModeTab.jsx", { eager: true }))?.RoutePicker || null;
 // Eski sekme anahtarları → Ayarlar bölümleri (yapılandırma sekmeleri alt panelden Ayarlar'a taşındı).
+const SHELL_BAD = ["missing", "denied", "ended", "busy", "error", "file"];
 const SETTINGS_TABS = { gecis: "gecis", marka: "marka", skorbord: "skorbord", altyazi: "altyazi", sponsor: "sponsor" };
 
 const PREFS_KEY = "studio.prefs.v1";
@@ -274,6 +280,10 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const [dockFlash, setDockFlash] = useState(null);
   /* ───────── ekran yerleşimi (./layout): bölmeler, sekme grupları, panolar ───────── */
   const lay = useLayout({ dockH: prefs.dockH });
+  // 2.38 · yeni düzen (./shell): sabit iskelet + iki yan + hızlı düğmeler. Eski düzen Ayarlar › Ekran düzeni'nden açılır.
+  const sh = useShell();
+  const newShell = settings.view.shell !== "eski";
+  const shellGoalRef = useRef(null);
   /** Panele git (üst çubuk, kısayollar, bağlantılar): ekrandaysa öne gelir, değilse eklenir. Yapılandırma sekmeleri Ayarlar'da açılır. */
   // where: "layout" (varsayılan: yerleşimde yerine koy / öne getir) · "kontrol" (Kontrol merkezinde aç)
   const openPanel = useStable((t, { where = "layout" } = {}) => {
@@ -281,6 +291,12 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     if (key === "kontrol") { controlRef.current?.open?.(null); return; }
     if (SETTINGS_TABS[key]) { setSettingsSection(SETTINGS_TABS[key]); return; }
     if (!panelMeta(key)) return;
+    if (newShell) {
+      // Yan panelin kendisi sağda açılır; alt bölümler (kadro, özet, sahne düzeni…) geniş panelde.
+      const p = where === "kontrol" ? null : key === "yonetim" ? "maclar" : panelForSection(key) === key ? key : null;
+      if (p) { setCcSection(null); sh.openPanel(p); } else controlRef.current?.open?.(key);
+      return;
+    }
     if (where === "kontrol") { controlRef.current?.open?.(key); return; }
     const c = lay.ctrlRef.current;
     if (!c) return;
@@ -326,6 +342,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
       return;
     }
     if (t.kind === "panel") { openPanel(t.panel, { where: where || "layout" }); return; }
+    if (newShell) { controlRef.current?.open?.(t.parent || null); return; }
     // Parça: kendi paneli ("comp~<parça>") olarak ana panelinin yanına (sekme) ya da yüzen pencerede.
     if (where === "kontrol") { controlRef.current?.open?.(t.parent || null); return; }
     const pid = openTargetPanelId(t);
@@ -577,7 +594,8 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     if (engine.active) { closeBroadcast(); return; }
     if (yt.config.configured && matchId) { startYoutube(); return; }
     openPanel("yayin");
-    toast(yt.config.configured ? "Önce Maç yönetimi sekmesinden maç aç." : "YouTube kanalı bağlı değil: Yayın sekmesinden kanalı bağla, RTMP anahtarı gir ya da prova başlat.", { tone: "warn", timeout: 5000 });
+    if (newShell && yt.config.configured) controlRef.current?.open?.("yonetimMaclar");
+    toast(yt.config.configured ? (newShell ? "Yayını başlatmak için önce maç seç." : "Önce Maç yönetimi sekmesinden maç aç.") : newShell ? "YouTube'a giriş yapılmadı. Yayın panelinden giriş yap ya da prova başlat." : "YouTube kanalı bağlı değil: Yayın sekmesinden kanalı bağla, RTMP anahtarı gir ya da prova başlat.", { tone: "warn", timeout: 5000 });
   };
 
   const activeRef = useRef(engine.active);
@@ -681,7 +699,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
 
   /* ───────── program / önizleme ───────── */
   const ws = workspaceOf(prefs.workspace);
-  const studioMode = Boolean(prefs.studioMode) && lay.has("pvw");
+  const studioMode = (newShell ? sh.shell.pv : Boolean(prefs.studioMode) && lay.has("pvw"));
   // Canlı kaynaklar: telefonlarda "yayında" ışığı, oynatma listesi "yayına gelince baştan".
   useLiveTally(config, src.runtimeRef, src.version, studioMode);
   const tKind = transitionKind(prefs.transition);
@@ -872,7 +890,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const [dialog, setDialog] = useState(null); // { initial, toScene }
   const [settingsSection, setSettingsSection] = useState(null); // açıkken bölüm anahtarı
   // Kontrol merkezi: açıkken bölüm anahtarı; iğneliyse yerleşimin sağında çekmece (yeniden açılışta da iğneli açılır).
-  const [ccSection, setCcSection] = useState(() => (controlPinned() ? controlLastSection() || "yayin" : null));
+  const [ccSection, setCcSection] = useState(() => (controlPinned() && !newShell ? controlLastSection() || "yayin" : null));
   const [ccPinned, setCcPinned] = useState(() => controlPinned());
   const controlRef = useRef(null);
   const closeDialog = useCallback(() => setDialog(null), []);
@@ -1082,6 +1100,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   });
   useEffect(() => () => dockGoalClipsRef.current.forEach((x) => clearTimeout(x.timer)), []);
   const askGoal = useStable((side) => {
+    if (newShell && shellGoalRef.current) { shellGoalRef.current(side); return; } // yeni düzen: skor bandının penceresi
     if (live.status === "canli") goalMusic?.onGoal?.(side); // ── gol müziği: otomatik çal açıksa ──
     askEvent(side, "GOAL_RIGHT_FOOT", `${side === "home" ? live.homeName : live.awayName} — golü atan`);
   });
@@ -1134,7 +1153,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const keyRef = useRef(null);
   const railCtxRef = useRef(null);
   keyRef.current = (e) => {
-    if (document.querySelector(".modal-backdrop, .st-pop")) return;
+    if (document.querySelector(".modal-backdrop, .st-pop, .sh-pop, .sh-modal, .sh.is-editing")) return;
     if (settingsSection) return; // Ayarlar açıkken (tuş atama) stüdyo kısayolları çalışmaz
     if (e.target?.closest?.(".st-edit") && /^Arrow|^Delete$|^Backspace$/.test(e.key)) return;
     // Sahne / kaynak kısayolları (F1–F12 ya da değiştiricili; kaynak ve sahne ayarlarında atanır).
@@ -1169,7 +1188,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     else if (act.type === "goal") { setGoalArmed(false); askGoal(act.side); }
     else if (act.type === "var") toggleVar();
     else if (act.type === "help") setHelp((v) => !v);
-    else if (act.type === "event") { if (!railPopRef.current?.("event")) setEventModal(true); }
+    else if (act.type === "event") { if (newShell || !railPopRef.current?.("event")) setEventModal(true); }
     else if (act.type === "goalHome") askGoal("home");
     else if (act.type === "goalAway") askGoal("away");
     else if (act.type === "goalMusic") { if (goalMusic?.playing) goalMusic.stop?.(); else goalMusic?.play?.(); }
@@ -1240,13 +1259,15 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const canTake = planTake({ preview: pvState, program: programStateNow(), studioMode }).type !== "none" || player.playing || vr.active;  const hints = settings.view.hints;
   const zoom = settings.view.scale / 100;
   // Renk teması (Ayarlar › Görünüm): <html data-st-theme> — gövdeye taşınan pencereler de alır.
+  // Yeni düzenin ilk açılışında (hazır düzen seçilene kadar) onun koyu / açık görünümü gösterilir.
+  const uiTheme = newShell && !sh.shell.chosen ? (themeTone(settings.view.theme) === "light" ? "gunduz" : "notr") : settings.view.theme || "gece";
   useEffect(() => {
     const el = document.documentElement;
     // Her zaman yazılır (gece dahil): gövdeye taşınan menüler / bildirimler de stüdyo belirteçlerini alır.
-    el.dataset.stTheme = settings.view.theme || "gece";
-    el.dataset.stTone = themeTone(settings.view.theme);
+    el.dataset.stTheme = uiTheme;
+    el.dataset.stTone = themeTone(uiTheme);
     return () => { delete el.dataset.stTheme; delete el.dataset.stTone; };
-  }, [settings.view.theme]);
+  }, [uiTheme]);
   // ⌘ + / ⌘ − / ⌘ 0 (Windows'ta Ctrl): arayüz ölçeği %70…%125 (uygulama menüsünün yakınlaştırması yerine).
   const scaleRef = useRef(settings.view.scale);
   scaleRef.current = settings.view.scale;
@@ -1341,7 +1362,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const previewMonitor = (
     <figure className={`st-monitor is-preview ${modes.previewOverride ? "is-mode" : ""} ${replayEditing ? "is-replayedit" : ""} ${varEditing ? "is-varedit" : ""}`} onContextMenu={onMonitorMenu("preview")}>
       <figcaption>
-        <span className="st-tag is-pvw">ÖNİZLEME</span>
+        <span className="st-tag is-pvw">{newShell ? "Sıradaki" : "ÖNİZLEME"}</span>
         <span className="st-monitor__name">{previewTitle}</span>
         {replayEditing && <span className="st-monitor__hint">tekerlek: yakınlaştır · sürükle: kaydır · I / O: giriş / çıkış</span>}
         <span className="st-top__spacer" />
@@ -1355,7 +1376,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const programMonitor = (
     <figure className={`st-monitor is-program ${st.state === "live" ? "is-live" : ""} ${showMicWarning ? "is-micwarn" : ""} ${replayAir ? "is-replayair" : ""}`} onContextMenu={onMonitorMenu("program")}>
       <figcaption>
-        <span className={`st-tag ${onAir ? "is-live" : "is-pgm"}`}>{onAir ? "● YAYINDA" : "PROGRAM"}</span>
+        <span className={`st-tag ${onAir ? "is-live" : "is-pgm"}`}>{newShell ? (st.state === "live" ? "Yayında" : engine.mode === "rehearsal" && onAir ? "Provada" : "Yayın ekranı") : onAir ? "● YAYINDA" : "PROGRAM"}</span>
         <span className="st-monitor__name">{programTitle}</span>
         {player.playing && <span className="st-tag is-live">TEKRAR {player.index + 1}/{player.total} · {String(prefs.replayRate).replace(".", ",")}×</span>}
         {vr.active && <button type="button" className="st-tag is-var" onClick={vr.exit} title="VAR'dan çık (V)">VAR · ÇIK</button>}
@@ -1367,13 +1388,13 @@ function MatchStudio({ auth, go, onSwitchMode }) {
         {programOverlay(pgmBox)}
       </Monitor>
       {/* Program ses şeridi yuvası: ./audio/ProgramAudioStrip.jsx varsa burada (düzende "Ses ölçerleri" kutusu yoksa). */}
-      {programAudio && !hasMetersTile && <div className="st-pgmaudio">{programAudio}</div>}
+      {programAudio && !hasMetersTile && !newShell && <div className="st-pgmaudio">{programAudio}</div>}
       {showMicWarning && <div className="st-micwarn" role="alert"><Icon name="mic" size={22} /> MİKROFON AÇIK <button type="button" onClick={toggleMic}>Kapat (M)</button></div>}
       {silentMs > 0 && !showMicWarning && (
         <div className="st-silence" role="alert"><Icon name="micOff" size={15} /> Sessiz yayın: {Math.round(silentMs / 1000)} sn'dir ses yok {muted ? <button type="button" onClick={toggleMic}>Mikrofonu aç (M)</button> : <span>— mikrofonu kontrol et</span>}</div>
       )}
       {!live.match && (
-        <div className="st-monitor__note"><Icon name="info" size={13} /> {matchId ? (live.error ? live.error.message || "Maç alınamadı." : "Maç yükleniyor…") : "Skorbord ve reji için Maç yönetimi sekmesinden maç aç."}</div>
+        <div className="st-monitor__note"><Icon name="info" size={13} /> {matchId ? (live.error ? live.error.message || "Maç alınamadı." : "Maç yükleniyor…") : newShell ? "Skorbord için maç seç." : "Skorbord ve reji için Maç yönetimi sekmesinden maç aç."}</div>
       )}
     </figure>
   );
@@ -1566,7 +1587,9 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     takeRef.current?.();
   });
   const railCtx = {
-    hints, hotkeys: settings.hotkeys, railPopRef, scenes: sceneList, score: live.match ? live.score : null, momentSeconds: settings.replay.seconds,
+    hints, hotkeys: settings.hotkeys, railPopRef, studioMode, openSettings, openEvent: () => setEventModal(true),
+    sourcesUi: { config, runtimeRef: src.runtimeRef, lib: libActions },
+    broadcastUi: { yt, watchUrl: yt.stream?.watch_url || null, quality: `${preset.height}p, saniyede ${preset.fps} kare, ${(preset.videoBitrateKbps / 1000).toFixed(1).replace(".", ",")} Mbps` }, scenes: sceneList, score: live.match ? live.score : null, momentSeconds: settings.replay.seconds,
     live: {
       onAir, mode: engine.mode, since: engine.since, busy, start: topStart, stop: () => closeBroadcast(), youtube: youtubeOpen, openTab: () => setTab("yayin"),
       status: engine.status, rehearsal: startRehearsal, localRec: { enabled: Boolean(settings.record.enabled), set: (on) => setLocalRec({ ...localRec, enabled: Boolean(on) }) },
@@ -1850,6 +1873,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     if (hasModes && modes.previewMode && !takingRef.current) modes.clearPreview?.(modes.previewMode);
   }, [config.previewSceneId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const switchShell = (key) => { setSettingsSection(null); setCcSection(null); sh.setEditing(false); setSetting("view", { shell: key }); };
   /* ───────── Ayarlar: alt panelden taşınan yapılandırma bölümleri ───────── */
   const settingsExtra = [
     ...(ScoreboardTab && g ? [{ key: "skorbord", label: "Skorbord", icon: "trophy", group: "grafik", render: () => <ScoreboardTab {...gfxProps} /> }] : []),
@@ -1858,7 +1882,26 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     ...(g ? [{ key: "paketler", label: "Grafik paketleri", icon: "palette", group: "grafik", render: () => <PackagesSection pk={pk} g={g} live={live} toast={toast} /> }] : []), // [grafik paketi]
     ...((SponsorPanel || LinksPanel) && g ? [{ key: "sponsor", label: "Sponsor & linkler", icon: "handshake", group: "grafik", render: () => <div className="st-gfxpair">{SponsorPanel && <SponsorPanel {...gfxProps} />}{LinksPanel && <LinksPanel {...gfxProps} />}</div> }] : []),
     { key: "ses", label: "Ses", icon: "mic", group: "panel", render: audioPanel },
-    { key: "yerlesim", label: "Ekran yerleşimi", icon: "board", group: "yerlesim", render: ({ Section }) => <LayoutSettings Section={Section} layout={lay.layout} setLayout={lay.setLayout} ctrl={() => lay.ctrlRef.current} ctxLabel={layoutValue} onAsk={ask} /> },
+    newShell
+      ? { key: "yerlesim", label: "Ekran düzeni", icon: "layout", group: "genel", render: ({ Section }) => (
+        <>
+          <Section title="Hazır düzenler" sub="Birini seç, ekran hemen değişir. Sonra Düzenle ile kendine göre ayarla.">
+            <PresetCards value={sh.shell.preset} onPick={(k) => { sh.choose(k); toast("Düzen uygulandı.", { tone: "success", timeout: 1800 }); }} />
+            <button type="button" className="btn btn--primary" onClick={() => { setSettingsSection(null); sh.setEditing(true); }}><Icon name="layout" size={14} /> Ekranı düzenle</button>
+          </Section>
+          <Section title="Eski düzen" sub="Bölmeli ve sekmeli eski ekran. Oradaki yerleşimin duruyor; istediğin an buradan geri dönersin.">
+            <button type="button" className="btn" onClick={() => switchShell("eski")}>Eski düzene dön</button>
+          </Section>
+        </>
+      ) }
+      : { key: "yerlesim", label: "Ekran yerleşimi", icon: "board", group: "yerlesim", render: ({ Section }) => (
+        <>
+          <Section title="Yeni düzen" sub="Sade ekran: skor bandı, hızlı düğmeler ve yan paneller. Eski yerleşimin silinmez.">
+            <button type="button" className="btn btn--primary" onClick={() => switchShell("yeni")}>Yeni düzene geç</button>
+          </Section>
+          <LayoutSettings Section={Section} layout={lay.layout} setLayout={lay.setLayout} ctrl={() => lay.ctrlRef.current} ctxLabel={layoutValue} onAsk={ask} />
+        </>
+      ) },
   ];
   const railBoardEditor = (Section) => (lay.layout.boards.rail
     ? (
@@ -1873,7 +1916,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     if (groups.includes("settings")) reloadSettings();
     if (groups.includes("rail")) rail.reload?.();
     if (groups.includes("dock")) { try { setDock(JSON.parse(localStorage.getItem("studio.dock.v1") || "null")); } catch { /* yoksay */ } }
-    if (groups.includes("layout")) lay.reload();
+    if (groups.includes("layout")) { lay.reload(); sh.reload(); }
     if (groups.includes("density")) reloadDensity();
     if (groups.includes("packages")) reloadPackageStore();
     if (groups.includes("led")) { try { const v = JSON.parse(localStorage.getItem("studio.led.v2") || "null"); if (v && led.setPref) led.setPref(v); } catch { /* yoksay */ } }
@@ -1885,6 +1928,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     settings, set: setSetting, prefs, setPref, led, scenes: sceneList, engine, toast, rail, railCtx, hasModes, brandRef,
     extraSections: settingsExtra, dock, setDock, resetDock, dockDefs, renderRail: railBoardEditor,
     youtube: { yt, encoding: engine.active, toast, ask },
+    hideSections: newShell ? ["serit", "panel"] : [], newShell,
     onProfileApplied, canReload: !onAir, RoutePicker, audio: mixer,
     // [2.33] Tekrar panelinden Ayarlar › Tekrar'a taşınanlar (açılar, sahneler, oynatma, katmanlar)
     replayTools: {
@@ -1954,16 +1998,50 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const openControl = useCallback((key) => setCcSection((cur) => key || cur || controlLastSection() || "yayin"), []);
   navRef.current = { openSettings, openControl: (key) => openControl(key) };
   const ccSectionOf = (panelKey) => (ccSections.some((s) => s.key === panelKey) ? panelKey : "yayin");
-  controlRef.current = {
+  if (newShell) {
+    const go = (k) => { setSettingsSection(null); setCcSection(k); };
+    // "yonetim" birleşik panel yerine ilk sekmesi; "ayar:x" yan panelin değilse Ayarlar sayfasında.
+    const at = (k) => (k === "yonetim" ? "yonetimReji" : k);
+    controlRef.current = {
+      open: (k) => (k ? go(at(ccSections.some((s) => s.key === k) ? k : "yayin")) : openSettings()),
+      openSection: (k) => { const key = String(k || ""); if (key.startsWith("ayar:") && !panelForSection(key)) openSettings(key.slice(5)); else go(at(ccSections.some((s) => s.key === key) ? key : "yayin")); },
+    };
+  } else controlRef.current = {
     open: (panelKey) => openControl(panelKey ? ccSectionOf(panelKey) : null),
     // Bölüm anahtarıyla (ör. "kaynaklar", "ayar:skorbord"); yoksa bölümün paneli, o da yoksa ilk bölüm.
     openSection: (key) => openControl(ccSections.some((s) => s.key === key) ? key : ccSectionOf(String(key || "").replace(/^ayar:/, ""))),
   };
 
+  /* ───────── yeni düzen (./shell) ───────── */
+  // Aramadan gidilebilen her yer: paneller + Ayarlar'ın kalan bölümleri.
+  const shellSections = !newShell ? [] : [
+    ...ccSections.filter((s) => s.key !== "yonetim" && s.key !== "ayar:serit"),
+    ...[...SETTINGS_SECTIONS, ...settingsExtra].filter((s) => !["serit", "panel"].includes(s.key) && !ccSections.some((c) => c.key === `ayar:${s.key}`)).map((s) => ({ key: `ayar:${s.key}`, label: s.label, icon: s.icon, group: "arac", kw: ["ayar"] })),
+  ];
+  const linkItems = links.list.filter((l) => l.url).map((l) => ({ label: l.label, icon: "link", onClick: () => links.open(l.key) }));
+  const shellUi = {
+    ctx: railCtx, onAir, busy, onStart: topStart, goalRef: shellGoalRef,
+    menu: [
+      onSwitchMode ? { label: "Panorama yayınına geç", icon: "globe", disabled: engine.active, onClick: onSwitchMode } : null,
+      ...(linkItems.length ? ["-", ...linkItems, "-"] : []),
+      { label: "Klavye kısayolları", icon: "command", onClick: () => setHelp(true) },
+      { label: "Programdan çık", icon: "logout", onClick: exitStudio },
+    ].filter(Boolean),
+    health: <HealthChip status={st} getStatus={engine.getStatus} getEngineInfo={comp.getEngineInfo} getStats={comp.getStats} getEncodeStats={engine.getEncodeStats} targetFps={preset.fps} encoding={onAir} goalStress={goalStress.last} goalMeasuring={goalStress.measuring}
+      plain={{ idle: yt.config.configured ? yt.config.channel?.title || "YouTube bağlı" : "YouTube'a giriş yapılmadı", ok: engine.mode === "rehearsal" ? "Prova sorunsuz" : `Yayın sorunsuz${yt.config.channel?.title ? `, ${yt.config.channel.title}` : ""}` }} />,
+    chooser: sh.shell.chosen ? null : <Chooser tone={themeTone(uiTheme)} onTone={(t) => setSetting("view", { theme: t === "light" ? "gunduz" : "notr" })} onDone={(k) => { setSetting("view", { theme: uiTheme }); sh.choose(k); }} />,
+    previewMonitor, programMonitor, focus: replayEditing || varEditing,
+    takeKey: settings.hotkeys?.transition?.[0] ? keyText(settings.hotkeys.transition[0]) : null,
+    tiles, tileProps, onAddScene: (e) => openGallery(e.currentTarget),
+    sections: ccSections, searchSections: shellSections, section: ccSection, onSection: setCcSection,
+    badSources: config.sources.filter((s) => SHELL_BAD.includes(src.runtimeRef.current?.get(s.id)?.status)).length,
+  };
+
   return (
     <PartsProvider dock={dock} setDock={setDock}>
     <div ref={rootRef} className={`studio ws-${ws.key} ${hints ? "" : "no-hints"} ${showMicWarning ? "is-micwarn" : ""} ${lay.edit || settings.view.panelTools ? "is-ptools" : ""}`} style={settings.view.scale !== 100 ? { zoom } : undefined} onPointerDown={mixer.resume}>
-      <header className="st-top">
+      {newShell && <Shell ui={shellUi} sh={sh} />}
+      {!newShell && <header className="st-top">
         <div className="st-top__title"><Icon name="broadcast" size={17} strokeWidth={2.2} /><strong>Yayın Stüdyosu</strong></div>
         {onSwitchMode && ( /* [panorama] yayın türü */
           <div className="pn-mode" role="tablist" aria-label="Yayın türü">
@@ -1991,12 +2069,12 @@ function MatchStudio({ auth, go, onSwitchMode }) {
         <button type="button" className={`st-ccbtn ${ccSection ? "is-on" : ""}`} onClick={() => (ccSection ? (setCcSection(null), setCcPinned(false)) : openControl())} title="Kontrol merkezi: tüm paneller ve yayın düzenlemeleri tek yerde (paneller ekrandan kaldırılsa da)" aria-pressed={Boolean(ccSection)}><Icon name="command" size={14} /> <span>Kontrol merkezi</span></button>
         <button type="button" className={`icon-btn st-gear ${settingsSection ? "is-on" : ""}`} onClick={() => (settingsSection ? setSettingsSection(null) : openSettings())} title="Stüdyo ayarları"><Icon name="sliders" size={16} /></button>
         <button type="button" className="st-exit" onClick={exitStudio} title="Yayın Stüdyosu'ndan çık (yayın sürüyorsa onay sorulur)"><Icon name="logout" size={14} /> Programdan çık</button>
-      </header>
+      </header>}
 
-      <div className="st-shell">
-        <div className="st-body">
+      <div className={newShell ? "sh-over" : "st-shell"}>
+        <div className={newShell ? undefined : "st-body"}>
           {/* ── ekran yerleşimi: bölmeler, sekme grupları, panolar (./layout) ── */}
-          <Workspace layout={lay.layout} setLayout={lay.setLayout} edit={lay.edit} ctrlRef={lay.ctrlRef} value={layoutValue} />
+          {!newShell && <Workspace layout={lay.layout} setLayout={lay.setLayout} edit={lay.edit} ctrlRef={lay.ctrlRef} value={layoutValue} />}
 
           {editSceneId && (
             <SceneEditorModal config={config} configRef={configRef} runtimeRef={src.runtimeRef} sceneId={editSceneId} selectedLayerId={selectedLayerId} onSelectLayer={setSelectedLayerId}
@@ -2006,7 +2084,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
           )}
         </div>
 
-        {ccSection && (
+        {!newShell && ccSection && (
           <ControlCenter sections={ccSections} section={ccSection} onSection={setCcSection} pinned={ccPinned} onPin={setCcPinned}
             onClose={() => { setCcSection(null); setCcPinned(false); }}
             onOpenInLayout={(id) => { if (!ccPinned) setCcSection(null); openPanel(id); }} />

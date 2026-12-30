@@ -51,7 +51,7 @@ function PerfReportButtons({ src }) {
   );
 }
 
-function HealthChip({ status: statusProp, getStatus = null, getEngineInfo = null, getStats, getEncodeStats = null, targetFps, encoding, goalStress = null, goalMeasuring = false }) {
+function HealthChip({ status: statusProp, getStatus = null, getEngineInfo = null, getStats, getEncodeStats = null, targetFps, encoding, goalStress = null, goalMeasuring = false, plain = null }) {
   const [, setTick] = useState(0);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -83,10 +83,12 @@ function HealthChip({ status: statusProp, getStatus = null, getEngineInfo = null
   const label = encoding
     ? `${fps} fps${h.bitrateKbps != null ? ` · ${h.bitrateKbps} kbps` : ""}${!wc && h.speed != null ? ` · ${h.speed.toFixed(2)}×` : ""}`
     : `çizim ${draw.fps || 0} fps`;
+  // Yeni düzen (plain): sayı yerine tek cümle. Ayrıntı yine tıklayınca açılır.
+  const sentence = plain && (!encoding ? plain.idle : status.state === "reconnecting" ? "Yayına yeniden bağlanılıyor" : cause.key !== "ok" ? cause.label : h.tone === "ok" || !warnings.length ? plain.ok : "Yayında uyarı var");
   return (
     <div className="st-health-wrap" ref={ref}>
       <button type="button" className={`st-health is-${h.tone}`} onClick={() => setOpen((v) => !v)} title={warnings.length ? warnings.join("\n") : "Yayın tanılama: çizim, kodlama ve ağ"} aria-expanded={open}>
-        <Icon name="activity" size={13} /><span>{label}</span>{warnings.length > 0 && <b>!</b>}
+        {plain ? <><i /><span>{sentence}</span></> : <><Icon name="activity" size={13} /><span>{label}</span>{warnings.length > 0 && <b>!</b>}</>}
       </button>
       {open && (
         <div className="st-health__pop" role="dialog" aria-label="Yayın tanılama">

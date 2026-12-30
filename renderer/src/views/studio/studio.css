@@ -89,6 +89,15 @@
   color-scheme: dark;
   color: var(--text);
 }
+/* ── Nötr: kömür grisi, renk yalnız durum anlatır (2.38 yeni düzenin koyu görünümü) ── */
+:root[data-st-theme="notr"] {
+  --acc: #7a5af0; --acc-rgb: 122, 90, 240; --acc-strong: #6a49e2; --acc-deep: #3a2399; --acc-text: #c3b4ff; --acc-text-rgb: 195, 180, 255; --acc-pale: #e6dfff; --acc-2: #8567f5; --acc-2-rgb: 133, 103, 245; --acc-on: #ffffff;
+  --tint-rgb: 200, 210, 230; --panel-rgb: 47, 51, 59; --scroll: #565d6b;
+}
+:root[data-st-theme="notr"] :is(.studio, .st-modal, .menu__list, .toasts) {
+  --bg: #24272d; --bg-deep: #1f2227; --bg-2: #282b32; --bg-3: #2b2f36; --surface: #2f333b; --surface-2: #3b404a; --surface-3: #484e5a; --text: #f3f5f8; --text-2: #dde1e8; --muted: #c0c6d1; --faint: #b4bbc7;
+  --border: #434954; --border-strong: #565d6b; --red: #e02f43; --red-text: #ff9aa4; --green: #2fae6b; --green-text: #6fe3a8; --amber: #e9a93a; --st-live: #ef3b4d; --st-home: #8f6bff; --st-away: #e8b931;
+}
 /* ── Grafit: nötr gri, gök mavisi vurgu ── */
 :root[data-st-theme="grafit"] {
   --acc: #38bdf8; --acc-rgb: 56, 189, 248; --acc-strong: #0284c7; --acc-deep: #0c4a6e; --acc-text: #7dd3fc; --acc-text-rgb: 125, 211, 252; --acc-pale: #e0f2fe; --acc-2: #94a3b8; --acc-2-rgb: 148, 163, 184; --acc-on: #04121c;
@@ -158,6 +167,15 @@
 }
 :root[data-st-theme="acik"] :is(.studio, .st-modal, .menu__list, .toasts) {
   --bg: #e6e8ee; --bg-deep: #e1e4ea; --bg-2: #eceef2; --bg-3: #f2f3f6; --surface: #ffffff; --surface-2: #f4f5f8; --surface-3: #e8eaf0;
+}
+/* ── Gündüz: açık nötr gri (2.38 yeni düzenin açık görünümü) ── */
+:root[data-st-theme="gunduz"] {
+  --acc: #6240d6; --acc-rgb: 98, 64, 214; --acc-strong: #5232c4; --acc-deep: #3a2399; --acc-text: #4a2cb8; --acc-text-rgb: 74, 44, 184; --acc-pale: #3a2399; --acc-2: #7a5af0; --acc-2-rgb: 122, 90, 240; --acc-on: #ffffff;
+  --tint-rgb: 27, 31, 39; --panel-rgb: 247, 248, 250; --scroll: #b4bac6;
+}
+:root[data-st-theme="gunduz"] :is(.studio, .st-modal, .menu__list, .toasts) {
+  --bg: #dfe2e7; --bg-deep: #d8dce2; --bg-2: #e6e9ed; --bg-3: #edeff2; --surface: #f7f8fa; --surface-2: #e7eaef; --surface-3: #d6dae2; --text: #1b1f27; --text-2: #2c323d; --muted: #434a58; --faint: #4d5564;
+  --border: #c9ced7; --border-strong: #b1b8c4; --red: #d42a40; --red-text: #a01226; --green: #1f8a52; --green-text: #0e5a33; --st-live: #e02f43;
 }
 /* ── Kağıt: sıcak krem, kiremit vurgu ── */
 :root[data-st-theme="kagit"] {

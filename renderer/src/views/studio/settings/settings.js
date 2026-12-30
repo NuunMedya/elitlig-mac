@@ -88,10 +88,12 @@ export function stepScale(cur, dir) {
 }
 /** Panel arayüzü renk temaları (studio.css: <html data-st-theme / data-st-tone>); tone: "light" açık tema. sw: önizleme renkleri [zemin, yüzey, vurgu, ikinci vurgu]. */
 export const UI_THEMES = [
+  { key: "notr", label: "Koyu gri", hint: "Nötr kömür: renk yalnız yayında, sırada ve uyarı demek", sw: ["#24272d", "#2f333b", "#7a5af0", "#2fae6b"] },
   { key: "gece", label: "Gece mavisi", hint: "Koyu mor-lacivert, mor vurgu (varsayılan)", sw: ["#07040b", "#1d1229", "#8b5cf6", "#c026d3"] },
   { key: "grafit", label: "Grafit", hint: "Nötr gri, gök mavisi vurgu: göz yormaz", sw: ["#0b0c0e", "#1c1e22", "#38bdf8", "#94a3b8"] },
   { key: "okyanus", label: "Okyanus", hint: "Derin lacivert-yeşil, turkuaz vurgu", sw: ["#03101a", "#0f2433", "#14b8a6", "#0ea5e9"] },
   { key: "kirmizi", label: "Kırmızı reji", hint: "Siyah zemin, kırmızı vurgu (karanlık reji odası)", sw: ["#0a0505", "#1f1012", "#ef4444", "#f97316"] },
+  { key: "gunduz", label: "Gündüz", tone: "light", hint: "Açık nötr gri: gündüz maçı, güneşli oda", sw: ["#dfe2e7", "#f7f8fa", "#6240d6", "#1f8a52"] },
   { key: "acik", label: "Açık", tone: "light", hint: "Nötr gri-beyaz, mor vurgu: aydınlık oda, gündüz", sw: ["#e6e8ee", "#ffffff", "#6d28d9", "#a21caf"] },
   { key: "kagit", label: "Kağıt", tone: "light", hint: "Sıcak krem zemin, kiremit vurgu: göz yormayan açık", sw: ["#e9e2d4", "#fffdf8", "#b9410e", "#a16207"] },
   { key: "buz", label: "Buz", tone: "light", hint: "Soğuk mavi-beyaz, deniz mavisi vurgu", sw: ["#dfe8f2", "#fbfdff", "#0369a1", "#0e7490"] },
@@ -125,7 +127,7 @@ export const DEFAULT_SETTINGS = {
   // 2.36.0: kamera açısı kayıtları (her kaynak ayrı H.264 MediaRecorder): kapatılabilir, kalite
   // (bit hızı) ve aynı anda en çok kaç kaynak (0 = sınırsız) seçilir.
   replay: { seconds: 15, directTake: false, postSeconds: 4, uploadDelaySec: 60, anglesOn: true, angleQuality: "high", angleMax: 0 },
-  view: { hints: true, tooltips: true, scale: 100, theme: "gece", panelTools: false },
+  view: { hints: true, tooltips: true, scale: 100, theme: "gece", panelTools: false, shell: "yeni" },
   hotkeys: DEFAULT_HOTKEYS,
   notify: { micOpen: true, lowBitrate: true, silence: true, silenceSec: 30 },
   // İşletim varsayılanları (LED, röportaj, özet, reji / maç, makrolar): ./opsDefaults
@@ -217,6 +219,8 @@ export function normalizeSettings(raw) {
       theme: pick(String(r.view?.theme || ""), UI_THEMES.map((t) => t.key), d.view.theme),
       // [2.33] panel araç satırı (Sütun · Sık / Normal / Geniş · kart boyu): yalnız Düzenle kipinde; açıksa hep
       panelTools: bool(r.view?.panelTools, d.view.panelTools),
+      // 2.38: "yeni" sade düzen (./shell) | "eski" bölmeli / sekmeli yerleşim (./layout)
+      shell: pick(r.view?.shell, ["yeni", "eski"], d.view.shell),
     },
     hotkeys: normHotkeys(r.hotkeys),
     notify: {

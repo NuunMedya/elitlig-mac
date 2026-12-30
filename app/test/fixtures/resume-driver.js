@@ -14,13 +14,14 @@ const fill = (sel, v) => `(() => { const e = document.querySelector(${JSON.strin
 
 app.whenReady().then(async () => {
   await until("Boolean(document.querySelector('#root')?.children.length)");
-  await js("localStorage.setItem('studio.mode', 'match'); location.reload(); true");
+  await js("localStorage.setItem('studio.mode', 'match'); localStorage.setItem('studio.shell.v1', JSON.stringify({ chosen: true, preset: 'tek' })); location.reload(); true");
   await wait(2500);
-  await until(click("document.querySelector('.st-ccbtn')"));
-  await until(click("document.querySelector('.cc [data-fold=rtmp]:not([open]) > summary')"));
-  await until(fill('.cc input[placeholder^="rtmp"]', process.env.ELITLIG_TEST_RTMP));
-  await until(fill('.cc input[placeholder^="xxxx"]', "anahtar"));
-  await until(click("[...document.querySelectorAll('.cc button')].find((b) => /Bu anahtarla yayına başla/.test(b.textContent))"));
+  await until(click("[...document.querySelectorAll('.sh-rail button')].find((b) => /Yayın/.test(b.textContent))"));
+  await until(click("[...document.querySelectorAll('.sh-panel button')].find((b) => /Başka yere yayın/.test(b.textContent))"));
+  await until(click("document.querySelector('.sh-sheet [data-fold=rtmp]:not([open]) > summary')"));
+  await until(fill('.sh-sheet input[placeholder^="rtmp"]', process.env.ELITLIG_TEST_RTMP));
+  await until(fill('.sh-sheet input[placeholder^="xxxx"]', "anahtar"));
+  await until(click("[...document.querySelectorAll('.sh-sheet button')].find((b) => /Bu anahtarla yayına başla/.test(b.textContent))"));
   process.send({ step: "başlatıldı" });
 }).catch((e) => process.send({ step: "hata", message: e.message }));
 
@@ -30,9 +31,9 @@ process.on("message", async (m) => {
       const pid = page().getOSProcessId();
       page().forcefullyCrashRenderer();
       for (let i = 0; i < 80 && (!page() || page().isCrashed() || page().getOSProcessId() === pid); i += 1) await wait(250);
-      await until("Boolean(document.querySelector('.st-top'))");
+      await until("Boolean(document.querySelector('.sh-top'))");
       process.send({ step: "geri geldi" });
     }
-    if (m === "durum") process.send({ step: "durum", text: await js("document.querySelector('.st-top').innerText") });
+    if (m === "durum") process.send({ step: "durum", text: await js("document.querySelector('.sh-top').innerText") });
   } catch (e) { process.send({ step: "hata", message: e.message }); }
 });
