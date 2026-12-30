@@ -1125,6 +1125,20 @@ function sheetKeys(base, baseKeys, book, side) {
 }
 
 /**
+ * Kimliksiz eski dosyanın sayfalarına yüklenirken kimlik verilir: aynı sürümü
+ * açan herkeste aynı (sıraya göre) olur; sonraki ad ve sıra değişikliği
+ * birleştirmede sayfaları karıştırmaz. ref verilirse (cihazda kalan eski
+ * taslak) kimlikler o sürümün sayfalarıyla eşleşir.
+ */
+export function withSheetIds(book, ref = null) {
+  if (!book?.sheets || book.sheets.every((s) => s.id)) return book;
+  const legacy = (i) => `eski-${i + 1}`;
+  const old = ref?.sheets ? { sheets: ref.sheets.map((s, i) => (s.id && s.id !== legacy(i) ? s : { ...s, id: undefined })) } : null;
+  const keys = old ? sheetKeys(old, old.sheets.map((s, i) => s.id || legacy(i)), book, "yeni") : book.sheets.map((s, i) => s.id || legacy(i));
+  return { ...book, sheets: book.sheets.map((s, i) => (s.id ? s : { ...s, id: keys[i].startsWith("yeni#") ? sheetId() : keys[i] })) };
+}
+
+/**
  * Üç yollu birleştirme: base = son eşitlenen sürüm, mine = benim sürümüm,
  * theirs = sunucudaki güncel sürüm. Benim değiştirdiğim hücreler (ve
  * boyutlar, biçimler, birleştirmeler, dondurma…) theirs'in üstüne uygulanır;
