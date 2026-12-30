@@ -136,7 +136,7 @@ export function buildInfoCard(type, { data = null, scene = null, live = null, te
       if (!p || !t) return null;
       return {
         kind: "player", title: "Oyuncu kartı", sub: scene.scopeLabel || league, name: p.name, image: p.image || player?.image || null, team: p.teamName || player?.teamName || "", teamLogo: p.teamLogo || null, position: p.position || "",
-        stats: [{ label: "Maç", value: num(t.matches) }, { label: "Gol", value: num(t.goals) }, { label: "Gol ortalaması", value: dec(t.goalsPerMatch ?? (num(t.matches) ? num(t.goals) / num(t.matches) : 0)) }, { label: "Sarı kart", value: num(t.yellow) }],
+        stats: [{ label: "Maç", value: num(t.matches) }, { label: "Gol", value: num(t.goals) }, { label: "Maç başı gol", value: dec(t.goalsPerMatch ?? (num(t.matches) ? num(t.goals) / num(t.matches) : 0)) }, { label: "Sarı kart", value: num(t.yellow) }],
       };
     }
     case "playerForm": {
