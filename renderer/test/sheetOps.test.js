@@ -1,6 +1,7 @@
 import { TEMPLATES } from "../src/lib/sheets/sheetTemplates";
 import { createEvaluator } from "../src/lib/sheets/sheetEngine";
 import { mergeWorkbooks, blockFromText, copyBlock, fill, normRange, pasteBlock, renameSheet, shiftAxis, sortRange, styleRange, writeCells } from "../src/lib/sheets/sheetOps";
+import { styleAt } from "../src/lib/sheets/sheetModel";
 
 const book = (cells, name = "Sayfa1") => ({ sheets: [{ name, rows: 20, cols: 10, cells: Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, { v }])), colW: {} }] });
 const val = (b, key, si = 0) => createEvaluator(b).value(si, key);
@@ -86,4 +87,33 @@ test("eşzamanlı düzenleme: değişiklikler birleşir, benim dokunmadığım h
   expect(out.sheets[0].rows).toBe(60);
   // İki taraf da "Ek" eklediyse ikisi de korunur.
   expect(out.sheets.map((s) => s.name)).toEqual(["S1", "Ek", "Ek (2)"]);
+});
+
+test("sütun kalınken tek hücrede kalın kapatılır; satır ve kesişim de", () => {
+  const sheet = (x) => ({ sheets: [{ id: "a", name: "S", rows: 100, cols: 10, cells: { A1: { v: "x" } }, colW: {}, ...x }] });
+  const col = { r1: 0, r2: 99, c1: 0, c2: 0 };
+  const row = { r1: 1, r2: 1, c1: 0, c2: 9 };
+  let b = styleRange(sheet({}), 0, col, { b: true, c: "#ff0000" });
+  b = styleRange(b, 0, { r1: 0, r2: 0, c1: 0, c2: 0 }, { b: false });
+  expect(styleAt(b.sheets[0], 0, 0)).toEqual({ c: "#ff0000" });
+  expect(styleAt(b.sheets[0], 5, 0).b).toBe(true);
+  b = styleRange(b, 0, row, { b: false });
+  expect(styleAt(b.sheets[0], 1, 0).b).toBeUndefined();
+  expect(styleAt(styleRange(b, 0, col, { b: true }).sheets[0], 1, 0).b).toBe(true);
+  // sütunda kaldırma: satırdan gelen kalın da kesişimde kapanır, satırın kalanında durur
+  let r = styleRange(sheet({}), 0, row, { b: true });
+  r = styleRange(r, 0, col, { b: false });
+  expect(styleAt(r.sheets[0], 1, 0).b).toBeUndefined();
+  expect(styleAt(r.sheets[0], 1, 3).b).toBe(true);
+});
+
+test("birleştirme: kimliksiz eski dosyada sekme sırası değişse de karşı tarafın düzenlemesi kalır", () => {
+  const s = (name, v) => ({ name, rows: 10, cols: 5, cells: { A1: { v } }, colW: {} });
+  const base = { sheets: [s("A", "1"), s("B", "2")] };
+  const out = mergeWorkbooks(base, { sheets: [base.sheets[1], base.sheets[0]] }, { sheets: [s("A", "uzak"), base.sheets[1]] });
+  expect(out.sheets.map((x) => [x.name, x.cells.A1.v])).toEqual([["B", "2"], ["A", "uzak"]]);
+  const renamed = mergeWorkbooks(base, { sheets: [s("Yeni ad", "1"), base.sheets[1]] }, { sheets: [s("A", "uzak"), base.sheets[1]] });
+  expect(renamed.sheets.map((x) => [x.name, x.cells.A1.v])).toEqual([["Yeni ad", "uzak"], ["B", "2"]]);
+  const deleted = mergeWorkbooks(base, { sheets: [base.sheets[1]] }, { sheets: [base.sheets[0], s("B", "uzak")] });
+  expect(deleted.sheets.map((x) => [x.name, x.cells.A1.v])).toEqual([["B", "uzak"]]);
 });

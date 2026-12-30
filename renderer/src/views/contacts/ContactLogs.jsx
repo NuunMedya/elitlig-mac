@@ -1,9 +1,9 @@
 // Rehber (masaüstü): kişi kartındaki görüşme geçmişi. Görüşme notu çevrimdışıyken
 // de eklenir (kuyruğa alınır). Sonraki arama seçilince Yapılacaklar'da
 // hatırlatma kartı oluşur. Kaydedilmemiş üyede ilk notla kişisel kart açılır.
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Icon, MenuButton, Spinner, useConfirm, useResult } from "../../components/ui";
-import { del, get, patch, post, tempId } from "../../api";
+import { del, get, onSyncDone, patch, post, tempId } from "../../api";
 import { formatDate } from "../../lib/helpers";
 import { LOG_KINDS, lastContactLabel, logKindLabel, nextContactInfo } from "../../lib/contactCore";
 import { TimeMenu } from "../notes/extras";
@@ -42,10 +42,20 @@ export default function ContactLogs({ row, onChanged }) {
     return () => { alive = false; };
   }, [cardId]);
 
+  // Çevrimdışı açılan kartın geçici kimliği: ardından eklenen görüşme de ona
+  // bağlanır, kuyruk gönderilirken gerçek kimliğe çevrilir. Liste yenilenene
+  // kadar saklanır ki ikinci not ikinci bir kart açmasın.
+  const created = useRef(null);
+  useEffect(() => onSyncDone(() => { created.current = null; }), []);
   const ensureCard = async () => {
     if (cardId) return cardId;
-    const res = await post("/api/tools/contacts", { name: row.name, member_user_id: row.id }, { tempId: tempId() });
-    return result(res) ? res.data?.item?.id || null : null;
+    if (created.current?.row === row.id) return created.current.id;
+    const temp = tempId();
+    const res = await post("/api/tools/contacts", { name: row.name, member_user_id: row.id }, { tempId: temp });
+    if (!result(res)) return null;
+    const id = res.queued ? temp : res.data?.item?.id || null;
+    if (id) created.current = { row: row.id, id };
+    return id;
   };
   const add = async (e) => {
     e.preventDefault();

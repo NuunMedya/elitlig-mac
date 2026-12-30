@@ -48,14 +48,20 @@ export function writeCells(book, si, updates) {
   });
 }
 
-const applyPatch = (base, patch) => {
+/**
+ * inherited: üst katmandan (sütun/satır) gelen biçim. Kaldırılan özellik oradan
+ * geliyorsa anahtarı silmek yetmez; "kapalı" olduğu false ile saklanır.
+ */
+const applyPatch = (base, patch, inherited = null) => {
   const s = { ...(base || {}) };
   for (const [k, v] of Object.entries(patch)) {
-    if (v == null || v === false || v === "") delete s[k];
-    else s[k] = v;
+    if (v != null && v !== false && v !== "") s[k] = v;
+    else if (inherited?.[k]) s[k] = false;
+    else delete s[k];
   }
   return s;
 };
+const layerStyle = (sheet, r, c) => ({ ...(sheet.colStyle?.[colName(c)] || {}), ...(sheet.rowStyle?.[r + 1] || {}) });
 const isFullCols = (sheet, range) => range.r1 === 0 && range.r2 >= sheet.rows - 1;
 const isFullRows = (sheet, range) => range.c1 === 0 && range.c2 >= sheet.cols - 1;
 
@@ -73,22 +79,30 @@ export function styleRange(book, si, range, patch) {
     const map = { ...(sheet[key] || {}) };
     const lo = fullCols ? range.c1 : range.r1;
     const hi = fullCols ? range.c2 : range.r2;
+    // Satır biçimi sütununkinden sonra uygulanır: herhangi bir sütundan gelen özellik satırda kapatılır.
+    const below = fullRows ? Object.assign({}, ...Object.values(sheet.colStyle || {}).map((st) => Object.fromEntries(Object.entries(st).filter(([, v]) => v)))) : null;
     for (let i = lo; i <= hi; i += 1) {
       const k = fullCols ? colName(i) : String(i + 1);
-      const next = applyPatch(map[k], patch);
+      const next = applyPatch(map[k], patch, below);
       if (Object.keys(next).length) map[k] = next; else delete map[k];
     }
     const updates = {};
+    const layered = { ...sheet, [key]: map };
+    // Sütun seçimi satır biçiminin üstüne de yazar: kesişen hücreler ayrıca işlenir.
+    if (fullCols) for (const r of Object.keys(sheet.rowStyle || {})) for (let c = lo; c <= hi; c += 1) {
+      const k = addr(c, Number(r) - 1);
+      updates[k] = { s: applyPatch(sheet.cells[k]?.s, patch, layerStyle(layered, Number(r) - 1, c)) };
+    }
     for (const [k, cell] of Object.entries(sheet.cells)) {
       const p = parseAddr(k);
       if (!p || (fullCols ? p.col < lo || p.col > hi : p.row < lo || p.row > hi)) continue;
-      if (cell.s || fullRows || Object.values(patch).some((v) => v == null || v === false)) updates[k] = { s: applyPatch(cell.s, patch) };
+      if (cell.s || fullRows || Object.values(patch).some((v) => v == null || v === false)) updates[k] = { s: applyPatch(cell.s, patch, layerStyle(layered, p.row, p.col)) };
     }
     const next = writeCells(book, si, updates);
     return patchSheet(next, si, { [key]: map });
   }
   const updates = {};
-  eachCell(range, (key) => { updates[key] = { s: applyPatch(sheet.cells[key]?.s, patch) }; });
+  eachCell(range, (key, r, c) => { updates[key] = { s: applyPatch(sheet.cells[key]?.s, patch, layerStyle(sheet, r, c)) }; });
   return writeCells(book, si, updates);
 }
 
@@ -1092,23 +1106,45 @@ function mergeSheet(b, m, t) {
 }
 
 /**
+ * Sayfa anahtarları. Eski dosyalarda sayfa kimliği yoktur; sıra numarası, sekme
+ * taşınınca başka sayfayı gösterir. Kimliksiz sayfa önce adıyla, sonra (adı
+ * değiştiyse) aynı sıradaki boşta kalanla eşleşir; eşleşmeyen yeni sayfadır.
+ */
+function sheetKeys(base, baseKeys, book, side) {
+  const keys = book.sheets.map((s) => s.id || null);
+  const free = new Set(base.sheets.map((s, i) => (s.id ? null : i)).filter((i) => i != null));
+  const claim = (find) => book.sheets.forEach((s, i) => {
+    if (keys[i]) return;
+    const hit = [...free].find((j) => find(s, i, j));
+    if (hit != null) { keys[i] = baseKeys[hit]; free.delete(hit); }
+  });
+  claim((s, i, j) => base.sheets[j].name === s.name);
+  claim((s, i, j) => i === j);
+  if (free.size === 1 && keys.filter((k) => !k).length === 1) claim(() => true);
+  return keys.map((k, i) => k || `${side}#${i}`);
+}
+
+/**
  * Üç yollu birleştirme: base = son eşitlenen sürüm, mine = benim sürümüm,
  * theirs = sunucudaki güncel sürüm. Benim değiştirdiğim hücreler (ve
  * boyutlar, biçimler, birleştirmeler, dondurma…) theirs'in üstüne uygulanır;
- * dokunmadıklarım theirs'ten gelir. Sayfalar kimlikleriyle (yoksa sırayla)
- * eşleştirilir; benim sildiğim sayfa silinir, sıralamam korunur.
+ * dokunmadıklarım theirs'ten gelir. Sayfalar kimlikleriyle (kimliksiz eski
+ * dosyada adlarıyla, ad değiştiyse sırayla) eşleştirilir; benim sildiğim sayfa silinir, sıralamam korunur.
  */
 export function mergeWorkbooks(base, mine, theirs) {
-  const keyOf = (s, i) => s.id || `#${i}`;
-  const baseBy = new Map(base.sheets.map((s, i) => [keyOf(s, i), s]));
-  const theirsBy = new Map(theirs.sheets.map((s, i) => [keyOf(s, i), s]));
+  const baseKeys = base.sheets.map((s, i) => s.id || `#${i}`);
+  const mineKeys = sheetKeys(base, baseKeys, mine, "m");
+  const theirsKeys = sheetKeys(base, baseKeys, theirs, "t");
+  const baseBy = new Map(base.sheets.map((s, i) => [baseKeys[i], s]));
+  const mineBy = new Map(mine.sheets.map((s, i) => [mineKeys[i], s]));
+  const theirsBy = new Map(theirs.sheets.map((s, i) => [theirsKeys[i], s]));
   const out = [];
   // Benim sıram: ortak sayfalar benim sıramla, sonra yalnız onlarda olanlar.
-  const myOrderChanged = !same(base.sheets.map(keyOf), mine.sheets.map(keyOf));
-  const order = myOrderChanged ? mine.sheets.map(keyOf) : theirs.sheets.map(keyOf);
-  for (const [i, s] of theirs.sheets.entries()) if (!order.includes(keyOf(s, i))) order.push(keyOf(s, i));
+  const myOrderChanged = !same(baseKeys, mineKeys);
+  const order = myOrderChanged ? [...mineKeys] : [...theirsKeys];
+  for (const k of theirsKeys) if (!order.includes(k)) order.push(k);
   for (const key of order) {
-    const m = mine.sheets.find((s, i) => keyOf(s, i) === key);
+    const m = mineBy.get(key);
     const b = baseBy.get(key);
     const t = theirsBy.get(key);
     if (t && b && !m) continue; // ben sildim
