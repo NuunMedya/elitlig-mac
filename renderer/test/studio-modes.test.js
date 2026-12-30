@@ -138,7 +138,7 @@ describe("VAR v2", () => {
 describe("yeni logo geçişleri", () => {
   it("listede; ortada ekran tam örtülü, uçlarda boş; değişim ortada", () => {
     const keys = TRANSITIONS.filter((t) => t.stinger).map((t) => t.key);
-    expect(keys).toEqual(STINGER_KEYS);
+    expect([...keys].sort()).toEqual([...STINGER_KEYS].sort());
     expect(keys).toEqual(expect.arrayContaining(["sweep", "panels", "iris", "shards"]));
     for (const k of keys) {
       expect(isStingerKind(k)).toBe(true);

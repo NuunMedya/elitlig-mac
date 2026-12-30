@@ -84,6 +84,13 @@ contextBridge.exposeInMainWorld("elitlig", {
       check: (ids) => ipcRenderer.invoke("studio:media:check", Array.isArray(ids) ? ids : []),
       forget: (id) => ipcRenderer.invoke("studio:media:forget", id),
     },
+    // Sponsor görsel ve videolarının bu bilgisayardaki kopyaları (app/studio/sponsorStore.js).
+    // → { files: { [adres]: { state: "ok" | "wait" | "loading" | "error", local?, bytes?, progress? } } }
+    sponsorMedia: {
+      sync: (urls) => ipcRenderer.invoke("studio:sponsorMedia:sync", Array.isArray(urls) ? urls : []),
+      clear: () => ipcRenderer.invoke("studio:sponsorMedia:clear"),
+      onState: on("studio:sponsorMedia:state"),
+    },
     // Müzik çalar (app/studio/musichost.js): "Yayına da ver" için gizli müzik penceresi
     // (iki YouTube oynatıcısı), sesinin yakalanması, YouTube başlığı (oEmbed).
     music: {

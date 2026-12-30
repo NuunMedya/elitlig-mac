@@ -3,6 +3,7 @@
 //   snapshot.notices = { goal: "bant" | "kart" | "buyuk", card: "bant" | "kart" | "satir" | "yok", size, pos }
 //   "bant"  ince bant (fotoğraf, ad, skor)   "kart" fotoğraflı kart   "buyuk" ekranı geçen GOL şeridi + kart
 import { drawContain, drawCover, drawText, fitText, imgReady, initialsOf, roundRect } from "./canvas";
+import { drawMark, markOn } from "./drawMark";
 import { plate, shape } from "./drawThemes";
 import { airing, easeOut, inkOn, skinOf } from "./themes";
 
@@ -21,7 +22,7 @@ export function normalizeNotices(raw) {
   };
 }
 
-const BAND = { w: 660, h: 112 };
+const BAND = { w: 700, h: 112 };
 const CARD = { w: 1120, h: 236, top: 66 };
 const CARD_K = 0.72; // "Kart" biçimi büyük kartın %72'si
 /** Bildirimin sahnedeki kutusu (saf). kind: "goal" | "card" */
@@ -104,7 +105,7 @@ export function drawNoticeBand(ctx, E, snap, ev, theme, box) {
   ctx.translate(box.x, box.y + (1 - a) * (box.y < 300 ? -30 : 30));
   ctx.scale(box.s, box.s);
   // Bant soldan açılır
-  ctx.beginPath(); ctx.rect(-40, -40, (w + 80) * a, h + 80); ctx.clip();
+  ctx.beginPath(); ctx.rect(-60, -40, (w + 130) * a, h + 80); ctx.clip();
   if (S.key === "cizgi") { const g = ctx.createLinearGradient(-30, 0, w + 30, 0); g.addColorStop(0, "rgba(6,6,10,0.78)"); g.addColorStop(0.8, "rgba(6,6,10,0.66)"); g.addColorStop(1, "rgba(6,6,10,0)"); ctx.fillStyle = g; ctx.fillRect(-10, 0, w + 60, h); } else plate(ctx, 0, 0, w, h, S, { r });
   ctx.save();
   shape(ctx, 0, 0, w, h, S, r); ctx.clip();
@@ -118,7 +119,7 @@ export function drawNoticeBand(ctx, E, snap, ev, theme, box) {
   ctx.restore();
   if (S.key === "cizgi" || imgReady(img)) { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(pw, 0); ctx.lineTo(pw + 6, 0); ctx.lineTo(pw + 6 - d, h); ctx.lineTo(pw - d, h); ctx.closePath(); ctx.fill(); }
   ctx.restore();
-  const iw = 156;
+  const iw = markOn(E) ? 190 : 156;
   const tx = pw + 24;
   const room = w - tx - iw - d - 6;
   const thin = S.key === "cam" || S.glow;
@@ -132,8 +133,9 @@ export function drawNoticeBand(ctx, E, snap, ev, theme, box) {
   drawText(ctx, fitText(name, room, nf, E.M), tx, 59, { font: nf, color: S.text });
   drawText(ctx, fitText([ev.player ? ev.team : "", ev.note].filter(Boolean).join(", "), room, S.F(16, 600), E.M), tx, 90, { font: S.F(16, 600), color: S.sub });
   ctx.fillStyle = S.line; ctx.fillRect(w - iw - d / 2, 20, 1.5, h - 40);
-  drawNoticeEnd(ctx, E, S, ev, snap, w - iw - d / 2, 0, iw - (S.key === "cam" ? 14 : 0), h);
+  drawNoticeEnd(ctx, E, S, ev, snap, w - iw - d / 2, 0, 156, h);
   if (ev.kind === "other" && imgReady(img)) subBadge(ctx, pw - d - 16, h - 20, 14);
+  drawMark(ctx, E, S, w, h / 2, 40);
   ctx.restore();
   return box;
 }

@@ -16,6 +16,7 @@ import { qrFor, shortUrl } from "../graphics/drawQr";
 import { panoramaImageUrls, themeOf } from "./model";
 import { DAYS, F, FC, FS, MONTHS, STAGE_W, crest, dateText, dayLabel, dots, emptyMsg, img, istanbulParts, matchRows, pad2, pageDots, pageOf, scorePill, setDrawFonts, statTile, text, weekDay, clockText } from "./drawKit";
 export { pageOf, clockText, dateText, istanbulParts } from "./drawKit";
+import { packCardHead, packCardMark, packHeader, packTickerH } from "./drawPack";
 import { drawWebBody } from "./drawWeb";
 import { SHOW_BODIES, lookBody } from "./drawShow";
 import { DYNAMIC_KINDS, LOCAL_CARD_BODIES } from "./drawCards";
@@ -439,7 +440,8 @@ function paintCard(ctx, x, y, w, h, card, E) {
   roundRect(ctx, x, y, w, h, R);
   ctx.clip();
   if (cs.glass) { const sh = ctx.createLinearGradient(x, y, x, y + h * 0.4); sh.addColorStop(0, "rgba(255,255,255,0.10)"); sh.addColorStop(1, "rgba(255,255,255,0)"); ctx.fillStyle = sh; ctx.fillRect(x, y, w, h * 0.4); }
-  if (!noHead) {
+  if (!noHead && T.skin && !card.style?.head) packCardHead(ctx, card, x, y, w, HEAD_H, E, card.kind !== "weekly" ? card.subtitle || card.data?.scope || "" : "");
+  else if (!noHead) {
     // Başlık şeridi: ana renk, vurgu çizgisi, sağda kapsam / web alt başlığı.
     // Biçim: gradyan · dolu · alt çizgili · sekme · çerçeveli (tema ya da kart ayarı).
     const head = card.style?.head || cs.head || "gradient";
@@ -467,6 +469,7 @@ function paintCard(ctx, x, y, w, h, card, E) {
   if (fn && card.data) { try { fn(ctx, body, card.data, E); } catch { /* bir kartın hatası yayını durdurmasın */ } }
   ctx.restore();
   if (cs.border > 0) { ctx.save(); roundRect(ctx, x + cs.border / 2, y + cs.border / 2, w - cs.border, h - cs.border, Math.max(0, R - cs.border / 2)); ctx.lineWidth = cs.border; ctx.strokeStyle = T.accent; ctx.stroke(); ctx.restore(); }
+  if (T.skin && !noHead) packCardMark(ctx, x, y, w, E);
 }
 const mixHead = (T) => T.secondary;
 
@@ -575,6 +578,7 @@ function drawHeader(ctx, P, E, overVideo) {
   if (!T.clock?.pos) clockBox(ctx, T, T.clock?.style || "box"); // eski belirteç (saat konumu yok)
   if (style === "off") return;
   const logo = img(P.logoUrl);
+  if (T.skin) { packHeader(ctx, P, E); return; }
   let x = 46;
   const y = 22;
   const hh = 62;
@@ -716,7 +720,7 @@ export function drawPanorama(ctx, frame, snap) {
   if (!ctx || !P) return;
   const k = (Number(frame?.width) || STAGE_W) / STAGE_W;
   const T = P.tokens || themeOf(P.theme);
-  setDrawFonts(T.fonts?.sans, T.fonts?.cond);
+  setDrawFonts(T.fonts?.sans, T.fonts?.cond, Boolean(T.skin));
   const st = stateOf(ctx);
   const ready = P.card ? panoramaImageUrls({ card: P.card }).reduce((n, u) => n + (getImage(u) ? 1 : 0), 0) : 0;
   const E = { T, M: st.M, layers: st.layers, k, ready, now: frame?.now ?? Date.now(), H: (Number(frame?.height) || 1080) / k, card: P.card || { since: 0, sec: 0 } };
@@ -730,6 +734,8 @@ export function drawPanorama(ctx, frame, snap) {
   E.tickerBottom = tickerOn && !E.tickerTop;
   E.headerOn = bx.header !== false && T.header?.style !== "off";
   E.overVideo = Boolean(bx.full);
+  E.logoUrl = T.logo || P.logoUrl;
+  if (T.skin) E.tickerH = packTickerH(T);
   ctx.save();
   ctx.scale(k, k);
   ctx.textBaseline = "middle";

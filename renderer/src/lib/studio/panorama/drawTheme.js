@@ -16,6 +16,7 @@
 // Ölçüler 1920 genişliğe göre (drawPanorama ölçekler). Tüm işlevler saf çizimdir: durum E.now'dan.
 import { drawContain, drawText, fillRound, fitText, roundRect, upper, wrapLines } from "../graphics/canvas";
 import { F, FC, STAGE_W, clockText, dateText, img, istanbulParts, pad2 } from "./drawKit";
+import { packBackground, packOf, packChip, packLower, packTicker, packTitle } from "./drawPack";
 import { SEP_CHARS, ease } from "./themeSchema";
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -68,6 +69,7 @@ function texture(ctx, kind, W, H, color, a) {
  * kez görsel kaynağa çizilir; tema galerisi küçük resimleri de bunu kullanır.
  */
 export function paintBackground(ctx, T, W, H) {
+  if (T.skin) { packBackground(ctx, T, W, H); return; }
   const B = T.bgStyle || { kind: "gradient", angle: 135, texture: "none", textureOpacity: 0, vignette: 0.3 };
   const [c0, c1] = T.bg || ["#12002b", "#54009c"];
   ctx.save();
@@ -328,6 +330,7 @@ export function drawLower(ctx, L, E) {
   else if (inKind === "flip") { ctx.translate(0, y0 + h / 2); ctx.scale(1, Math.max(0.01, ph.e)); ctx.translate(0, -(y0 + h / 2)); }
   ctx.translate(0, dy);
   const clipW = (cw) => { ctx.beginPath(); const rw = (cw + 80) * reveal; if (cfg.align === "right") ctx.rect(x0 + w - rw, y0 - 60, rw + 60, h + 120); else if (cfg.align === "center") ctx.rect(x0 + w / 2 - rw / 2, y0 - 60, rw, h + 120); else ctx.rect(x0 - 60, y0 - 60, rw + 60, h + 120); ctx.clip(); };
+  if (T.skin && !it.style) { ctx.restore(); packLower(ctx, it, { x: x0, y: y0, w }, E, reveal * (ph.out ? ph.k : 1), textA); return; }
   clipW(w);
   const tf = (px) => D(T, px);
   const lx = logo ? h * 0.92 : 0;
@@ -474,6 +477,7 @@ export const tickerY = (cfg, H) => (cfg?.position === "top" ? 0 : H - (cfg?.heig
 export function drawTickerThemed(ctx, tk, E, shift) {
   const { T, M } = E;
   if (!tk?.items?.length) return;
+  if (T.skin) { packTicker(ctx, tk, E); return; }
   const cfg = T.tickerCfg || { style: T.tickerStyle || "solid", position: "bottom", height: 60, sep: "dot" };
   const style = cfg.style || "solid";
   const H = cfg.height || 60;
@@ -545,6 +549,7 @@ export function drawClockThemed(ctx, T, E) {
   const hm = c.seconds ? `${pad2(p.h)}:${pad2(p.m)}:${pad2(p.s)}` : clockText(now);
   const pos = c.pos || "tr";
   const below = pos === "tl" && E.headerOn ? 100 : 0;
+  if (T.skin) { packChip(ctx, E, hm, (w, h) => cornerOf(pos, w, h, E, { below })); return; }
   if (c.style === "minimal") {
     const f = D(T, 54); const w = E.M(hm, f) + 20; const { x, y } = cornerOf(pos, w, 70, E, { below });
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 10;
@@ -589,6 +594,7 @@ export function drawLiveBug(ctx, T, E, on = null) {
   const clockSame = (T.clock?.pos || "tr") === pos && T.clock?.style !== "off";
   const below = (pos === "tl" && E.headerOn ? 100 : 0) + (clockSame ? 90 : 0);
   const blink = 0.5 + 0.5 * Math.sin((E.now / 1000) * Math.PI * 2);
+  if (T.skin) { packChip(ctx, E, lb.text || "CANLI", (cw, ch) => { const c = cornerOf(pos, cw, ch, E, { below: below - (clockSame ? 90 : 0) }); const s = clockSame ? E.M("00:00", packOf(T).S.D(42)) + 64 : 0; return { x: c.x + (/l$/.test(pos) ? s : -s), y: c.y + (clockSame ? 7 : 0) }; }, { live: true, blink }); return; }
   const w = tw + 56; const h = 44;
   const { x, y } = cornerOf(pos, w, h, E, { below });
   const dot = (cx, cy, col) => { ctx.save(); ctx.globalAlpha *= lb.style === "blink" ? 0.3 + 0.7 * blink : 1; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.fill(); ctx.restore(); };
@@ -671,7 +677,8 @@ export function drawTitleCard(ctx, t, E) {
   if (it.kind === "countdown") big = countdownText(it.target, Date.now());
   if (it.kind === "break") big = clockText(Date.now());
   const head = it.kind === "countdown" || it.kind === "break" ? title : "";
-  switch (style) {
+  if (T.skin && !it.style) { const cap = (s) => String(s || ""); packTitle(ctx, { head: it.kind === "countdown" || it.kind === "break" ? cap(it.title) : "", big: it.kind === "countdown" || it.kind === "break" ? big : cap(it.title), sub, low: it.kind === "social" }, E); }
+  else switch (style) {
     case "left": {
       ctx.fillStyle = acc; ctx.fillRect(140, H * 0.3, 14, H * 0.4);
       if (head) drawText(ctx, head, 190, H * 0.33, { font: F(34, 800), color: acc, spacing: 3 });

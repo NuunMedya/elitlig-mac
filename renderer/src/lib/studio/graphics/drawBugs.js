@@ -30,7 +30,7 @@ const bugImages = (E, snap) => ({ logo: E.B.logoPosition === "off" ? null : E.im
 
 export function drawPremier(ctx, E, snap) {
   return drawScoreBug(ctx, bugState(snap, E.now), {
-    x: BUG.left, y: BUG.top, scale: E.B.fontScale, images: bugImages(E, snap),
+    x: BUG.left, y: BUG.top, scale: E.B.fontScale * (snap.package ? 1.28 : 1), images: bugImages(E, snap),
     colors: bugColors(E.B), family: E.B.fontFamily, logoScale: E.B.logoScale, measure: E.M, radiusK: E.P.radiusK,
   });
 }

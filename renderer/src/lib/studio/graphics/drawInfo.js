@@ -4,6 +4,7 @@
 //   snapshot.info = { card, corner, since, until }      card: infoCards.js çıktısı
 import { drawAvatar, drawContain, drawCover, drawText, fitText, initialsOf, roundRect } from "./canvas";
 import { tile } from "./drawBugsNew";
+import { drawMark, markOn } from "./drawMark";
 import { plate, shape } from "./drawThemes";
 import { airing, easeOut, inkOn, skinOf } from "./themes";
 
@@ -53,7 +54,7 @@ export function infoBox(card, W, H, corner = "tr", lift = 0) {
   const h = HEAD + infoBodyH(card);
   const left = corner === "tl" || corner === "bl";
   const top = corner === "tr" || corner === "tl";
-  return { x: left ? 60 : W - 60 - W0, y: top ? (left ? 172 : 50) : H - 56 - lift - h, w: W0, h };
+  return { x: left ? 60 : W - 60 - W0, y: top ? (left ? 212 : 76) : H - 56 - lift - h, w: W0, h };
 }
 export const infoVisible = (info, now) => Boolean(info?.card && now >= (info.since || 0) && (!info.until || now < info.until));
 
@@ -324,31 +325,32 @@ function frame(ctx, E, S, card, b) {
   ctx.restore();
   const tf = D(S, 31);
   const sf = S.F(16, 600);
+  const rw = markOn(E) && how !== "center" ? 72 : 0; // logonun yeri
   const cy = y + 32;
   const sub = card.sub ? fitText(card.sub, 220, sf, E.M) : "";
   const sw = sub ? E.M(sub, sf) : 0;
   const title = (tx, room, color, align = "left") => drawText(ctx, fitText(card.title, room, tf, E.M), tx, cy, { font: tf, color, align });
-  const right = (color, rx = x + w - 22) => sub && drawText(ctx, sub, rx, cy + 1, { font: sf, color, align: "right" });
+  const right = (color, rx = x + w - 22 - rw) => sub && drawText(ctx, sub, rx, cy + 1, { font: sf, color, align: "right" });
   switch (how) {
     case "fill":
       ctx.save(); shape(ctx, x, y, w, h, S); ctx.clip(); ctx.fillStyle = S.strong; ctx.fillRect(x, y, w, HEAD - 6); ctx.restore();
-      title(x + 22, w - 60 - sw, inkOn(S.strong)); right(inkOn(S.strong)); break;
+      title(x + 22, w - 60 - sw - rw, inkOn(S.strong)); right(inkOn(S.strong)); break;
     case "pill": {
-      const pw = Math.min(w - (sw ? sw + 50 : 0), E.M(card.title, tf) + 52);
+      const pw = Math.min(w - rw - (sw ? sw + 50 : 0), E.M(card.title, tf) + 52);
       plate(ctx, x, y + 6, pw, 48, S, { r: 24 });
       drawText(ctx, fitText(card.title, pw - 44, tf, E.M), x + 26, y + 31, { font: tf, color: S.text });
-      if (sub) { plate(ctx, x + w - sw - 36, y + 10, sw + 36, 40, S, { r: 20, shadow: false }); drawText(ctx, sub, x + w - 18, y + 31, { font: sf, color: S.text, align: "right" }); }
+      if (sub) { plate(ctx, x + w - rw - sw - 36, y + 10, sw + 36, 40, S, { r: 20, shadow: false }); drawText(ctx, sub, x + w - rw - 18, y + 31, { font: sf, color: S.text, align: "right" }); }
       break;
     }
     case "slant": {
-      const tw = Math.min(w * 0.72, E.M(card.title, tf) + 64);
+      const tw = Math.min(w * (rw ? 0.66 : 0.72), E.M(card.title, tf) + 64);
       const cut = (x0, x1, col) => { ctx.beginPath(); ctx.moveTo(x0 + 12, y + 2); ctx.lineTo(x1 + 12, y + 2); ctx.lineTo(x1 - 6, y + HEAD - 6); ctx.lineTo(x0 - 6, y + HEAD - 6); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); };
       if (sub) { cut(x + tw - 14, x + w - 12, S.deep); }
       cut(x + 6, x + tw, S.strong); cut(x - 6, x + 6, S.accent);
       title(x + 34, tw - 54, inkOn(S.strong)); right("#fff"); break;
     }
     case "tab": {
-      const tw = Math.min(w - 20, E.M(card.title, tf) + (sw ? sw + 28 : 0) + 48);
+      const tw = Math.min(w - 20 - rw, E.M(card.title, tf) + (sw ? sw + 28 : 0) + 48);
       plate(ctx, x - 12, y + 4, tw, HEAD + 10, S, { fill: S.strong, border: null, r: [S.r, S.r, 0, 0] });
       plate(ctx, x, y + top, w, h - top, S, { shadow: false });
       const t = fitText(card.title, tw - 48 - (sw ? sw + 28 : 0), tf, E.M);
@@ -361,20 +363,21 @@ function frame(ctx, E, S, card, b) {
       if (sub) drawText(ctx, sub, x + w / 2, y + 56, { font: S.F(14, 600), color: S.sub, align: "center" });
       break;
     case "glow":
-      title(x + 22, w - 60 - sw, S.text); right(S.sub);
+      title(x + 22, w - 60 - sw - rw, S.text); right(S.sub);
       ctx.save(); ctx.shadowColor = S.accent; ctx.shadowBlur = 12; ctx.fillStyle = S.accent; ctx.fillRect(x + 22, y + 57, 74, 3.5); ctx.restore(); break;
     case "rule":
-      title(x + 20, w - 60 - sw, S.text); right(S.sub);
+      title(x + 20, w - 60 - sw - rw, S.text); right(S.sub);
       ctx.fillStyle = S.line; ctx.fillRect(x + 20, y + 59, w - 40, 2); ctx.fillStyle = S.accent; ctx.fillRect(x + 20, y + 57, 96, 5); break;
     case "board":
       ctx.save(); shape(ctx, x, y, w, h, S); ctx.clip(); ctx.fillStyle = S.body2; ctx.fillRect(x, y, w, HEAD - 8); ctx.fillStyle = S.accent; ctx.fillRect(x, y + HEAD - 8, w, 3); ctx.restore();
-      drawText(ctx, fitText(card.title, w - 60 - sw, tf, E.M), x + 22, y + 31, { font: tf, color: S.digit }); right(S.sub); break;
+      drawText(ctx, fitText(card.title, w - 60 - sw - rw, tf, E.M), x + 22, y + 31, { font: tf, color: S.digit }); right(S.sub); break;
     default: {
       ctx.save(); shape(ctx, x, y, w, h, S); ctx.clip();
       const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, S.strong); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(x, y, w, HEAD - 6); ctx.restore();
-      title(x + 22, w - 60 - sw, S.text); right(S.sub);
+      title(x + 22, w - 60 - sw - rw, S.text); right(S.sub);
     }
   }
+  if (how === "center") drawMark(ctx, E, S, x + w / 2, y - 36, 34); else drawMark(ctx, E, S, x + w - 38, y + 24, how === "fill" ? 36 : 35);
 }
 
 export function drawInfoCard(ctx, E, snap, theme, { lift = 0 } = {}) {

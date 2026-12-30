@@ -14,6 +14,7 @@ import PanelBody from "./Panels";
 import Prep from "./Prep";
 import Search from "./Search";
 import { quickView } from "./quick";
+import QuickMenu from "./QuickMenu";
 import { MAX_BAND, PANELS, STAGES, moveQuick, panelDef, panelForSection, putPanel, quickRows, removePanel, removeQuick, sideOf, stageFor, stageHeight } from "./shellModel";
 
 function Elapsed({ since }) { useSecondNow(true); return <span className="sh-num">{durationText(Date.now() - (since || Date.now()))}</span>; }
@@ -40,7 +41,7 @@ function TopBar({ ui, sh, stage, setStage, onSearch }) {
 }
 
 /* ───────── ekranlar ───────── */
-const TRANS = [["fade", "Yumuşak"], ["cut", "Kes"], ["stinger", "Logo"]];
+const TRANS = [["fade", "Yumuşak"], ["cut", "Kes"], ["paket", "Logo"]];
 function Take({ ui }) {
   const T = ui.ctx.transition;
   const kbd = ui.ctx.hints && ui.takeKey;
@@ -83,7 +84,7 @@ function Quick({ ui, sh, dnd, onAdd, rows }) {
     e.preventDefault();
   };
   return (
-    <section className="sh-quick" aria-label="Hızlı düğmeler" style={{ gridTemplateColumns: `repeat(${Math.ceil(n / rows)}, minmax(0, 1fr))` }}>
+    <section className="sh-quick" aria-label="Hızlı düğmeler" style={{ gridTemplateColumns: `repeat(${Math.ceil(n / rows)}, minmax(0, 1fr))`, minHeight: rows * 52 - 6 }}>
       {list.map(([k, view]) => {
         const v = view || { label: "Silinmiş", icon: "ban" };
         if (editing) {
@@ -95,6 +96,7 @@ function Quick({ ui, sh, dnd, onAdd, rows }) {
             </div>
           );
         }
+        if (v.menu) return <QuickMenu key={k} view={v} hints={ui.ctx.hints} />;
         return (
           <button key={k} type="button" disabled={Boolean(v.off)} title={v.off || undefined} aria-pressed={v.on == null ? undefined : Boolean(v.on)} className={`sh-q ${v.warn ? "is-warn" : v.on ? "is-on" : ""}`} onClick={v.run}>
             <span className="sh-q__h"><Icon name={v.icon} size={18} />{v.kbd && ui.ctx.hints && <kbd>{v.kbd}</kbd>}</span><span>{v.label}</span>

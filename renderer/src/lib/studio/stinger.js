@@ -9,6 +9,8 @@
 // stingerState(p) saf zaman çizelgesidir (birim testli); drawStinger yalnız
 // bu değerleri boyar.
 
+import { drawPackStinger, isPackStinger, packState } from "./stingerPack";
+
 export const STINGER_MS = 900;
 /** Şeridin ekranı tam örttüğü aralık (değişim tam ortada). */
 export const STINGER_COVER = Object.freeze({ inEnd: 0.42, outStart: 0.58, switchAt: 0.5 });
@@ -189,6 +191,16 @@ const easeOutBackK = (t, k = 1.7) => 1 + (k + 1) * (t - 1) ** 3 + k * (t - 1) **
 
 /** Yeni geçişlerin anahtarları (transitions.js listesine eklenir). */
 export const STINGER_STYLES = [
+  { key: "paket", label: "Grafik paketinin logosu", ms: 1300 },
+  { key: "yildiz", label: "Logo · Yıldız", ms: 1300 },
+  { key: "perde", label: "Logo · Altın kalkan", ms: 1400 },
+  { key: "tunel", label: "Logo · Neon tünel", ms: 1300 },
+  { key: "bayrak", label: "Logo · Dalgalanan bayrak", ms: 1300 },
+  { key: "blok", label: "Logo · Renk blokları", ms: 1200 },
+  { key: "projektor", label: "Logo · Projektörler", ms: 1200 },
+  { key: "ampul", label: "Logo · Ampul tabela", ms: 1400 },
+  { key: "mercek", label: "Logo · Cam mercek", ms: 1300 },
+  { key: "saha", label: "Logo · Saha", ms: 1300 },
   { key: "stinger", label: "Marka logosu (klasik)", ms: STINGER_MS },
   { key: "sweep", label: "Logo · Işık süpürmesi", ms: 1300 },
   { key: "panels", label: "Logo · Panel kayması", ms: 1250 },
@@ -336,6 +348,7 @@ export function shardsState(p, W = 1920, H = 1080) {
 
 /** Herhangi bir geçiş stilinin p anında ekranı örtme oranı (0…1). */
 export function stingerCoverage(kind, p) {
+  if (isPackStinger(kind)) return packState(p).cover;
   if (kind === "sweep") return sweepState(p).cover;
   if (kind === "panels") return panelsState(p).cover;
   if (kind === "iris") return irisState(p).cover;
@@ -695,6 +708,7 @@ function drawShards(ctx, W, H, p, logo, pal) {
  */
 export function drawStingerKind(ctx, W, H, kind, p, logo, branding) {
   const pal = stingerPalette(branding);
+  if (isPackStinger(kind)) return drawPackStinger(ctx, W, H, kind, p, logo, branding);
   if (kind === "sweep") return drawSweep(ctx, W, H, p, logo, pal);
   if (kind === "panels") return drawPanels(ctx, W, H, p, logo, pal);
   if (kind === "iris") return drawIris(ctx, W, H, p, logo, pal);

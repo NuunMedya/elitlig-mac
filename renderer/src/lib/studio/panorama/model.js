@@ -687,7 +687,9 @@ export function normalizePanoramaState(s) {
     previewId: typeof s?.previewId === "string" ? s.previewId : null,
     templateKey: typeof s?.templateKey === "string" ? s.templateKey : null,
     // Marka profili (brands.js; hazır temalar "th_<tema>"), kullanıcı düzenleri, etkin hazır ayar.
-    brandId: typeof s?.brandId === "string" && s.brandId ? s.brandId.slice(0, 40) : `th_${themeOf(s?.theme).key}`,
+    // 2.41: görünüm = grafik paketi. Eski varsayılan (th_mor) bir kez yeni klasiğe geçer; seçilmiş başka tema korunur.
+    look: 2,
+    brandId: typeof s?.brandId === "string" && s.brandId && (s.look === 2 || s.brandId !== "th_mor") ? s.brandId.slice(0, 40) : s?.look !== 2 && s?.theme && s.theme !== "mor" ? `th_${themeOf(s.theme).key}` : "th_pk_klasik",
     customLayouts: (Array.isArray(s?.customLayouts) ? s.customLayouts : []).map(normalizeCustomLayout).filter(Boolean).slice(0, 40),
     presetId: typeof s?.presetId === "string" ? s.presetId.slice(0, 40) : null,
     // Panorama rejisi: yazı bantları ve grafikler, medya kutusu, reji ayarları (geçiş, butonlar, kısayollar).

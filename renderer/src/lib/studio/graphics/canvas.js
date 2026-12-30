@@ -66,8 +66,10 @@ export function wrapLines(text, maxW, font, measure, maxLines = 2, spacing = 0) 
 
 /** Yazıyı (isteğe bağlı harf aralığıyla, harf harf) çizer. */
 export function drawText(ctx, text, x, y, { font, color, align = "left", spacing = 0, baseline = "middle", alpha = 1 } = {}) {
-  const t = String(text ?? "");
+  let t = String(text ?? "");
   if (!t) return;
+  // Bebas Neue yalnız büyük harflidir ve "i"yi noktasız çizer: Türkçe büyük harfe çevrilir.
+  if (typeof font === "string" && font.includes("Bebas Neue")) t = t.toLocaleUpperCase("tr");
   ctx.font = font;
   ctx.fillStyle = color;
   ctx.textBaseline = baseline;

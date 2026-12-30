@@ -32,6 +32,13 @@ export const themesOf = (skin) => Object.fromEntries(THEME_ELEMENTS.map((e) => [
 
 loadStudioFonts();
 
+const one = (name) => `"${name}", ${COND}`;
+/** Paketin manşet yazı tipi (hepsi uygulamayla gelir). Boy katsayısı, dar yazıya göre aynı yeri kaplatır. */
+const DISPLAY = Object.freeze({
+  klasik: [one("Montserrat"), "800", 0.72], cam: [one("Poppins"), "600", 0.96], blok: [one("Archivo Black"), "400", 0.66], cizgi: [one("Exo 2"), "700", 0.84],
+  arena: [COND, "italic 800", 1.04], kesik: [one("DM Serif Display"), "400", 0.86], neon: [one("Rajdhani"), "700", 1.34], tabela: [one("Bebas Neue"), "400", 1.06], katman: [one("Anton"), "400", 0.86],
+});
+
 /** Temanın çizim değerleri: gövde, yazı, çizgi, köşe, eğim, yazı tipi. */
 export function skinOf(key, B) {
   const P = B?.palette || {};
@@ -41,17 +48,22 @@ export function skinOf(key, B) {
   const deep = B?.light ? B.darkBase || "#16181d" : P.p900 || "#1a001a";
   const ink = B?.light ? "#ffffff" : B?.text || "#ffffff";
   const fs = B?.fontScale || 1;
+  // Her paketin kendi yazı tipi: [aile, ağırlık (tek ağırlıklı ailelerde sabit), boy katsayısı].
+  const [DF, DW, DK] = DISPLAY[normalizeTheme(key)] || DISPLAY.arena;
+  const show = (px) => `${DW} ${Math.max(1, px * fs * DK).toFixed(1)}px ${DF}`;
   const face = (family) => (px, weight = 700) => `${weight} ${Math.max(1, px * fs).toFixed(1)}px ${family}`;
-  const base = { key: normalizeTheme(key), accent, strong, deep, ink, home: P.homeBright || "#8a6cf0", away: P.awayBright || "#f5c518", F: face(SANS), D: face(COND), skew: 0, border: null, shadow: "rgba(0,0,0,0.42)" };
+  const dark = (h, k) => { const m = /^#([0-9a-f]{6})$/i.exec(h); return m ? `#${[0, 2, 4].map((i) => Math.round(parseInt(m[1].slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("")}` : h; };
+  const markFill = { kesik: ["#2c2109", deep], neon: ["#1b0b3d", "#070312"], blok: ["#101218", "#101218"], tabela: [deep, "#120903"], cam: [strong, deep], katman: [dark(strong, 0.72), deep] }[normalizeTheme(key)] || [strong, deep];
+  const base = { markFill, key: normalizeTheme(key), accent, strong, deep, ink, home: P.homeBright || "#8a6cf0", away: P.awayBright || "#f5c518", F: face(SANS), D: show, skew: 0, border: null, shadow: "rgba(0,0,0,0.42)" };
   switch (base.key) {
-    case "cam": return { ...base, D: face(SANS), body: rgbaOf(deep, 0.8), body2: rgbaOf(P.p600 && !B?.light ? P.p600 : "#26262f", 0.8), text: "#fff", sub: "rgba(255,255,255,0.74)", line: "rgba(255,255,255,0.14)", border: "rgba(255,255,255,0.22)", r: 20, chip: "rgba(255,255,255,0.12)", chipText: "#fff" };
+    case "cam": return { ...base, body: rgbaOf(deep, 0.8), body2: rgbaOf(P.p600 && !B?.light ? P.p600 : "#26262f", 0.8), text: "#fff", sub: "rgba(255,255,255,0.74)", line: "rgba(255,255,255,0.14)", border: "rgba(255,255,255,0.22)", r: 20, chip: "rgba(255,255,255,0.12)", chipText: "#fff" };
     case "blok": return B?.light === false
       ? { ...base, body: "#16181d", body2: "#22252c", text: "#fff", sub: "rgba(255,255,255,0.78)", line: "rgba(255,255,255,0.18)", r: 4, chip: "#101218", chipText: "#fff", bar: true, dark: true }
       : { ...base, body: "#ffffff", body2: "#eef0f4", text: "#101218", sub: "#4c5160", line: "#d9dce3", r: 4, chip: "#101218", chipText: "#fff", bar: true };
     case "cizgi": return { ...base, body: "rgba(8,8,12,0.58)", body2: "rgba(8,8,12,0.58)", text: "#fff", sub: "rgba(255,255,255,0.8)", line: "rgba(255,255,255,0.3)", r: 0, chip: "rgba(0,0,0,0)", chipText: "#fff", shadow: "rgba(0,0,0,0)" };
     case "arena": return { ...base, body: deep, body2: strong, text: "#fff", sub: "rgba(255,255,255,0.8)", line: "rgba(255,255,255,0.18)", r: 0, chip: strong, chipText: "#fff", skew: 0.22, bar: true };
     case "kesik": return { ...base, body: deep, body2: "rgba(0,0,0,0.35)", text: ink, sub: "rgba(255,255,255,0.8)", line: rgbaOf(accent, 0.42), border: accent, inset: rgbaOf(accent, 0.4), r: 0, cut: 14, chip: accent, chipText: inkOn(accent) };
-    case "neon": return { ...base, D: face(SANS), body: "rgba(8,6,18,0.9)", body2: "rgba(255,255,255,0.06)", text: "#fff", sub: "rgba(255,255,255,0.8)", line: rgbaOf(accent, 0.34), border: accent, glow: accent, r: 10, chip: accent, chipText: inkOn(accent) };
+    case "neon": return { ...base, body: "rgba(8,6,18,0.9)", body2: "rgba(255,255,255,0.06)", text: "#fff", sub: "rgba(255,255,255,0.8)", line: rgbaOf(accent, 0.34), border: accent, glow: accent, r: 10, chip: accent, chipText: inkOn(accent) };
     case "tabela": return { ...base, body: deep, body2: "rgba(255,246,226,0.13)", text: "#fff6e2", sub: "rgba(255,246,226,0.78)", line: "rgba(255,246,226,0.2)", border: "rgba(255,246,226,0.26)", r: 6, chip: "rgba(255,246,226,0.16)", chipText: "#fff6e2", tiles: true, digit: accent };
     case "katman": return { ...base, body: deep, body2: strong, text: ink, sub: "rgba(255,255,255,0.8)", line: "rgba(255,255,255,0.18)", r: 8, chip: strong, chipText: inkOn(strong), ledge: true, bar: true };
     default: return { ...base, F: face(B?.fontFamily || SANS), D: face(B?.fontFamily || SANS), body: P.p800 || deep, body2: deep, text: B?.text || "#fff", sub: P.p200 || "rgba(255,255,255,0.75)", line: P.hairSoft || "rgba(255,255,255,0.12)", r: 14 * (Number.isFinite(P.radiusK) ? P.radiusK : 1), chip: strong, chipText: "#fff" };

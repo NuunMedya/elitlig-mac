@@ -82,7 +82,7 @@ function Screen({ kind }) {
     </figure>
   );
 }
-const TRANS = [["fade", "Yumuşak"], ["cut", "Kes"], ["stinger", "Logo"]];
+const TRANS = [["fade", "Yumuşak"], ["cut", "Kes"], ["paket", "Logo"]];
 function Take() {
   const R = useRegi();
   const cur = transitionKind(R.prefs.transition);
@@ -176,7 +176,7 @@ function Quick({ list, setList, sh, dnd, rows, onAdd }) {
   const n = list.length + (editing ? 1 : 0);
   if (!n) return null;
   return (
-    <section className="sh-quick" aria-label="Hızlı düğmeler" style={{ gridTemplateColumns: `repeat(${Math.ceil(n / rows)}, minmax(0, 1fr))` }}>
+    <section className="sh-quick" aria-label="Hızlı düğmeler" style={{ gridTemplateColumns: `repeat(${Math.ceil(n / rows)}, minmax(0, 1fr))`, minHeight: rows * 52 - 6 }}>
       {list.map((b, i) => {
         const v = buttonView(R, b);
         if (editing) {

@@ -9,7 +9,7 @@
 
 const TH = (key, label, hint, group, p, extra = {}) => ({ key, label, hint, group, palette: { accent2: p.accent, live: "#e11d48", ...p }, ...extra });
 
-export const THEME_GROUPS = Object.freeze([["spor", "Spor ve yayın"], ["koyu", "Koyu ve gece"], ["acik", "Açık ve sade"], ["editoryal", "Editoryal"], ["renkli", "Renkli"]]);
+export const THEME_GROUPS = Object.freeze([["paket", "Grafik paketleri"], ["spor", "Spor ve yayın"], ["koyu", "Koyu ve gece"], ["acik", "Açık ve sade"], ["editoryal", "Editoryal"], ["renkli", "Renkli"]]);
 
 export const THEMES = Object.freeze([
   /* ── tur 2-3'ün temaları (anahtarlar korunur; kayıtlı profiller ve hazır ayarlar çalışır) ── */
@@ -137,6 +137,25 @@ export const THEMES = Object.freeze([
     { primary: "#1e3a8a", secondary: "#0b1437", accent: "#fde047", accent2: "#ffffff", text: "#0b1437", background: "#0b1437", panel: "#ffffff" },
     { fonts: { display: "Oswald", weight: 700, tracking: 0.5 }, header: { style: "bar" }, names: { style: "accent" }, card: { radius: 6, head: "solid" }, frame: { style: "bevel", color: "accent", width: 4, radius: 0 },
       lower: { style: "split" }, ticker: { style: "split", sep: "slash" }, live: { on: true, style: "tag" }, bg: { kind: "split", angle: 70, texture: "diagonal", textureOpacity: 0.08, motion: "beams", motionOpacity: 0.3 }, anim: { in: "wipe", easing: "snappy" } }),
+  /* ── grafik paketleri: maç yayınıyla aynı dokuz görünüm (çizim: drawPack.js) ── */
+  TH("pk_klasik", "Elitlig Klasik", "Elitlig moru, yıldızlı sahne, yuvarlak madalya", "paket", { primary: "#54009c", secondary: "#2a0050", accent: "#b45cff", text: "#ffffff", background: "#300030", panel: "#2b0a35" },
+    { skin: "klasik", card: { radius: 18, shadow: 30 }, fonts: { display: "Montserrat", upper: false }, frame: { style: "line", width: 3, color: "white", radius: 0.03 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "sweep", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
+  TH("pk_kesik", "Turnuva Altın", "Siyah ve altın, kalkan madalya: kupa ve final", "paket", { primary: "#d4a017", secondary: "#2c2109", accent: "#e8c45a", text: "#fff8e6", background: "#1a1407", panel: "#1a1407" },
+    { skin: "kesik", card: { radius: 0, shadow: 30 }, fonts: { display: "DM Serif Display", upper: false }, frame: { style: "double", width: 3, radius: 0.008 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "particles", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
+  TH("pk_neon", "Gece Neon", "Işıklı altıgenler, koyu zemin", "paket", { primary: "#22d3ee", secondary: "#7c3aed", accent: "#22d3ee", text: "#ffffff", background: "#14072e", panel: "#0d0820" },
+    { skin: "neon", card: { radius: 10, shadow: 30 }, fonts: { display: "Rajdhani", upper: false }, frame: { style: "neon", width: 3, radius: 0.03 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "pulse", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
+  TH("pk_blok", "Minimal Beyaz", "Beyaz kart, dolu renk blokları", "paket", { primary: "#e5242f", secondary: "#101218", accent: "#e5242f", text: "#101218", background: "#2b2f36", panel: "#ffffff" },
+    { skin: "blok", card: { radius: 4, shadow: 30 }, fonts: { display: "Archivo Black", upper: false }, frame: { style: "none", width: 3, radius: 0.008 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "none", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
+  TH("pk_arena", "Stadyum TV", "Eğik plakalar, projektör ışığı", "paket", { primary: "#e11d48", secondary: "#0b1527", accent: "#e11d48", text: "#ffffff", background: "#0b1527", panel: "#0b1527" },
+    { skin: "arena", card: { radius: 0, shadow: 30 }, fonts: { display: "Barlow Condensed", upper: false }, frame: { style: "bevel", width: 3, radius: 0.008 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "beams", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
+  TH("pk_tabela", "Retro (paket)", "Ampullü stadyum tabelası", "paket", { primary: "#f97316", secondary: "#2b1709", accent: "#fb923c", text: "#fff4e0", background: "#2b1709", panel: "#1c0f06" },
+    { skin: "tabela", card: { radius: 6, shadow: 30 }, fonts: { display: "Bebas Neue", upper: false }, frame: { style: "line", width: 3, radius: 0.008 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "none", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
+  TH("pk_cam", "Kurumsal Mavi", "Saydam kapsüller, cam mercek", "paket", { primary: "#0a6cff", secondary: "#001a3d", accent: "#7dd3fc", text: "#ffffff", background: "#001a3d", panel: "#04213f" },
+    { skin: "cam", card: { radius: 26, shadow: 30 }, fonts: { display: "Poppins", upper: false }, frame: { style: "glass", width: 3, color: "white", radius: 0.03 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "bokeh", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
+  TH("pk_cizgi", "Sade Çizgi", "Saha çizgileri, kutusuz yazı", "paket", { primary: "#2dd4a7", secondary: "#0f1a17", accent: "#2dd4a7", text: "#ffffff", background: "#0f1a17", panel: "#0f1a17" },
+    { skin: "cizgi", card: { radius: 0, shadow: 30 }, fonts: { display: "Exo 2", upper: false }, frame: { style: "line", width: 3, radius: 0.008 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "none", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
+  TH("pk_katman", "Bayrak", "Dalgalanan bayrak, yıldız madalya", "paket", { primary: "#8a3fe0", secondary: "#1b1b2f", accent: "#b884f5", text: "#ffffff", background: "#1b1b2f", panel: "#1b1b2f" },
+    { skin: "katman", card: { radius: 8, shadow: 30 }, fonts: { display: "Anton", upper: false }, frame: { style: "line", width: 3, color: "white", radius: 0.008 }, lower: { y: 170 }, clock: { style: "minimal" }, bg: { motion: "none", motionOpacity: 0.3, vignette: 0 }, live: { on: true, style: "pill", pos: "tr" }, anim: { in: "wipe", easing: "snappy" } }),
 ]);
 
 export const themeByKey = (k) => THEMES.find((t) => t.key === k) || THEMES[0];

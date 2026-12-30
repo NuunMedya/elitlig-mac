@@ -8,13 +8,16 @@ import { COND, SANS } from "../fonts";
 
 export let FS = SANS;
 export let FCS = COND;
-export function setDrawFonts(sans, cond) { FS = sans || SANS; FCS = cond || COND; }
+let CW = null; let CK = 1;
+/** Tek ağırlıklı manşet yazıları (paketler): sahte kalınlaştırma yapılmasın, boy dar yazıya denk olsun. */
+const ONE_WEIGHT = [["Archivo Black", 400, 0.72], ["DM Serif Display", 400, 0.9], ["Bebas Neue", 400, 1.04], ["Anton", 400, 0.86], ["Rajdhani", 700, 1.16], ["Poppins", 600, 0.84], ["Montserrat", 800, 0.78], ["Exo 2", 700, 0.86]];
+export function setDrawFonts(sans, cond, pack = false) { FS = sans || SANS; FCS = cond || COND; const o = pack ? ONE_WEIGHT.find(([n]) => FCS.startsWith(`"${n}"`)) : null; CW = o ? o[1] : null; CK = o ? o[2] : 1; }
 
 export const STAGE_W = 1920;
 
 export const F = (px, w = 700) => `${w} ${Math.max(1, px).toFixed(1)}px ${FS}`;
 
-export const FC = (px, w = 800) => `${w} ${Math.max(1, px).toFixed(1)}px ${FCS}`;
+export const FC = (px, w = 800) => `${CW || w} ${Math.max(1, px * CK).toFixed(1)}px ${FCS}`;
 
 export const img = (u) => (u ? getImage(u) : null);
 

@@ -5,6 +5,13 @@ import { brandTokens } from "../../../../lib/studio/panorama/brands";
 import { buildPanoramaSnapshot, makeCard, normalizeAngle, sceneBoxes } from "../../../../lib/studio/panorama/model";
 import { drawPanorama } from "../../../../lib/studio/panorama/draw";
 import { paintBackground } from "../../../../lib/studio/panorama/drawTheme";
+import { putImage } from "../../../../lib/studio/graphics/images";
+import logoInline from "../../../../assets/elitlig-beyaz.png?inline";
+
+/** Örneklerdeki Elitlig logosu (paket görünümlerinin madalyası) hazır olunca çözülür. */
+let logoP = null;
+export const demoLogoReady = () => { logoP ||= new Promise((ok) => { const im = new Image(); im.onload = () => { putImage(logoInline, im); ok(); }; im.onerror = ok; im.src = logoInline; }); return logoP; };
+export { logoInline as demoLogo };
 
 const DEMO_SOURCES = [{ id: "c1", kind: "camera", name: "Sunucu · Ayşe Demir" }, { id: "c2", kind: "camera", name: "Konuk · Mert Kaya" }];
 const DEMO_ANGLE = normalizeAngle({ id: "demo", layout: "duoCard", slots: ["c1", "c2"], names: true });
@@ -25,7 +32,7 @@ const DEMO_DATA = {
 export function demoSnapshot(brand, { lower = true, live = true } = {}) {
   const snap = buildPanoramaSnapshot({
     brand, angles: [DEMO_ANGLE], sources: DEMO_SOURCES, card: makeCard("standings", { id: "demo_card", sec: 600 }), cardSince: 1, data: DEMO_DATA,
-    ticker: { on: true, sources: ["results", "news"], label: "", speed: 120 }, title: "ELİTLİG PANORAMA",
+    ticker: { on: true, sources: ["results", "news"], label: "", speed: 120 }, title: "Elitlig Panorama", logoUrl: logoInline,
     gfx: { lowers: [{ id: "d1", kind: "name", title: "Ayşe Demir", subtitle: "Elitlig Panorama sunucusu", kicker: "SUNUCU" }], titles: [], lowerOn: lower ? { id: "d1", at: 1 } : null, live },
   });
   return snap;

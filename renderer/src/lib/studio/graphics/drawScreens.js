@@ -2,6 +2,7 @@
 // Dört dizilim (themes.js · screen): panel (ortada kutu), band (boydan boya), lower (altta geniş bant), board (tabela).
 import { drawContain, drawText, fitText, initialsOf } from "./canvas";
 import { tile } from "./drawBugsNew";
+import { drawMark, markOn } from "./drawMark";
 import { plate, shape } from "./drawThemes";
 import { inkOn, skinOf, themeOf } from "./themes";
 
@@ -64,8 +65,8 @@ function metaRow(ctx, E, S, meta, x, y, w, { color = S.text, sub = S.sub } = {})
   meta.forEach(([l, v], i) => {
     const cx = x + cw * i + cw / 2;
     if (i) { ctx.fillStyle = S.line; ctx.fillRect(x + cw * i, y - 26, 1.5, 58); }
-    drawText(ctx, l, cx, y - 14, { font: S.F(17, 600), color: sub, align: "center" });
-    drawText(ctx, fitText(v || "–", cw - 30, S.F(25, 700), E.M), cx, y + 19, { font: S.F(25, 700), color, align: "center" });
+    drawText(ctx, l, cx, y - 14, { font: S.F(19, 600), color: sub, align: "center" });
+    drawText(ctx, fitText(v || "–", cw - 30, S.F(28, 700), E.M), cx, y + 19, { font: S.F(28, 700), color, align: "center" });
   });
 }
 const scoreInk = (S) => (S.key === "neon" || S.key === "kesik" ? S.accent : S.text);
@@ -84,12 +85,13 @@ const LAYOUT = {
     const hc = solid ? inkOn(solid) : S.text;
     drawText(ctx, M.title, 48, head / 2 + 2, { font: S.D(thinOf(S) ? 32 : 46, 800), color: hc });
     if (M.league) drawText(ctx, fitText(M.league, 600, S.F(21, 600), E.M), w - 48, head / 2 + 2, { font: S.F(21, 600), color: hc, align: "right" });
+    drawMark(ctx, E, S, w / 2, 26, 64, { still: true });
     const mid = head + 128;
     const col = 240;
     crest(ctx, E, S, snap.logos.home, m.homeName, col - 64, mid - 96, 128, S.text);
     crest(ctx, E, S, snap.logos.away, m.awayName, w - col - 64, mid - 96, 128, S.text);
     const f = S.D(thinOf(S) ? 116 : 150, 800);
-    if (M.pre) drawText(ctx, M.center[0], w / 2, mid + 6, { font: f, color: scoreInk(S), align: "center" });
+    if (M.pre) drawText(ctx, M.center[0], w / 2, mid + 6, { font: S.key === "klasik" ? S.D(112, 800) : f, color: scoreInk(S), align: "center" });
     else {
       M.center.forEach((v, i) => drawText(ctx, v, w / 2 + (i ? 86 : -86), mid + 6, { font: f, color: scoreInk(S), align: "center" }));
       ctx.fillStyle = S.sub; ctx.fillRect(w / 2 - 14, mid, 28, 6);
@@ -108,7 +110,8 @@ const LAYOUT = {
     const m = snap.match;
     const bh = 300;
     const sk = bh * S.skew;
-    const cw = M.pre ? 440 : 480;
+    const mk = markOn(E);
+    const cw = M.pre ? 440 : mk ? 640 : 480;
     const half = (x0, x1, col, right) => {
       const p = () => { ctx.beginPath(); ctx.moveTo(x0 + (right ? sk / 2 : 0), 60); ctx.lineTo(x1 + (right ? 0 : sk / 2), 60); ctx.lineTo(x1 - (right ? 0 : sk / 2), 60 + bh); ctx.lineTo(x0 - (right ? sk / 2 : 0), 60 + bh); ctx.closePath(); };
       p(); ctx.fillStyle = S.key === "blok" || S.key === "arena" ? col : S.body; ctx.fill();
@@ -127,21 +130,22 @@ const LAYOUT = {
     const ci = /^#/.test(cfill) ? inkOn(cfill) : S.text;
     const f = S.D(thinOf(S) ? 130 : 178, 800);
     const cy = 60 + bh / 2 + 8;
-    if (S.tiles && !M.pre) M.center.forEach((v, i) => tile(ctx, S, w / 2 + (i ? 14 : -184), 60 + 52, 170, bh - 104, v, f));
+    if (S.tiles && !M.pre) M.center.forEach((v, i) => tile(ctx, S, w / 2 + (i ? (mk ? 112 : 14) : mk ? -282 : -184), 60 + 52, 170, bh - 104, v, f));
     else if (M.pre) drawText(ctx, M.center[0], w / 2, cy, { font: S.D(thinOf(S) ? 108 : 146, 800), color: ci, align: "center" });
-    else { M.center.forEach((v, i) => drawText(ctx, v, w / 2 + (i ? 112 : -112), cy, { font: f, color: ci, align: "center" })); ctx.fillStyle = ci; ctx.fillRect(w / 2 - 16, cy - 8, 32, 6); }
+    else { M.center.forEach((v, i) => drawText(ctx, v, w / 2 + (i ? 1 : -1) * (mk ? 200 : 112), cy, { font: f, color: ci, align: "center" })); if (!mk) { ctx.fillStyle = ci; ctx.fillRect(w / 2 - 16, cy - 8, 32, 6); } }
     // Başlık sekmesi
     const tf = S.D(thinOf(S) ? 30 : 42, 800);
     const tw = E.M(M.title, tf) + 80;
     const tFill = S.key === "kesik" ? S.deep : S.strong;
     plate(ctx, w / 2 - tw / 2, 24, tw, 62, { ...S, cut: S.cut ? 10 : 0 }, { fill: tFill, r: Math.min(12, S.r), shadow: false, border: null });
     drawText(ctx, M.title, w / 2, 57, { font: tf, color: inkOn(tFill), align: "center" });
+    if (M.pre) drawMark(ctx, E, S, w / 2, -34, 62, { still: true }); else drawMark(ctx, E, S, w / 2, cy, 88, { still: true });
     const tc = (col) => (S.key === "blok" ? inkOn(col) : S.text);
     [["home", S.home, 0], ["away", S.away, 1]].forEach(([side, col, r]) => {
       const name = r ? m.awayName : m.homeName;
       const d = 170;
       crest(ctx, E, S, snap.logos[side], name, r ? w - 70 - d : 70, 60 + (bh - d) / 2, d, tc(col));
-      teamName(ctx, E, S, name, r ? w - 280 : 280, 60 + bh / 2 + 3, w / 2 - cw / 2 - 280 - 50 - sk / 2, [70, 60, 50, 42, 36], tc(col), r ? "right" : "left");
+      teamName(ctx, E, S, name, r ? w - 280 : 280, 60 + bh / 2 + 3, w / 2 - cw / 2 - 280 - 50 - sk / 2, [70, 60, 50, 42, 36, 31], tc(col), r ? "right" : "left");
     });
     // Alt şerit
     const y = 60 + bh + 14;
@@ -167,7 +171,7 @@ const LAYOUT = {
       plate(ctx, 40, 8, E.M(M.title, f0) + 56, 58, { ...S, cut: 0 }, { fill: S.strong, r: [Math.min(8, S.r), Math.min(8, S.r), 0, 0], shadow: false, border: null });
       ctx.save(); shape(ctx, 0, top, w, row, S, S.r); ctx.clip();
       ctx.fillStyle = S.home; ctx.fillRect(0, top + row - 8, w / 2, 8); ctx.fillStyle = S.away; ctx.fillRect(w / 2, top + row - 8, w / 2, 8);
-      if (S.key === "katman" || S.key === "arena") { ctx.fillStyle = "#fff"; ctx.beginPath(); const d = row * S.skew; ctx.moveTo(w / 2 - 150 + d / 2, top); ctx.lineTo(w / 2 + 150 + d / 2, top); ctx.lineTo(w / 2 + 150 - d / 2, top + row); ctx.lineTo(w / 2 - 150 - d / 2, top + row); ctx.closePath(); ctx.fill(); }
+      if (S.key === "katman" || S.key === "arena") { ctx.fillStyle = "#fff"; ctx.beginPath(); const d = row * S.skew; const q = markOn(E) && !M.pre ? 210 : 150; ctx.moveTo(w / 2 - q + d / 2, top); ctx.lineTo(w / 2 + q + d / 2, top); ctx.lineTo(w / 2 + q - d / 2, top + row); ctx.lineTo(w / 2 - q - d / 2, top + row); ctx.closePath(); ctx.fill(); }
       ctx.restore();
     }
     const white = S.key === "katman" || S.key === "arena";
@@ -176,13 +180,15 @@ const LAYOUT = {
     const pad = 44 + row * S.skew;
     crest(ctx, E, S, snap.logos.home, m.homeName, pad, mid - 48, 92, S.text);
     crest(ctx, E, S, snap.logos.away, m.awayName, w - pad - 92, mid - 48, 92, S.text);
-    const room = w / 2 - 190 - pad - 116;
+    const mk = markOn(E);
+    const room = w / 2 - (mk ? 245 : 190) - pad - 116;
     teamName(ctx, E, S, m.homeName, pad + 116, mid - 2, room, [58, 50, 42, 36], S.text);
     teamName(ctx, E, S, m.awayName, w - pad - 116, mid - 2, room, [58, 50, 42, 36], S.text, "right");
     const f = S.D(thinOf(S) ? 78 : 106, 800);
     const col = white ? "#101218" : scoreInk(S);
     if (M.pre) drawText(ctx, M.center[0], w / 2, mid, { font: f, color: col, align: "center" });
-    else { M.center.forEach((v, i) => drawText(ctx, v, w / 2 + (i ? 74 : -74), mid, { font: f, color: col, align: "center" })); ctx.fillStyle = white ? "#7a7f8a" : S.sub; ctx.fillRect(w / 2 - 11, mid - 4, 22, 5); }
+    else { M.center.forEach((v, i) => drawText(ctx, v, w / 2 + (i ? 1 : -1) * (mk ? 138 : 74), mid, { font: f, color: col, align: "center" })); if (!mk) { ctx.fillStyle = white ? "#7a7f8a" : S.sub; ctx.fillRect(w / 2 - 11, mid - 4, 22, 5); } }
+    if (M.pre) drawMark(ctx, E, S, w / 2, top - (S.key === "katman" ? 50 : 30), S.key === "katman" ? 42 : 48, { still: true }); else drawMark(ctx, E, S, w / 2, mid - 6, 70, { still: true });
     const y = top + row;
     const o = S.ledge ? { color: S.ink, sub: "rgba(255,255,255,0.8)" } : {};
     if (M.pre) { metaRow(ctx, E, S, M.meta, 40, y + 56, w - 80, o); return; }
@@ -194,6 +200,7 @@ const LAYOUT = {
     const m = snap.match;
     plate(ctx, 0, 0, w, h, S, { r: S.r });
     ctx.strokeStyle = S.line; ctx.lineWidth = 2; ctx.strokeRect(14, 14, w - 28, h - 28);
+    drawMark(ctx, E, S, w / 2, -34, 62, { still: true });
     drawText(ctx, M.title, w / 2, 58, { font: S.D(46, 800), color: S.digit, align: "center" });
     if (M.league) drawText(ctx, fitText(M.league, w - 200, S.F(19, 600), E.M), w / 2, 96, { font: S.F(19, 600), color: S.sub, align: "center" });
     const y = 128;

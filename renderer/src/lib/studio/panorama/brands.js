@@ -154,7 +154,7 @@ export function normalizeBrand(b) {
 
 /** Hazır temalardan salt okunur profiller (kopyalanıp düzenlenir). */
 export const BUILTIN_BRANDS = Object.freeze(THEMES.map((t) => normalizeBrand({ id: `th_${t.key}`, name: t.label, theme: t.key, builtin: true })));
-export const DEFAULT_BRAND_ID = "th_mor";
+export const DEFAULT_BRAND_ID = "th_pk_klasik";
 export function findBrand(list, id) {
   return (list || []).find((b) => b.id === id) || BUILTIN_BRANDS.find((b) => b.id === id) || BUILTIN_BRANDS[0];
 }
@@ -187,8 +187,11 @@ export function brandTokens(brand, override = null) {
   const darkPanel = luminance(P.panel) < 0.2;
   const text = contrast(P.text, P.panel) >= 3 ? P.text : readableOn(P.panel);
   const card = { ...b.card, ...(override && Number.isFinite(Number(override.radius)) ? { radius: clamp(Number(override.radius), 0, 60) } : {}), ...(override && Number.isFinite(Number(override.opacity)) ? { opacity: clamp(Number(override.opacity), 0.3, 1) } : {}) };
+  const th = themeByKey(b.theme);
+  const own = (k) => (P[k] !== th.palette[k] ? P[k] : "");
   return {
     key: b.id,
+    ...(th.skin ? { skin: th.skin, packColors: `${own("background")}|${own("primary")}` } : {}),
     bg: [P.background, P.secondary === P.background ? mix(P.background, P.primary, 0.6) : P.primary === P.background ? P.secondary : mix(P.primary, P.secondary, 0.25)],
     primary: P.primary,
     secondary: P.secondary,

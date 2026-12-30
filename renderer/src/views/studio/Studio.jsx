@@ -383,7 +383,9 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   gRef.current = g;
   // [grafik paketi] tek dokunuşla bütün görünüm; lig varsayılanı; "sonraki geçişte" GEÇİŞ'te uygulanır.
   const pk = usePackageControl({ g, live, setPref, toast });
-  const branding = g?.branding || DEFAULT_BRANDING;
+  const skin = g?.snapshot?.themes?.scorebug || "klasik";
+  // Paketli geçişler paketin biçimini bilsin (karıştırıcı işçisine de bu nesne gider).
+  const branding = useMemo(() => ({ ...(g?.branding || DEFAULT_BRANDING), skin }), [g?.branding, skin]);
   const brandingRef = useRef(branding);
   brandingRef.current = branding;
 
