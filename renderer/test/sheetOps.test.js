@@ -1,6 +1,6 @@
 import { TEMPLATES } from "../src/lib/sheets/sheetTemplates";
 import { createEvaluator } from "../src/lib/sheets/sheetEngine";
-import { mergeWorkbooks, blockFromText, copyBlock, fill, normRange, pasteBlock, renameSheet, shiftAxis, sortRange, styleRange, writeCells } from "../src/lib/sheets/sheetOps";
+import { withSheetIds, mergeWorkbooks, blockFromText, copyBlock, fill, normRange, pasteBlock, renameSheet, shiftAxis, sortRange, styleRange, writeCells } from "../src/lib/sheets/sheetOps";
 import { styleAt } from "../src/lib/sheets/sheetModel";
 
 const book = (cells, name = "Sayfa1") => ({ sheets: [{ name, rows: 20, cols: 10, cells: Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, { v }])), colW: {} }] });
@@ -116,4 +116,18 @@ test("birleştirme: kimliksiz eski dosyada sekme sırası değişse de karşı t
   expect(renamed.sheets.map((x) => [x.name, x.cells.A1.v])).toEqual([["Yeni ad", "uzak"], ["B", "2"]]);
   const deleted = mergeWorkbooks(base, { sheets: [base.sheets[1]] }, { sheets: [base.sheets[0], s("B", "uzak")] });
   expect(deleted.sheets.map((x) => [x.name, x.cells.A1.v])).toEqual([["B", "uzak"]]);
+});
+
+test("kimliksiz eski dosya: yüklenince kimlik alır; ad başka sayfaya geçse de karışmaz", () => {
+  const s = (name, v, id) => ({ ...(id ? { id } : {}), name, rows: 10, cols: 5, cells: { A1: { v } }, colW: {} });
+  const base = withSheetIds({ sheets: [s("A", "1"), s("B", "2")] });
+  expect(withSheetIds({ sheets: [s("A", "1"), s("B", "2")] })).toEqual(base);
+  const [a, b] = base.sheets;
+  // Ben: A silindi, B artık "A" adını taşıyor. Karşı taraf: B'yi düzenledi.
+  const out = mergeWorkbooks(base, { sheets: [{ ...b, name: "A" }] }, { sheets: [a, { ...b, cells: { A1: { v: "uzak" } } }] });
+  expect(out.sheets.map((x) => [x.name, x.cells.A1.v])).toEqual([["A", "uzak"]]);
+  // Cihazda kalan kimliksiz taslak: sıra değişmiş, yeni sayfa eklenmiş.
+  const draft = withSheetIds({ sheets: [s("B", "2"), s("A", "1"), s("Yeni", "3")] }, base);
+  expect(draft.sheets.slice(0, 2).map((x) => x.id)).toEqual([b.id, a.id]);
+  expect([a.id, b.id]).not.toContain(draft.sheets[2].id);
 });

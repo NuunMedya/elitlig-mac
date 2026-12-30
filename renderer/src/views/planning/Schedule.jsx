@@ -365,6 +365,8 @@ export function SlotPanel({ venue, venues, cell, teams, allTeams, leagues, seaso
           <div className="row-gap">
             {fixtureId ? <button type="button" className="btn btn--xs btn--ghost" onClick={() => openSite(`/editor/maclar/${fixtureId}/oncesi`)}><Icon name="external" size={11} /> Fikstür kaydı</button>
               : cell.status === "booked" ? <span className="small text-amber"><Icon name="alert" size={11} /> Fikstüre yazılmadı; saati boşaltıp lig ve sezonla yeniden eşleştirin.</span> : null}
+            {!isPast && actions.holdWeekly && <button type="button" className="btn btn--xs btn--ghost" disabled={busy} onClick={() => actions.holdWeekly(cell)}><Icon name="refresh" size={11} /> Her hafta ayır</button>}
+            {!isPast && cell.home && cell.away && actions.cancelMatch && <button type="button" className="btn btn--xs btn--ghost" disabled={busy} onClick={() => actions.cancelMatch(cell)}><Icon name="x" size={11} /> Maç bozuldu</button>}
             {!isPast && <button type="button" className="btn btn--xs btn--danger-ghost" disabled={busy} onClick={() => actions.releaseSlot(cell)}><Icon name="trash" size={11} /> Saati boşalt</button>}
           </div>
         </section>

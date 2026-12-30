@@ -31,7 +31,7 @@ export const cls = {
 
 export const Dialog = ({ title, onClose, footer, wide = false, children }) => <Modal title={title} onClose={onClose} footer={footer} width={wide ? 760 : 560}><div className="cd-scope">{children}</div></Modal>;
 /** items: [{ label, icon, onClick, danger, disabled }]. */
-export const Menu = ({ label, items, text }) => <MenuButton label={label} text={text} items={items.filter(Boolean).map((item) => ({ ...item, icon: ICONS[item.icon] || item.icon }))} />;
+export const Menu = ({ label, items, text }) => <MenuButton label={label} text={text} {...(text ? { icon: null } : {})} items={items.filter(Boolean).map((item) => ({ ...item, icon: ICONS[item.icon] || item.icon }))} />;
 export const useAsk = () => useConfirm();
 
 export const openUrl = (url) => openExternal(url);

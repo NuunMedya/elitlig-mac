@@ -5,6 +5,7 @@
 // kayıtlarda kayıt ili öne çıkar. Takım kartı (yan panel): profil, iletişim,
 // alışkanlık, önerilen saatler, açık talepler, görüşmeler (düzenlenebilir),
 // notlar, maçlar, müsaitlik.
+import TeamScore from "./calldesk/TeamScore";
 import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "../../components/ui";
 import { request } from "../../api";
@@ -155,7 +156,7 @@ function TeamRow({ row, teams, isNew, editing, onEdit, onSaved, onOpen, onNewCar
 
 const PREFERENCE = { yes: "Bu sahada oynarız", maybe: "Zorda kalırsak", no: "Bize uymaz" };
 
-export function TeamDrawer({ teamId, venues, bookingWindow, busy, refreshKey, actions, onOpenCell, onOpenRequest, onNewCard, onClose, notify }) {
+export function TeamDrawer({ teamId, venues, bookingWindow, busy, refreshKey, actions, onOpenCell, onOpenRequest, onNewCard, onClose, notify, say }) {
   const [summary, setSummary] = useState(null);
   const [calls, setCalls] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -222,6 +223,7 @@ export function TeamDrawer({ teamId, venues, bookingWindow, busy, refreshKey, ac
                   <ul className="pl-facts">{openTasks.map((t) => { const d = dueInfo(t.due_at); return <li key={t.task_id}><Tag>{CARD_KINDS[t.kind]?.single || "Talep"}</Tag> <button type="button" className="link-btn" onClick={() => onOpenRequest(t)}>{t.title}</button> <small className="muted">{t.stage_label}{d.label ? ` · ${d.label}` : ""}</small></li>; })}</ul>
                 </div>
               )}
+              <div className="card"><TeamScore key={team.team_id} teamId={team.team_id} onNotice={say} /></div>
               <Habit habits={summary.habits} />
               {summary.recommended_slots?.length > 0 && (
                 <div className="card">

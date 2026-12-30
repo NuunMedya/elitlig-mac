@@ -14,7 +14,7 @@ import {
   canChart, canPoint, clearDraft, clearRange, closeParens, colName, colorSegments, contains, copyBlock, createBookEvaluator, createCfEvaluator, currentRegion, cycleAbsolute,
   describeRule, duplicateSheet, expandToMerges, fill, fillSeries, filterColors, filterValues, findCells, formatValue, formatWithCode, functionContext, functionMatches,
   getFrozen, guessSumRange, inRect, isError, isFormulaText, isNumeric, isValidEntry, isValidName, jumpEdge, mapStyles, mergeCells, mergeIndex, mergeWorkbooks, moveSheet,
-  newChart, normRange, parseAddr, parseLiteral, parseRange, parseSource, pasteBlock, pivotOverlap, pointArrow, pointBase, pointInsert, pointLive, rangeLabel, rangeText, readDraft,
+  newChart, normRange, parseAddr, parseLiteral, parseRange, parseSource, pasteBlock, pivotOverlap, pointArrow, pointBase, pointInsert, pointLive, rangeLabel, rangeText, readDraft, withSheetIds,
   readSheetFile, removeCfRules, removeDuplicateRows, removeName, renameSheet, replaceCells, saveDraft, scanRefs, selectionStats, setColWidths, setFilter, setFilterCrit,
   setFrozen, setHidden, setName, setRowHeights, setSheetProps, setValidation, sheetLayout, sheetPrefix, shiftAxis, shiftFormula, signatureParts, sortRange, splitColumn,
   styleAt, styleRange, toCsvText, trackSave, uniqueSheetName, unmergeCells, usedBounds, validationAt, validationItems, waitForSave, wordAt, workbookToXlsx, workbooksDiffer,
@@ -135,7 +135,7 @@ export default function SheetWorkspace({ id, onClose, full = false, toggleFull =
 
   const adopt = useCallback((item) => {
     const { data, ...rest } = item;
-    const server = data?.sheets?.length ? data : { sheets: [blankSheet()] };
+    const server = data?.sheets?.length ? withSheetIds(data) : { sheets: [blankSheet()] };
     sizeOf.left = 0;
     base.current = server;
     version.current = rest.version ?? null;
@@ -162,6 +162,7 @@ export default function SheetWorkspace({ id, onClose, full = false, toggleFull =
       setSaveState("saved");
       if (rest.access !== "owner") onSharedOpened();
       const draft = rest.access !== "viewer" && !res.offline ? readDraft(id) : null;
+      if (draft) { draft.baseBook = withSheetIds(draft.baseBook || server); draft.book = withSheetIds(draft.book, draft.baseBook); }
       if (draft && workbooksDiffer(draft.book, server)) {
         const mine = draft.baseVersion == null || draft.baseVersion === rest.version ? draft.book : mergeWorkbooks(draft.baseBook || server, draft.book, server);
         bookRef.current = mine;
@@ -232,9 +233,10 @@ export default function SheetWorkspace({ id, onClose, full = false, toggleFull =
       }
       const theirs = res.error?.code === "VERSION_CONFLICT" ? res.error.details?.[0] : null;
       if (!theirs?.data || tries >= 3) return res;
+      const remote = withSheetIds(theirs.data);
       // Başkası arada kaydetti: benim değişikliklerim onun sürümünün üstüne uygulanır.
-      const merged = mergeWorkbooks(base.current || theirs.data, bookRef.current, theirs.data);
-      base.current = theirs.data;
+      const merged = mergeWorkbooks(base.current || remote, bookRef.current, remote);
+      base.current = remote;
       version.current = theirs.version;
       history.current = { undo: [], redo: [] };
       bookRef.current = merged;

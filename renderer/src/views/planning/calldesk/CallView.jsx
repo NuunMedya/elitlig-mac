@@ -14,5 +14,5 @@ export default function CallView({ start = null, compact = false, ...rest }) {
   // Başka ekrandan "aramaya başla": istenen liste açılır.
   if (start?.at && start.at !== seen) { setSeen(start.at); setSourceState(start.listId || ""); setLists(false); }
   if (lists) return <CallLists {...rest} onBack={() => setLists(false)} onStart={setSource} />;
-  return <CallDesk {...rest} compact={compact} source={source} onSource={setSource} onManageLists={compact ? undefined : () => setLists(true)} />;
+  return <CallDesk {...rest} focus={start?.teamId ? start : null} compact={compact} source={source} onSource={setSource} onManageLists={compact ? undefined : () => setLists(true)} />;
 }

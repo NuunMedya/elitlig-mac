@@ -26,9 +26,29 @@ export const RESULTS = [
   { key: "3", outcome: "callback", label: "Geri ara", icon: "clock", tone: "orange", step: "time" },
   { key: "4", outcome: "no_answer", label: "Cevap yok", icon: "missed", tone: "gray" },
   { key: "5", outcome: "messaged", label: "Mesaj attım", icon: "message", tone: "purple" },
-  { key: "6", outcome: "declined", label: "İstemiyor", icon: "x", tone: "red" },
+  { key: "6", outcome: "declined", label: "İstemiyor", icon: "x", tone: "red", step: "reason", optional: true },
 ];
+/** Yakındaki maçı için aranan takımın sonuçları (maç teyidi). */
+export const CONFIRM_RESULTS = [
+  { key: "1", confirm: "confirmed", outcome: "confirmed", label: "Geliyor", icon: "check", tone: "green" },
+  { key: "4", confirm: "no_answer", outcome: "no_answer", label: "Cevap yok", icon: "missed", tone: "gray" },
+  { key: "5", confirm: "messaged", outcome: "messaged", label: "Mesaj attım", icon: "message", tone: "purple" },
+  { key: "6", confirm: "cancel", outcome: "declined", label: "Gelmiyor", icon: "x", tone: "red" },
+];
+/** Maçı biten takımın sonuçları: "nasıldı, haftaya aynı saat olur mu?" */
+export const AFTER_RESULTS = [
+  { key: "1", outcome: "interested", id: "rebook", rebook: true, label: "Haftaya aynı saat", icon: "check", tone: "green" },
+  { key: "2", outcome: "interested", label: "Başka saat", icon: "calendar", tone: "blue", step: "slots" },
+  ...RESULTS.filter((item) => ["callback", "no_answer", "messaged", "declined"].includes(item.outcome)),
+];
+export const RATINGS = [["good", "Memnun", "green"], ["bad", "Sorun yaşadı", "red"]];
+export const ratingOf = (key) => { const found = RATINGS.find((item) => item[0] === key); return { label: found?.[1] || "", tone: found?.[2] || "gray" }; };
+export const FEE_METHODS = [["nakit", "Nakit"], ["havale", "Havale / EFT"], ["kart", "Kredi kartı"], ["diger", "Diğer"]];
+// Nedenler sunucudaki services/callCenter/reasons.js ile aynıdır.
+export const DECLINE_REASONS = [["squad", "Kadro eksik"], ["time", "Gün / saat uymadı"], ["price", "Ücret"], ["venue", "Saha uzak / uygun değil"], ["opponent", "Rakip uygun değil"], ["other_league", "Başka yerde oynuyor"], ["break", "Ara verdi"], ["other", "Diğer"]];
+export const CANCEL_REASONS = [["squad", "Kadro eksik"], ["time", "Gün / saat uymadı"], ["price", "Ücret"], ["venue", "Saha uygun değil"], ["opponent", "Rakip uygun değil"], ["weather", "Hava"], ["no_reply", "Teyit vermedi"], ["other", "Diğer"]];
 export const OUTCOMES = {
+  confirmed: { label: "Maça geliyor", tone: "green" },
   interested: { label: "Maç istiyor", tone: "green" }, other_slot: { label: "Başka saat istiyor", tone: "blue" }, will_return: { label: "Geri dönecek", tone: "teal" },
   thinking: { label: "Düşünüyor", tone: "amber" }, callback: { label: "Geri aranacak", tone: "orange" }, no_answer: { label: "Cevap yok", tone: "gray" },
   messaged: { label: "Mesaj atıldı", tone: "purple" }, declined: { label: "İstemiyor", tone: "red" }, note: { label: "Not", tone: "gray" },
@@ -81,20 +101,29 @@ export const slotShort = (slot) => { const date = isoDay(slot.date); return `${d
 /* ===================== kuyruk ===================== */
 
 export const QUEUE_GROUPS = [
+  { key: "confirm", label: "Maç teyidi", tone: "red" },
   { key: "overdue", label: "Geciken", tone: "red" },
   { key: "today", label: "Bugün aranacak", tone: "orange" },
   { key: "new", label: "Yeni talep", tone: "purple" },
+  { key: "after", label: "Maç sonrası", tone: "teal" },
+  { key: "lapsed", label: "Kopan takım", tone: "amber" },
   { key: "list", label: "Listeden", tone: "blue" },
   { key: "waiting", label: "Haber bekleyen", tone: "amber" },
   { key: "stale", label: "Uzun süredir aranmayan", tone: "gray" },
 ];
-export const groupOf = (key) => QUEUE_GROUPS.find((item) => item.key === key) || QUEUE_GROUPS[0];
+export const groupOf = (key) => QUEUE_GROUPS.find((item) => item.key === key) || QUEUE_GROUPS[1];
+
+/** "Cuma 21:00 oynuyordu · 18 gündür yok" */
+export const lapsedText = (item) => `${item.usual ? `${WEEKDAYS[item.usual.day]} ${hhmm(item.usual.hour, item.usual.minute)} oynuyordu · ` : ""}${item.days_since} gündür yok`;
 
 /** Takımın neden sırada olduğu (tek kısa cümle). */
 export function reasonText(item, now = new Date()) {
   const main = item?.reasons?.[0] || {};
+  if (item?.group === "confirm") return `Maç teyidi · ${slotShort(main.match.slot)}`;
   if (item?.group === "overdue" || item?.group === "today") return dueText(item.at, now).label;
   if (item?.group === "new") return `Yeni talep · ${ago(item.at, now)}`;
+  if (item?.group === "after") return `Maç sonrası · ${slotShort(main.match.slot)}`;
+  if (item?.group === "lapsed") return lapsedText(main);
   if (item?.group === "list") return main.attempts ? `${main.list_name} · ${main.attempts}. denemede ulaşılamadı` : main.list_name || "Listeden";
   if (item?.group === "waiting") return `${Math.max(1, dayDiff(now, toDate(item.at) || now))} gündür haber bekleniyor`;
   return item?.at ? `Son arama ${ago(item.at, now)}` : "Hiç aranmadı";
@@ -276,3 +305,44 @@ export function change(now, before, unit = "") {
 }
 /** En çok cevap alınan saatler: en az 3 arama yapılmış saatlerden. */
 export const bestHours = (hours = [], count = 3) => [...hours].filter((row) => row.calls >= 3 && row.reached).sort((a, b) => b.rate - a.rate || b.calls - a.calls).slice(0, count);
+
+/** "28 Ara – 3 Oca" ve gün kaydırma (haftalık doluluk). */
+export const weekTitle = (from, to) => [from, to].map((iso) => { const date = isoDay(iso); return `${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)}`; }).join(" – ");
+export const shiftDay = (iso, days) => { const date = isoDay(iso); date.setDate(date.getDate() + days); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`; };
+
+/* ===================== düzenli takımlar ve takım karnesi ===================== */
+
+// 1 = pazartesi … 7 = pazar (sunucudaki gün numaraları).
+export const WEEKDAYS = ["", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+export const WEEKDAYS_SHORT = ["", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+export const dayShort = (iso) => { const date = isoDay(iso); return `${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)}`; };
+export const money = (value) => `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(Number(value) || 0)} TL`;
+export const LEVEL_TONES = { good: "green", mixed: "amber", risky: "red", unknown: "gray" };
+export const CHANCES = { high: { label: "Yüksek", tone: "green" }, medium: { label: "Orta", tone: "amber" }, low: { label: "Düşük", tone: "gray" } };
+/** "Son 6 ayda 8 maç, 2 iptal (1 tanesi son gün)". */
+export const reliabilityText = (item) => (!item.played && !item.cancelled ? "Son 6 ayda maçı yok" : `Son 6 ayda ${item.played} maç, ${item.cancelled ? `${item.cancelled} iptal${item.late ? ` (${item.late} tanesi son gün)` : ""}` : "iptal yok"}`);
+/** "Per, Cum · 20:00–23:00 arası · 15 Oca tarihine kadar". */
+export function standbyText(entry) {
+  const { hour_from: from, hour_to: to } = entry;
+  const hours = from != null && to != null ? `${hhmm(from)}–${hhmm(to)} arası` : from != null ? `en erken ${hhmm(from)}` : to != null ? `en geç ${hhmm(to)}` : "";
+  return [entry.days?.length ? entry.days.map((day) => WEEKDAYS_SHORT[day]).join(", ") : "Her gün", hours, entry.until ? `${dayShort(entry.until)} tarihine kadar` : ""].filter(Boolean).join(" · ");
+}
+export const weekdayOf = (iso) => ((isoDay(iso).getDay() + 6) % 7) + 1;
+
+/* ===================== gün sonu ===================== */
+
+/** Gün özetinin düz metni (kopyala / WhatsApp). */
+export function dayReport({ date, matches = [], fees, calls, tomorrow, left }) {
+  const finished = matches.filter((match) => match.finished).length;
+  const { totals, people = [], cancelled, recovered } = calls;
+  const rows = [
+    `ElitLig gün sonu: ${dayTitle(date)}`,
+    `Maç: ${finished} oynandı${matches.length > finished ? `, ${matches.length - finished} maç daha var` : ""}${cancelled ? `, ${cancelled} iptal (${recovered} yeri doldu)` : ""}`,
+    fees ? `Ücret: ${money(fees.paid)} alındı${fees.pending ? `, ${money(fees.pending)} borç` : ""}${fees.missing_count ? `, ${fees.missing_count} takım işlenmedi` : ""}` : "",
+    `Arama: ${totals.calls} arama, ${totals.reached} ulaşıldı, ${totals.matches} maç ayarlandı`,
+    ...people.filter((row) => row.calls || row.matches).map((row) => `- ${row.name}: ${row.calls} arama, ${row.matches} maç`),
+    left && left.overdue + left.today + left.new ? `Kalan: ${left.overdue + left.today} geri arama, ${left.new} yeni talep` : "",
+    `Ertesi gün: ${tomorrow.matches} maç${tomorrow.matches ? ` (${tomorrow.confirmed} teyitli)` : ""}${tomorrow.half ? `, ${tomorrow.half} saat rakip bekliyor` : ""}${tomorrow.open ? `, ${tomorrow.open} boş saat` : ""}${tomorrow.callbacks ? `, ${tomorrow.callbacks} geri arama` : ""}`,
+  ];
+  return rows.filter(Boolean).join("\n");
+}

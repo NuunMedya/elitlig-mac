@@ -35,7 +35,7 @@ export default function SlotSuggest({ slots, onClose, onNotice, onStart }) {
       {!data && !error ? <p className="cd-muted">Uygun takımlar aranıyor…</p> : null}
       {data && !items.length ? <div className="cd-empty"><b>Önerilecek takım bulunamadı</b><p>Takımlar sayfasından seçerek arama listesi oluşturabilirsiniz.</p></div> : null}
       <ul className="cd-suggest">{items.map((item) => { const person = contact(data.teams, item.team_id); return (
-        <li key={item.team_id}><label className="cd-check"><input type="checkbox" checked={picked.has(item.team_id)} onChange={() => toggle(item.team_id)} /><span><b>{item.team_name}</b><small>{item.reasons.join(" · ")}</small>{item.last_call ? <small>Son arama {ago(item.last_call.created_at)}: {outcomeOf(item.last_call.outcome).label}</small> : null}</span></label>
+        <li key={item.team_id}><label className="cd-check"><input type="checkbox" checked={picked.has(item.team_id)} onChange={() => toggle(item.team_id)} /><span><b>{item.team_name}{item.standby ? <em className="cd-tag">Yedek</em> : null}{item.reliability?.level === "risky" ? <em className="cd-tag is-risk">Sık iptal ediyor</em> : null}</b><small>{item.reasons.join(" · ")}</small>{item.last_call ? <small>Son arama {ago(item.last_call.created_at)}: {outcomeOf(item.last_call.outcome).label}</small> : null}</span></label>
           {slots.length > 1 ? <small className="cd-muted">{item.slots.length}/{slots.length} saat</small> : null}
           {person.tel ? <button type="button" className={cls.icon} title={`Ara: ${person.phone}`} aria-label={`${item.team_name} ara`} onClick={() => openUrl(person.tel)}><Icon name="phone" /></button> : null}</li>); })}</ul>
     </Dialog>
