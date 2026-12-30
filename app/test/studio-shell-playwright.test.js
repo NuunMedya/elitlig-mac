@@ -29,9 +29,9 @@ test.before(async () => {
 test.after(async () => { await browser?.close(); server?.close(); });
 
 const TEK = { chosen: true, preset: "tek", L: [], R: ["tekrar"], w: "m", q: ["songol", "an", "var", "mik", "sus", "spon", "alt", "bol"], pv: true, band: true };
-async function open(shell, { w = 1600, h = 1000, wait = ".sh-band", scale } = {}) {
+async function open(shell, { w = 1600, h = 1000, wait = ".sh-band", scale, YT = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } });
-  await ctx.addInitScript(studioMock, { YT: true, shell: "yeni", scale });
+  await ctx.addInitScript(studioMock, { YT, shell: "yeni", scale });
   if (shell) await ctx.addInitScript((s) => { if (!localStorage.getItem("studio.shell.v1")) localStorage.setItem("studio.shell.v1", JSON.stringify(s)); }, shell);
   // Yazma istekleri kaydedilir (gol / kart / ayar).
   await ctx.addInitScript(() => { const r = window.elitlig.request; window.__posts = []; window.elitlig.request = (o) => { if (o.method && o.method !== "GET") { window.__posts.push(o); if (/olay/.test(o.path)) return Promise.resolve({ ok: true, data: { id: 99 } }); } return r(o); }; });
@@ -242,5 +242,16 @@ test("Panorama: üst menüden geçilir, hatasız açılır, maç yayınına dön
   if (process.env.STUDIO_SHOTS) await p.screenshot({ path: path.join(process.env.STUDIO_SHOTS, "panorama.png") });
   await p.click("button[role='tab']:has-text('Maç rejisi')");
   await p.waitForSelector(".sh-band", { timeout: 15000 });
+  await done(p);
+});
+
+test("Hazırlık: Yayın paneli sabitken de YouTube girişi istenince panel görünür", { skip, timeout: 90000 }, async () => {
+  const p = await open({ ...TEK, R: ["yayin"] }, { YT: false });
+  await p.click(".sh-phases button:has-text('Hazırlık')");
+  assert.equal(await p.locator(".sh-panel").count(), 0);
+  await p.click(".sh-top .sh-go");
+  await p.waitForSelector(".sh-panel[aria-label='Yayın']", { timeout: 5000 });
+  await p.click(".sh-phases button:text-is('Maç')");
+  assert.equal(await p.locator(".sh-panel[aria-label='Yayın']").count(), 1, "maçta tek kopya");
   await done(p);
 });

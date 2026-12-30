@@ -169,6 +169,7 @@ export default function Shell({ ui, sh }) {
   const dnd = useDrag(dropPanel(sh));
 
   const showMatch = editing || stage !== "haz";
+  sh.colsHidden.current = !showMatch;
   // Klavye (G H / G A) ve eski düğmeler golü buradan açar.
   ui.goalRef.current = (side) => {
     if (ctx.event?.live !== true) { ctx.toast("Gol girmek için önce maçı başlat.", { tone: "warn" }); return; }

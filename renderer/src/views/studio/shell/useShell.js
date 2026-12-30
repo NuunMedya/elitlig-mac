@@ -11,6 +11,7 @@ export function useShell() {
   const [undoCount, setUndoCount] = useState(0);
   const undoRef = useRef([]);
   const cur = useRef(shell);
+  const colsHidden = useRef(false); // Shell yazar: Hazırlık ekranında yan sütunlar çizilmez
   cur.current = shell;
   // Uygulama kapanırken kayıp olmasın: her değişiklik hemen yazılır (küçük kayıt).
   const commit = useCallback((next) => { cur.current = next; setRaw(next); saveShell(store(), next); }, []);
@@ -28,10 +29,11 @@ export function useShell() {
   }, [commit]);
   /** Panel düğmesi: sabitse dokunma (zaten ekranda), değilse sağda geçici aç / kapat. */
   const openPanel = useCallback((key, { toggle = false } = {}) => {
-    if (sideOf(cur.current, key)) { setPeek(null); return; } // sabit: üstündeki geçici panel kapanır, kendisi görünür
+    // Sabit: üstündeki geçici panel kapanır, kendisi görünür. Hazırlıkta yanlar gizlidir: sağda geçici açılır.
+    if (sideOf(cur.current, key) && !colsHidden.current) { setPeek(null); return; }
     setPeek((p) => (toggle && p === key ? null : key));
   }, []);
   const reload = useCallback(() => { undoRef.current = []; setUndoCount(0); setRaw(loadShell(store())); }, []);
   useEffect(() => { if (editing) setPeek(null); else { undoRef.current = []; setUndoCount(0); } }, [editing]);
-  return { shell, update, undo, canUndo: undoCount > 0, editing, setEditing, peek, setPeek, openPanel, reload, choose: (k) => update((s) => applyPreset(s, k)) };
+  return { shell, update, undo, canUndo: undoCount > 0, editing, setEditing, peek, setPeek, openPanel, colsHidden, reload, choose: (k) => update((s) => applyPreset(s, k)) };
 }
