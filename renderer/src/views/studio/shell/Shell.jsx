@@ -9,12 +9,12 @@ import { useSecondNow } from "../perf/clock";
 import { useMacros } from "../shortcuts/macros";
 import { Tile } from "../Multiview";
 import Band, { FlowPop, StageBand } from "./Band";
-import { Drawer, EditBar, PanelEditButtons, QuickPicker, Zone, dropPanel, useDrag } from "./Edit";
+import { Drawer, EditBar, PanelEditButtons, BandPicker, QuickPicker, Zone, dropPanel, useDrag } from "./Edit";
 import PanelBody from "./Panels";
 import Prep from "./Prep";
 import Search from "./Search";
 import { quickView } from "./quick";
-import { PANELS, STAGES, moveQuick, panelDef, panelForSection, putPanel, quickRows, removePanel, removeQuick, sideOf, stageFor, stageHeight } from "./shellModel";
+import { MAX_BAND, PANELS, STAGES, moveQuick, panelDef, panelForSection, putPanel, quickRows, removePanel, removeQuick, sideOf, stageFor, stageHeight } from "./shellModel";
 
 function Elapsed({ since }) { useSecondNow(true); return <span className="sh-num">{durationText(Date.now() - (since || Date.now()))}</span>; }
 
@@ -164,8 +164,8 @@ export default function Shell({ ui, sh }) {
   const [flow, setFlow] = useState(null);
   const closeFlow = useCallback(() => setFlow(null), []);
   const [search, setSearch] = useState(false);
-  const [picker, setPicker] = useState(false);
-  const closePicker = useCallback(() => setPicker(false), []);
+  const [picker, setPicker] = useState(null); // "quick" | "band"
+  const closePicker = useCallback(() => setPicker(null), []);
   const dnd = useDrag(dropPanel(sh));
 
   const showMatch = editing || stage !== "haz";
@@ -233,11 +233,11 @@ export default function Shell({ ui, sh }) {
               <div className="sh-mon">{ui.programMonitor}</div>
             </div>
             <div className="sh-lock" inert={editing ? "" : undefined}><Scenes ui={ui} /></div>
-            {showBand && <div className="sh-lock sh-bandwrap" inert={editing ? "" : undefined}>
-              {stage === "mac" || editing || !ctx.match ? <Band ctx={ctx} onFlow={(f) => setFlow({ ...f, id: Date.now() })} onPickMatch={() => openFull("yonetimMaclar")} /> : <StageBand ctx={ctx} stage={stage} openFull={openFull} />}
+            {showBand && <div className={`sh-lock sh-bandwrap ${editing ? "is-open" : ""}`}>
+              {stage === "mac" || editing || !ctx.match ? <Band ctx={ctx} buttons={shell.b} edit={editing ? { sh, dnd, onAdd: shell.b.length < MAX_BAND ? () => setPicker("band") : null } : null} onFlow={(f) => setFlow({ ...f, id: Date.now() })} onPickMatch={() => openFull("yonetimMaclar")} /> : <StageBand ctx={ctx} stage={stage} openFull={openFull} />}
               {flow && pop}
             </div>}
-            <Quick ui={ui} sh={sh} dnd={dnd} rows={rows} onAdd={() => setPicker(true)} />
+            <Quick ui={ui} sh={sh} dnd={dnd} rows={rows} onAdd={() => setPicker("quick")} />
             {flow && !showBand && pop}
           </main>
         ) : (
@@ -253,7 +253,8 @@ onPanel={onPanel} />}
       {editing && <Drawer sh={sh} dnd={dnd} />}
       {dnd.ghost}
       {ui.chooser}
-      {picker && <QuickPicker ctx={ctx} sh={sh} onClose={closePicker} />}
+      {picker === "band" && <BandPicker sh={sh} onClose={closePicker} />}
+      {picker === "quick" && <QuickPicker ctx={ctx} sh={sh} onClose={closePicker} />}
       {search && <Search ctx={ctx} sections={ui.searchSections} onOpen={openFull} onClose={() => setSearch(false)} />}
     </div>
   );

@@ -515,6 +515,10 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   try { globalThis.__elitligStudio = { draw: comp.getStats, enc: engine.getEncodeStats, engine: comp.engine }; } catch { /* yoksay */ }
   const goalStress = useGoalStress({ active: engine.active, getDrawStats: comp.getStats, getEncodeStats: engine.getEncodeStats, getStatus: () => engineGetStatusRef.current?.() || engineStatusRef.current });
   goalMarkRef.current = goalStress.mark;
+  // Sponsor videosunun sesi: "Medya" kanalından yayına (Sponsor panelindeki anahtar açıksa).
+  const spAir = g?.sponsorAir;
+  const spVideo = spAir?.media?.type === "video";
+  useEffect(() => { const el = spAir?.videoRef?.current; if (el && spVideo) mixer.attachMedia?.(el, { strip: "media" })?.setOn?.(Boolean(spAir.sound)); }, [spVideo, spAir?.sound]); // eslint-disable-line react-hooks/exhaustive-deps
   const yt = useYoutube(matchId, { encodingLive: engine.mode === "live" && engine.active });
   // [bağlantılar] YouTube yayını / YouTube Studio / maç sayfası: aç, kopyala, programda QR.
   const links = useBroadcastLinks({ stream: yt.stream, match: live.match, g, toast });

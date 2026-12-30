@@ -7,7 +7,7 @@
 //                     kayması; fark büyükse seek, küçükse hız ±%8 (yumuşak yakalama),
 //                     oynat / duraklat ana öğeyi izler. Seek'ler pencere başına sınırlı (300 ms).
 //   drawSplitFrame    pencereler + bölücü + açı etiketleri + takip vurguları.
-import { driftAction, estimateMasterTime, paneSource, paneTime, splitDividers, splitRects, videoToCanvas } from "../../../lib/studio/replaySplit";
+import { driftAction, estimateMasterTime, paneRects, paneSource, paneTime, splitDividers, videoToCanvas } from "../../../lib/studio/replaySplit";
 import { freezeAt, pointAt } from "../../../lib/studio/playerTrack";
 import { drawTrackFx, drawTrackKeys } from "../../../lib/studio/trackFx";
 import { prepare } from "../useReplayPlayer";
@@ -130,14 +130,17 @@ export function drawTracksOn(ctx, el, src, tracks, t, { now = 0, clip = null, in
 }
 
 /**
- * Bölünmüş kare. panes: [{ el, view, label, tracks }], split: { layout, fit }.
+ * Bölünmüş kare. panes: [{ el, view, label, tracks }] ya da canlı kamera { live(ctx, kutu, sığdırma, görünüm), label }, split: { layout, fit }.
  * opts: { now, intro, keys (operatör işaretleri), labels }.
  */
 export function drawSplitFrame(ctx, W, H, split, panes, { now = 0, intro = null, keys = false, labels = true } = {}) {
   ctx.fillStyle = "#000"; // sabit-renk
   ctx.fillRect(0, 0, W, H);
-  const rects = splitRects(split.layout, panes.length, W, H);
-  rects.forEach((r, i) => {
+  const rects = paneRects({ ...split, panes }, W, H);
+  // İç pencere (PiP) her zaman en üstte: ana açı küçük pencerede olabilir.
+  const order = rects.map((r, i) => i).filter((i) => rects[i]).sort((a, b) => Number(Boolean(rects[a].inset)) - Number(Boolean(rects[b].inset)));
+  order.forEach((i) => {
+    const r = rects[i];
     const p = panes[i];
     const el = p?.el;
     const vw = el?.videoWidth;
@@ -149,19 +152,27 @@ export function drawSplitFrame(ctx, W, H, split, panes, { now = 0, intro = null,
       ctx.fillStyle = "#000"; // sabit-renk
       ctx.fillRect(r.x, r.y, r.w, r.h);
     }
-    if (!el || !vw || !vh || el.readyState < 2) return;
+    const frame = () => {
+      if (!r.inset) return;
+      const b = Math.max(2, W / 480);
+      ctx.strokeStyle = "rgba(255,255,255,0.92)"; // sabit-renk
+      ctx.lineWidth = b;
+      ctx.strokeRect(r.x + b / 2, r.y + b / 2, r.w - b, r.h - b);
+    };
+    if (p?.live) {
+      p.live(ctx, r, split.fit, p.view);
+      frame();
+      if (labels) paneLabel(ctx, r, p.label, H);
+      return;
+    }
+    if (!el || !vw || !vh || el.readyState < 2) { frame(); return; }
     const src = paneSource(vw, vh, p.view, r, split.fit);
     ctx.save();
     ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
     try { ctx.drawImage(el, src.sx, src.sy, src.sw, src.sh, src.dx, src.dy, src.dw, src.dh); } catch { /* yoksay */ }
     ctx.restore();
     drawTracksOn(ctx, el, src, p.tracks, el.currentTime || 0, { now, clip: r, intro, keys, W, H });
-    if (r.inset) {
-      const b = Math.max(2, W / 480);
-      ctx.strokeStyle = "rgba(255,255,255,0.92)"; // sabit-renk
-      ctx.lineWidth = b;
-      ctx.strokeRect(r.x + b / 2, r.y + b / 2, r.w - b, r.h - b);
-    }
+    frame();
     if (labels) paneLabel(ctx, r, p.label, H);
   });
   ctx.fillStyle = "rgba(255,255,255,0.88)"; // sabit-renk

@@ -60,7 +60,7 @@ export function CreateMatchModal({ user, onClose, onCreated, onOpen }) {
   const duties = staff.data?.duties?.length ? staff.data.duties : FALLBACK_DUTIES;
 
   const full = { ...form, city: scope.city, leagueId: scope.leagueId, leagueLabel: scope.leagueLabel, seasonId: scope.seasonId, seasonLabel: scope.seasonLabel, groupId: scope.groupId };
-  const problem = validateFixture(full, { hasGroups });
+  const problem = validateFixture(full);
   const set = (p) => setForm((f) => ({ ...f, ...p }));
 
   const submit = async () => {

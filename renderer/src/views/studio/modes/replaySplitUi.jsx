@@ -3,14 +3,17 @@
 //   SplitChips     yerleşim çipleri (50/50 · Üst–alt · PiP · 1+2 · 2×2) + kırp / sığdır + etiket + kapat
 //   SplitPanes     her pencerenin üstünde (yalnız operatör): açı adı, ±kare kayması, "Ana yap"
 //                  (önizleme), odak çerçevesi (yakınlaştırma düğmeleri o pencereye)
-//   SplitAngles    açı çoklu seçimi (2…4) → bölmeye ekle / çıkar
+//   CellPicker     pencereye dokununca: o pencerede görünecek açı / canlı kamera / boş
 //   TrackBar       takip aracı: vurgu biçimi, renk, boyut, isim (kadrodan), Otomatik izle,
 //                  Dondur ve göster, Yeni oyuncu, izler
 // deck.split / deck.track: useReplayMode (decks.preview | decks.program).
-import React from "react";
+import React, { useEffect, useRef } from "react";
+import { Icon } from "../../../components/ui";
+import { cellPick } from "../../../lib/studio/replaySplit";
+import "./varOverlay.css";
 import { SPLIT_LAYOUTS } from "../../../lib/studio/replaySplit";
 
-const SHORT = { halka: "Halka", spot: "Spot", ok: "Ok", daire: "Daire" };
+const SHORT = { ok: "Ok", spot: "Spot", huzme: "Sütun", radar: "Halka", cerceve: "Çerçeve" };
 const offText = (n) => (n > 0 ? `+${n}` : String(n || 0));
 
 export function SplitChips({ deck, compact = false, closable = true }) {
@@ -53,46 +56,67 @@ export function paneBarPlace(rect, avoid) {
   return { top: isTop ? y - rect.y * h : undefined };
 }
 
+/** Hücreye ne gelsin: pozisyonun açıları, canlı kameralar ya da boş (VAR çerçevesindeki seçimle aynı). */
+export function CellPicker({ deck, index, onClose }) {
+  const S = deck.split;
+  const ref = useRef(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const down = (e) => { if (ref.current && !ref.current.contains(e.target)) close.current(); };
+    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close.current(); } };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key, true);
+    return () => { window.removeEventListener("pointerdown", down, true); window.removeEventListener("keydown", key, true); };
+  }, []);
+  const r = S.rects[index];
+  const pane = S.panes[index];
+  if (!r || !pane) return null;
+  const put = (angle) => { S.setCell(pane.cell, angle); onClose(); };
+  const item = (angle, label, live) => {
+    const at = cellPick(S.panes, angle);
+    return <button key={angle} type="button" role="menuitem" className={`${live ? "is-live" : ""} ${at === pane.cell ? "is-on" : ""}`} onClick={() => put(angle)} title={at >= 0 && at !== pane.cell ? "Başka pencerede: ikisi yer değişir" : undefined}>{live ? <i className="vo-live" /> : <Icon name="repeat" size={11} />} {label}</button>;
+  };
+  return (
+    <div className="vo-pickwrap" style={{ left: `${Math.min(66, r.x * 100 + 1)}%`, top: `${Math.min(46, r.y * 100 + 9)}%` }}>
+      <div ref={ref} className="vo-pick is-plain" role="menu" aria-label="Bu pencerede ne görünsün?" onPointerDown={(e) => e.stopPropagation()}>
+        <h6>Tekrar açıları</h6>
+        <div className="vo-pick__g">{S.angles.map((a) => item(a.angle, a.label, false))}</div>
+        <h6>Canlı kameralar</h6>
+        <div className="vo-pick__g">{S.cameras.map((c) => item(c.angle, c.label, true))}{!S.cameras.length && <small>Canlı kamera yok</small>}</div>
+        <div className="vo-pick__g"><button type="button" role="menuitem" className={pane.empty ? "is-on" : ""} onClick={() => put(null)}><Icon name="x" size={11} /> Boş bırak</button></div>
+      </div>
+    </div>
+  );
+}
+
 /** Pencere üstü denetimler (DOM; yayına çizilmez). */
-export function SplitPanes({ deck, avoid = null }) {
+export function SplitPanes({ deck, avoid = null, onPick = null }) {
   const S = deck?.split;
   if (!S?.active) return null;
   return (
     <div className="rsp-panes" aria-hidden="false">
       {S.rects.map((r, i) => {
         const p = S.panes[i];
-        if (!p) return null;
+        if (!p || !r) return null;
         const place = paneBarPlace(r, avoid);
         return (
           <div key={p.angle} className={`rsp-pane ${S.focus === i ? "is-focus" : ""} ${r.inset ? "is-inset" : ""} ${r.y < 0.01 ? "is-top" : ""}`} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}>
             {place && <span className="rsp-pane__bar" style={place.top != null ? { top: place.top } : undefined} onPointerDown={(e) => e.stopPropagation()}>
-              <button type="button" className="rsp-pane__name" onClick={() => S.setFocus(i)} title="Bu pencereyi seç (yakınlaştırma düğmeleri buna uygulanır)">{i === 0 ? "● " : ""}{p.label}{!p.ready ? " …" : ""}</button>
-              {i > 0 && (
+              <button type="button" className="rsp-pane__name" onClick={() => { S.setFocus(i); onPick?.(i); }} title="Bu pencerede ne görünsün?">{p.live && <i className="vo-live" />}{p.empty ? "Görüntü seç" : p.label}{!p.ready ? " …" : ""} <Icon name="chevronDown" size={10} /></button>
+              {i > 0 && !p.live && !p.empty && (
                 <span className="rsp-off" title="Kamera gecikmesi: bu açıyı ana açıya göre kare kare kaydır (30 fps)">
                   <button type="button" onClick={() => S.nudge(i, -1)} aria-label="Bir kare geri">−</button>
                   <b onDoubleClick={() => S.resetOffset(i)}>{offText(p.offsetFrames)}k</b>
                   <button type="button" onClick={() => S.nudge(i, 1)} aria-label="Bir kare ileri">+</button>
                 </span>
               )}
-              {i > 0 && deck.target === "preview" && <button type="button" onClick={() => S.swap(i)} title="Ana açı yap: taşıma, ses ve yükleme bu açıyı izler">Ana</button>}
+              {i > 0 && !p.live && !p.empty && deck.target === "preview" && <button type="button" onClick={() => S.swap(i)} title="Ana açı yap: taşıma, ses ve yükleme bu açıyı izler">Ana</button>}
             </span>}
           </div>
         );
       })}
     </div>
-  );
-}
-
-/** Açı çoklu seçimi (önizleme): bölmeye ekle / çıkar. */
-export function SplitAngles({ deck }) {
-  const S = deck?.split;
-  if (!S?.available || deck.target !== "preview") return null;
-  return (
-    <span className="rsp-angles" role="group" aria-label="Yan yana açıları">
-      {S.angles.map((a) => (
-        <button key={a.angle} type="button" className={a.on ? "is-on" : ""} onClick={() => S.toggleAngle(a.angle)} title={a.on ? "Bölmeden çıkar" : "Bölmeye ekle (en çok 4)"}>{a.on ? "✓ " : "+ "}{a.label}</button>
-      ))}
-    </span>
   );
 }
 

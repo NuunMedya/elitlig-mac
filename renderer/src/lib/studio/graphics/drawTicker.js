@@ -11,11 +11,12 @@ export const TICKER_LIFT = TICKER_BAR.bottom + TICKER_BAR.h + 16;
 
 export const tickerFonts = (F) => ({ cat: F(11, 900), tag: F(11, 900), text: F(19, 700), message: F(19, 700) });
 
-function paintRow(ctx, E, row, h) {
+function paintRow(ctx, E, row, h, from = -Infinity, to = Infinity) {
   const { F } = E;
   const fonts = tickerFonts(F);
   const cy = h / 2;
   row.items.forEach((it, i) => {
+    if (it.x + it.w + 40 < from || it.x > to) return;
     const b = it.block;
     if (b.type === "cat") {
       const tone = CAT_TONES[b.tone] || "#c084fc";
@@ -151,11 +152,11 @@ export function drawTicker(ctx, E, snap) {
     const copyW = Math.max(row.width, cw0);
     const offset = tickerOffset({ copyWidth: copyW, speed: st.speed, now: E.now, epoch: st.epoch });
     const key = JSON.stringify([st.blocks, B.key, copyW]);
-    const layer = copyW * E.k < 30000 ? E.layers.get(`ticker|${key}|${E.k}`, copyW * E.k, h * E.k, (lc) => { lc.scale(E.k, E.k); paintRow(lc, E, row, h); }) : null;
+    const layer = copyW * E.k < 16000 ? E.layers.get(`ticker|${key}|${E.k}`, copyW * E.k, h * E.k, (lc) => { lc.scale(E.k, E.k); paintRow(lc, E, row, h); }) : null;
     for (let i = 0; i < 2; i += 1) {
       const dx = cx0 - offset + i * copyW;
       if (layer) ctx.drawImage(layer, dx, y, copyW, h);
-      else { ctx.save(); ctx.translate(dx, y); paintRow(ctx, E, row, h); ctx.restore(); }
+      else { ctx.save(); ctx.translate(dx, y); paintRow(ctx, E, row, h, cx0 - dx, cx0 - dx + cw0); ctx.restore(); }
     }
     // Kenar yumuşatma
     const fade = ctx.createLinearGradient(cx0, 0, cx0 + cw0, 0);

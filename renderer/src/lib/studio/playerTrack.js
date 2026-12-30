@@ -1,7 +1,7 @@
 // Yayın Stüdyosu — OYUNCU TAKİBİ (saf model + izleyici).
 //
-// Operatör tekrarda (önizleme ya da yayın) bir oyuncuya tıklar; vurgu (ışık halkası, spot,
-// isimli ok, daire) oyuncuyu klip boyunca izler ve YAYIN ÇIKTISINA çizilir.
+// Operatör tekrarda (önizleme ya da yayın) bir oyuncuya tıklar; vurgu (isimli ok, spot,
+// ışık sütunu, zemin halkası, odak çerçevesi) oyuncuyu klip boyunca izler ve YAYIN ÇIKTISINA çizilir.
 //
 // İz (track): { id, replayId, angle, style, color, label, size, freeze, keys, auto }
 //   keys  operatörün tıkladığı ANAHTAR KARELER [{ t, x, y }] — t: açının klip zamanı (sn),
@@ -19,11 +19,16 @@
 // tutulur: kayma birikmez). Ağır ML bağımlılığı yok.
 
 export const TRACK_STYLES = Object.freeze([
-  { key: "halka", label: "Işık halkası" },
-  { key: "spot", label: "Spot ışığı" },
   { key: "ok", label: "Ok + isim" },
-  { key: "daire", label: "Daire" },
+  { key: "spot", label: "Spot ışığı" },
+  { key: "huzme", label: "Işık sütunu" },
+  { key: "radar", label: "Zemin halkası" },
+  { key: "cerceve", label: "Odak çerçevesi" },
 ]);
+export const DEFAULT_STYLE = "radar";
+// Kaldırılan görünümler (2.39): kayıtlı izler en yakın yenisiyle çizilir.
+const OLD_STYLES = { halka: "radar", daire: "cerceve" };
+export const trackStyleOf = (k) => (TRACK_STYLES.some((s) => s.key === k) ? k : OLD_STYLES[k] || DEFAULT_STYLE);
 // Yayın üstü vurgu renkleri (görüntü üstüne çizilir; tema dışı).
 export const TRACK_COLORS = Object.freeze(["#facc15", "#22d3ee", "#f43f5e", "#a3e635", "#ffffff"]); // sabit-renk
 export const DEFAULT_SIZE = 0.14;
@@ -38,13 +43,13 @@ let seq = 0;
 export const trackKey = (replayId, angle) => `${replayId || ""}|${angle || ""}`;
 
 /** Yeni iz. */
-export function newTrack({ replayId, angle, style = "halka", color = TRACK_COLORS[0], label = "", size = DEFAULT_SIZE, id } = {}) {
+export function newTrack({ replayId, angle, style = DEFAULT_STYLE, color = TRACK_COLORS[0], label = "", size = DEFAULT_SIZE, id } = {}) {
   seq += 1;
   return {
     id: id || `trk_${Date.now().toString(36)}${seq.toString(36)}`,
     replayId: replayId || null,
     angle: angle || null,
-    style: TRACK_STYLES.some((s) => s.key === style) ? style : "halka",
+    style: trackStyleOf(style),
     color: String(color || TRACK_COLORS[0]),
     label: String(label || "").slice(0, 40),
     size: clamp(num(size, DEFAULT_SIZE), 0.04, 0.5),

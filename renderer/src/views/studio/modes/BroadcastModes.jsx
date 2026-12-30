@@ -75,7 +75,7 @@ export function useBroadcastModes({ engine, live, g, sources, scenes, settings, 
   const rm = useReplayMode({
     replays, rate: cfg.rate, setRate: setReplayRate, audio, between: cfg.between, brandRef,
     onFinished: () => endRef.current(), onError: (m) => say(m, { tone: "error", timeout: 5000 }), previewing: previewMode === "tekrar",
-    sources: src.list, squads: live?.squads || null,
+    sources: src.list, runtimeRef: src.runtimeRef, squads: live?.squads || null,
   });
   const setVarSettings = useCallback((fn) => setCfg((c) => ({ ...c, var: typeof fn === "function" ? fn(c.var) : fn })), [setCfg]);
   const vr = useVar({

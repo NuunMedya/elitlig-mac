@@ -190,6 +190,25 @@ export function eventSide(ev, homeTeamId, awayTeamId) {
   return null;
 }
 
+/** Gol kartı 10 sn yayında kalır. */
+export const GOAL_CARD_MS = 10_000;
+const GOAL_LABEL = { GOAL_PENALTY: "Penaltı golü", GOAL_FREEKICK: "Frikik golü", GOAL_HEADER: "Kafa golü", GOAL_LONG_RIGHT: "Uzaktan gol", GOAL_LONG_LEFT: "Uzaktan gol", GOAL_OWN: "Kendi kalesine" };
+/** Gol olayı → yayındaki gol kartı. side: golün yazıldığı takım (kendi kalesine golde rakip). */
+export function goalCardOf(ev, { events, squads, homeTeamId, awayTeamId, homeName, awayName, nameOf, since, until }) {
+  const code = String(ev?.olay_kodu || "").toUpperCase();
+  const from = eventSide(ev, homeTeamId, awayTeamId);
+  if (!isGoalCode(code) || !from) return null;
+  const own = code === "GOAL_OWN";
+  const side = own ? (from === "home" ? "away" : "home") : from;
+  const pid = Number(ev.oyuncu_id) || null;
+  const p = pid ? (squads?.[from] || []).find((x) => Number(x.id) === pid) : null;
+  const nth = own || !pid ? 0 : (events || []).filter((e) => Number(e.oyuncu_id) === pid && isGoalCode(e.olay_kodu) && String(e.olay_kodu).toUpperCase() !== "GOAL_OWN" && Number(e.id) <= Number(ev.id)).length;
+  return {
+    id: Number(ev.id), label: GOAL_LABEL[code] || "Gol", own, side, team: (from === "home" ? homeName : awayName) || "", player: p?.name || (pid && nameOf?.(pid)) || "", number: p?.number ? String(p.number) : "",
+    image: p?.image || null, minute: Number.isFinite(Number(ev.dakika)) && ev.dakika !== null ? Number(ev.dakika) : null, nth, since, until,
+  };
+}
+
 /** Benzersiz istemci olay kimliği — aynı olay iki kez gönderilirse sunucu tekini yazar. */
 export const clientEventId = () => `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 

@@ -9,6 +9,9 @@ import { resolveBranding } from "./branding";
 import { buildTickerBlocks } from "./ticker";
 import { normalizeVariant } from "./variants";
 import { normalizeVisibility } from "./visibility";
+import { normalizeThemes } from "./themes";
+import { infoImages } from "./drawInfo";
+import { leagueTickerBlocks } from "./leagueTicker";
 import { panoramaImageUrls } from "../panorama/model"; // [panorama]
 
 export const GOAL_DETAIL = {
@@ -141,6 +144,8 @@ export function buildGraphicsSnapshot(live, opts = {}) {
     v: 1,
     // Sahne bazlı görünürlük (maç başına): drawGraphics(ctx, { sceneId }, snap) süzer.
     visibility: normalizeVisibility(opts.visibility),
+    themes: normalizeThemes(opts.themes),
+    goal: opts.goalCard === false ? null : live?.goalEvent || null,
     variant: normalizeVariant(opts.variant),
     variantSince: opts.variantSince || 0,
     branding: brand,
@@ -168,6 +173,7 @@ export function buildGraphicsSnapshot(live, opts = {}) {
         subtitle: settings,
         match: { homeCode: codes.home || teamShortCode(homeName), awayCode: codes.away || teamShortCode(awayName), homeName, awayName, homeScore: Number(score.home) || 0, awayScore: Number(score.away) || 0, live: live?.status === "canli", statusText: live?.status === "canli" ? statusText : finished ? "MAÇ SONU" : "" },
         scorers,
+        league: leagueTickerBlocks(opts.league, { sections: settings.sections || {}, stats: opts.tickerStats !== false, homeId: live?.homeTeamId, awayId: live?.awayTeamId, matchId: m.id }),
       }),
       speed: settings.speed || "normal",
       showClock: settings.showClock !== false,
@@ -205,6 +211,8 @@ export function snapshotImageUrls(snap) {
   if (snap.panorama) return panoramaImageUrls(snap.panorama); // [panorama]
   const out = [snap.branding?.logoUrl, snap.logos?.home, snap.logos?.away, snap.subtitle?.sponsor?.logo, snap.subtitle?.sponsor?.lowerThird, snap.interview?.sponsor?.logo];
   (snap.interview?.people || []).forEach((p) => out.push(p.image));
+  out.push(snap.goal?.image, ...infoImages(snap.info?.card));
+  if (snap.sponsorMedia?.type === "image") out.push(snap.sponsorMedia.src);
   if (String(snap.variant || "").startsWith("lineups")) [...(snap.lineups?.home || []), ...(snap.lineups?.away || [])].forEach((r) => out.push(r.image));
   return out.filter((u) => typeof u === "string" && u);
 }

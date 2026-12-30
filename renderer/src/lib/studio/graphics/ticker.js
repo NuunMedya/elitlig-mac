@@ -33,7 +33,7 @@ const str = (v) => String(v ?? "").trim();
  *
  * Blok: { type: "cat", tone, label } | { type: "headline", tone, tag, text } | { type: "message", text }
  */
-export function buildTickerBlocks({ subtitle, match = null, scorers = null, lines = [] } = {}) {
+export function buildTickerBlocks({ subtitle, match = null, scorers = null, lines = [], league = [] } = {}) {
   const s = subtitle || {};
   const on = (key) => s.sections?.[key] !== false;
   const blocks = [];
@@ -64,7 +64,7 @@ export function buildTickerBlocks({ subtitle, match = null, scorers = null, line
       rows.forEach((r, i) => blocks.push({ type: "headline", key: `g-${i}`, tone: "manset", tag: r.team || "", text: `${r.name} ${(r.minutes || []).map((m) => `${m}'`).join(", ")}` }));
     }
   }
-  return blocks;
+  return league.length ? [...blocks, ...league] : blocks;
 }
 
 /** Şeridin kayma payı (px): içerik kopyası genişliğinde başa sarar. */

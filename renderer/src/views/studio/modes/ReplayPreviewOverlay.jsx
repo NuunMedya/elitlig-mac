@@ -15,7 +15,8 @@
 // target="program": tüm denetimler YAYINDAKİ tekrara anında uygulanır (useReplayMode › decks.program).
 // [önizleme-geçiş] target="preview": yalnız önizleme; YAYINA AL Studio'nun tek GEÇİŞ yolunu çağırır.
 // YAN YANA: üst şeritte yerleşim çipleri; bölmede tekerlek / sürükle imlecin altındaki PENCEREYE
-// uygulanır (pencere başına yakınlaştırma), pencere üstünde ±kare kayması / "Ana".
+// uygulanır (pencere başına yakınlaştırma), pencere üstünde ±kare kayması / "Ana". Pencereye kısa
+// dokunuş: o pencerede görünecek açı ya da canlı kamera seçilir (CellPicker).
 // TAKİP (◎): açıkken monitöre tık → oyuncu anahtar karesi (⌥ tık: sil), alt şeritte biçim / renk /
 // isim / Otomatik izle / Dondur ve göster.
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -25,7 +26,7 @@ import { Icon } from "../../../components/ui";
 import { replayTitle } from "../../../lib/studio/replays";
 import { DEFAULT_VIEW, clipTime, isZoomed, panBy, zoomAt, zoomRect, clampView } from "./replayView";
 import { DeckAngles, DeckExtras, DeckSeq, DeckSpeed, DeckTime, DeckTimeline, DeckTransport, DeckZoom, useDeckClock } from "./replayDeckUi";
-import { SplitAngles, SplitChips, SplitPanes, TrackBar } from "./replaySplitUi";
+import { CellPicker, SplitChips, SplitPanes, TrackBar } from "./replaySplitUi";
 import { hitPane, panePanBy, paneZoomAt } from "../../../lib/studio/replaySplit";
 import "./replayEditor.css";
 
@@ -72,6 +73,7 @@ function ReplayPreviewOverlay({ deck: deckProp, rm, rate, onRate, target = "prev
   const mapRef = useRef(null);
   const surfRef = useRef(null);
   const [area, setArea] = useState(false); // alan seç kipi
+  const [cell, setCell] = useState(null); // içeriği seçilen pencere
   const [rect, setRect] = useState(null); // çizilen dikdörtgen (0…1)
   const w = box?.w || 0;
   const compact = w > 0 && w < 860;
@@ -204,6 +206,8 @@ function ReplayPreviewOverlay({ deck: deckProp, rm, rate, onRate, target = "prev
       start.current = null;
       return;
     }
+    // Bölmede kısa dokunuş: o pencerede ne görüneceğini seç.
+    if (!area && st0?.pane && st0.moved < 5 && performance.now() - st0.at < 500 && e.type === "pointerup") { setCell(st0.pane.i); start.current = null; return; }
     if (!area || !rect) return;
     const x0 = Math.min(rect.x0, rect.x1);
     const x1 = Math.max(rect.x0, rect.x1);
@@ -258,7 +262,7 @@ function ReplayPreviewOverlay({ deck: deckProp, rm, rate, onRate, target = "prev
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onDoubleClick={() => deck.active && deck.setView(DEFAULT_VIEW)}
         title="Tekerlek / kıstır: yakınlaştır · sürükle: kaydır · çift tık: sıfırla · J K L · ←/→ kare · ⇧ ±1 sn · 1–6 hız · A / S açı" />
-      {splitOn && <SplitPanes deck={deck} avoid={lay} />}
+      {splitOn && <SplitPanes deck={deck} avoid={lay} onPick={setCell} />}
       {rect && <span className="rdk-rect" style={{ left: `${Math.min(rect.x0, rect.x1) * 100}%`, top: `${Math.min(rect.y0, rect.y1) * 100}%`, width: `${Math.abs(rect.x1 - rect.x0) * 100}%`, height: `${Math.abs(rect.y1 - rect.y0) * 100}%` }} />}
       <div ref={topRef} className={`rpo__top ${stack ? "is-stack" : ""}`}>
         <span ref={tagRef} className={`rpo__tag ${isPgm ? "is-air" : ""}`}>{tag}</span>
@@ -283,7 +287,6 @@ function ReplayPreviewOverlay({ deck: deckProp, rm, rate, onRate, target = "prev
       {isZoomed(view) && !splitOn && !tiny && <canvas ref={mapRef} className="rpo__map" width={160} height={90} aria-hidden="true" />}
       <div ref={panelRef} className="rpo__panel" onPointerDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
         {trackOn && <TrackBar deck={deck} compact={compact} onClose={toggleTrack} />}
-        {splitOn && !isPgm && !compact && <div className="rpo__row"><SplitAngles deck={deck} /></div>}
         <DeckTimeline deck={deck} t={t} size={compact ? "normal" : "normal"} />
         <div className="rpo__row">
           <DeckTime deck={deck} t={t} compact={compact} />
@@ -316,6 +319,7 @@ function ReplayPreviewOverlay({ deck: deckProp, rm, rate, onRate, target = "prev
           )}
         </div>
       </div>
+      {splitOn && cell != null && <CellPicker deck={deck} index={cell} onClose={() => setCell(null)} />}
     </div>
   );
 }

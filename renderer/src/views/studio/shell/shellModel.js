@@ -7,6 +7,7 @@
 //   q      hızlı düğmeler (sıralı anahtarlar; "mk:<makro>" ve "sc:<sahne>" da olur)
 //   pv     "Sıradaki" ekranı açık mı (kapalıysa sahneye tık doğrudan yayına verir)
 //   band   skor bandı açık mı
+//   b      skor bandındaki düğmeler (sıralı; iki takımda aynı)
 export const SHELL_KEY = "studio.shell.v1";
 export const MAX_PER_SIDE = 2;
 export const MAX_QUICK = 18;
@@ -17,7 +18,9 @@ export const PANELS = [
   { key: "maclar", label: "Maç", icon: "board", hint: "Olaylar, kadro, maç seçimi, maç sonu", full: ["yonetimMaclar", "yonetimReji", "yonetimKadro", "yonetimMacsonu", "yonetimTakimlar", "olaylar", "ozet", "ozetKontrol"] },
   { key: "tekrar", label: "Tekrar", icon: "repeat", hint: "Goller ve anlar, açılar, ağır çekim", full: ["tekrar", "yukleme"] },
   { key: "ses", label: "Ses", icon: "volume", hint: "Mikrofon, müzik, yayına giden sesler", full: ["ses", "muzikCalar", "golMuzigi"] },
-  { key: "grafik", label: "Grafik", icon: "trophy", hint: "Skorbord, altyazı, sponsor, görünüm", full: ["ayar:skorbord", "ayar:altyazi", "ayar:sponsor", "ayar:paketler", "ayar:marka"] },
+  { key: "grafik", label: "Grafik", icon: "trophy", hint: "Skorbord, altyazı, temalar", full: ["ayar:skorbord", "ayar:altyazi", "ayar:paketler", "ayar:marka"] },
+  { key: "bilgi", label: "İçerik", icon: "sparkles", hint: "Oyuncu, takım ve lig kartları (interaktif içerik)", full: [] },
+  { key: "sponsor", label: "Sponsor", icon: "handshake", hint: "Sponsor görsel ve videoları, otomatik yayın", full: ["ayar:sponsor"] },
   { key: "kaynak", label: "Kamera", icon: "camera", hint: "Kamera, telefon, ekran, görsel, video", full: ["kaynaklar", "sahne"] },
   { key: "roportaj", label: "Röportaj", icon: "mic", hint: "Konuk bandı, kayıt, yükleme", full: ["roportaj", "roportajKontrol"] },
   { key: "led", label: "LED", icon: "monitor", hint: "Saha ekranına giden görüntü", full: ["led"] },
@@ -62,6 +65,26 @@ const QUICK_KEYS = new Set(QUICK.map((q) => q.key));
 export const isQuickKey = (k) => QUICK_KEYS.has(k) || /^(mk|sc):.+/.test(String(k));
 export const quickDef = (key) => QUICK.find((q) => q.key === key) || null;
 
+/** Skor bandı düğmeleri. code: tek oyunculu olay (sunucunun olay kodu); yoksa kendi penceresi var. */
+export const BAND_BUTTONS = [
+  { key: "goal", label: "Gol" },
+  { key: "card", label: "Kart" },
+  { key: "sub", label: "Değişiklik" },
+  { key: "pen", label: "Penaltı" },
+  { key: "assist", label: "Asist", code: "ASSIST", ask: "Asisti kim yaptı?" },
+  { key: "yellow", label: "Sarı kart", code: "YELLOW_CARD", card: "yellow", ask: "Sarı kart kime?" },
+  { key: "red", label: "Kırmızı kart", code: "RED_CARD", card: "red", ask: "Kırmızı kart kime?" },
+  { key: "save", label: "Kurtarış", code: "SAVE", ask: "Kurtarışı kim yaptı?" },
+  { key: "chance", label: "Tehlike", code: "CHANCE_CREATED", ask: "Pozisyonu kim yarattı?" },
+  { key: "block", label: "Müdahale", code: "CRITICAL_BLOCK", ask: "Kritik müdahaleyi kim yaptı?" },
+  { key: "foul", label: "Faul", code: "FOUL", ask: "Faulü kim yaptı?" },
+  { key: "injury", label: "Sakatlık", code: "INJURY", ask: "Kim sakatlandı?" },
+  { key: "aerial", label: "Hava topu", code: "AERIAL_WON", ask: "Hava topunu kim kazandı?" },
+];
+export const BAND_DEFAULT = ["goal", "card", "sub", "pen"];
+export const MAX_BAND = 6;
+export const bandDef = (key) => BAND_BUTTONS.find((b) => b.key === key) || null;
+
 export const PRESETS = [
   { key: "tek", label: "Tek kişi", hint: "Yayını ve maçı bir kişi yönetiyorsa. Yanda tek panel açık.", L: [], R: ["tekrar"], w: "m", q: ["songol", "an", "var", "mik", "sus", "spon", "alt", "bol"], pv: true, band: true },
   { key: "reji", label: "Tam reji", hint: "Büyük ekranda tekrar ve ses hep açık, solda maç olayları.", L: ["maclar"], R: ["tekrar", "ses"], w: "m", q: ["songol", "an", "var", "mik", "spon", "alt"], pv: true, band: true },
@@ -88,6 +111,7 @@ export function normalizeShell(raw) {
     q: uniq((Array.isArray(r.q) ? r.q : d.q).filter(isQuickKey)).slice(0, MAX_QUICK),
     pv: bool(r.pv, d.pv),
     band: bool(r.band, d.band),
+    b: uniq((Array.isArray(r.b) ? r.b : BAND_DEFAULT).filter((k) => bandDef(k))).slice(0, MAX_BAND),
   };
 }
 export function loadShell(storage) {
@@ -101,7 +125,7 @@ export function saveShell(storage, shell) {
 const edit = (s, patch) => normalizeShell({ ...s, ...patch, preset: null });
 export function applyPreset(s, key) {
   const p = PRESETS.find((x) => x.key === key);
-  return p ? normalizeShell({ L: p.L, R: p.R, w: p.w, q: p.q, pv: p.pv, band: p.band, preset: p.key, chosen: true }) : s;
+  return p ? normalizeShell({ L: p.L, R: p.R, w: p.w, q: p.q, pv: p.pv, band: p.band, b: s.b, preset: p.key, chosen: true }) : s;
 }
 export const sideOf = (s, key) => (s.L.includes(key) ? "L" : s.R.includes(key) ? "R" : null);
 export const removePanel = (s, key) => (sideOf(s, key) ? edit(s, { L: s.L.filter((k) => k !== key), R: s.R.filter((k) => k !== key) }) : s);
@@ -129,6 +153,15 @@ export function moveQuick(s, key, toKey) {
   const q = s.q.filter((k) => k !== key);
   q.splice(to, 0, key);
   return edit(s, { q });
+}
+export const addBand = (s, key) => (s.b.includes(key) || s.b.length >= MAX_BAND ? s : edit(s, { b: [...s.b, key] }));
+export const removeBand = (s, key) => edit(s, { b: s.b.filter((k) => k !== key) });
+export function moveBand(s, key, toKey) {
+  const from = s.b.indexOf(key), to = s.b.indexOf(toKey);
+  if (from < 0 || to < 0 || from === to) return s;
+  const b = s.b.filter((k) => k !== key);
+  b.splice(to, 0, key);
+  return edit(s, { b });
 }
 /** Hızlı düğme sırası: 9'dan çoksa ya da dar ekranda yazılar sığmıyorsa iki sıra. */
 export const quickRows = (n, w = 0) => (n > 9 || (n > 3 && w > 0 && (w + 8) / n < 122) ? 2 : 1);

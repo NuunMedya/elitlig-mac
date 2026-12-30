@@ -43,3 +43,6 @@
 .rpo__row > .rpo__var:hover:not(:disabled) { background: #ff2d55; color: var(--on-strong); border-color: #ff2d55; }
 .st-monitor.is-varedit .st-screen-wrap { outline: 2px solid rgba(255, 45, 85, 0.75); }
 .rpo__row > .rpo__var { margin-left: auto; }
+
+.vo-pick.is-plain h6 { font: 700 12px var(--font); letter-spacing: 0; text-transform: none; } .vo-pick.is-plain .vo-pick__g { margin-bottom: 8px; } .vo-pick.is-plain .vo-pick__g button { height: 30px; font-size: 12.5px; }
+.rsp-pane__name .vo-live { display: inline-block; margin-right: 5px; }
