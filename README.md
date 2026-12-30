@@ -578,6 +578,14 @@ Yayın Stüdyosu aynı depodan, aynı sürümle **ayrı bir uygulama** olarak da
 
 ## Yayın Stüdyosu
 
+### Özgün paketler, açılır düğmeler ve kapaklar (2.41.0)
+
+- **Grafik paketleri:** her paketin LED ekranı, skorbordu, altyazısı ve geçişi kendi dizilimine, yazı tipine ve logo madalyasına sahip (`graphics/drawMark.js`, `drawPack.js`, `drawLed.js`, `ledMoments.js`, `stingerPack.js`).
+- **Açılır düğmeler:** skorbord, müzik, kart, paket, geçiş, sponsor, ses ve LED hızlı düğmeleri üstlerinde küçük bir menü açar (`shell/QuickMenu.jsx`).
+- **Panorama:** Görünüm panelinde dokuz hazır tasarım; önceki temalar altta kapalı durur.
+- **Sponsor:** içerik bilgisayara bir kez iner ve oradan oynar (`app/studio/sponsorStore.js`); her içeriğin boyutu yayından önce ayarlanır.
+- **YouTube kapağı:** logo dizisi, yedi yeni şablon (`cover/drawLogoSet.js`).
+
 ### Grafik paketleri, röportaj ve YouTube özeti (2.40.0)
 
 - **Grafik paketi:** tek seçim skorbordun üç yerleşimini, gol / kart / değişiklik bildirimlerini, altyazıyı, röportaj bandını, maç ekranlarını, LED'i ve içerik kartlarını birlikte değiştirir. Yalnız o maça, lige ya da bütün maçlara uygulanır. Bildirim boyutu Grafik panelinden ayarlanır.
