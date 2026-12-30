@@ -4,7 +4,7 @@
 // · shell: "eski" (bölmeli yerleşim) | "yeni" (2.38 sade düzen; ./studio-shell-playwright.test.js).
 "use strict";
 
-module.exports = function studioMock({ YT = false, scale = null, layout = null, clipMs = 1600, shell = 'eski' } = {}) {
+module.exports = function studioMock({ YT = false, scale = null, layout = null, clipMs = 1600, shell = 'eski', PANO = null } = {}) {
     localStorage.setItem('route', 'studio');
     localStorage.setItem('studio.match', '7');
     localStorage.removeItem('studio.v3');
@@ -78,7 +78,7 @@ module.exports = function studioMock({ YT = false, scale = null, layout = null, 
     window.elitlig = {
       platform: 'darwin',
       auth: { state: () => Promise.resolve({ signedIn: true, user: { id: 1, fullName: 'Reji Sorumlusu', roleLabel: 'Yönetici', permissions: ['matches.live'] }, access: { known: true, requests: true, live: true } }), onChange: noop, logout: () => Promise.resolve() },
-      request: (opts) => { const p = String(opts.path || ''); if (/content\/matches/.test(p)) return ok({ items: [{ id: 7, home: 'Ankara Gençlikspor', away: 'Karadeniz FK', time: '21:00', status: 'canli' }] }); if (p === '/maclar') return ok([Object.assign({}, match, { match_time: '21:00:00' })]); const hit = fixtures.find(([re]) => re.test(p)); if (!hit) window.__unmatched.push(p); return ok(hit ? hit[1] : (p.includes('summary') ? {} : [])); },
+      request: (opts) => { const p = String(opts.path || ''); if (PANO && p === '/api/broadcast/panorama') return ok(PANO); if (/content\/matches/.test(p)) return ok({ items: [{ id: 7, home: 'Ankara Gençlikspor', away: 'Karadeniz FK', time: '21:00', status: 'canli' }] }); if (p === '/maclar') return ok([Object.assign({}, match, { match_time: '21:00:00' })]); const hit = fixtures.find(([re]) => re.test(p)); if (!hit) window.__unmatched.push(p); return ok(hit ? hit[1] : (p.includes('summary') ? {} : [])); },
       onDataChanged: noop,
       sync: { status: () => Promise.resolve({ online: true, pending: 0 }), flush: () => Promise.resolve(), onStatus: noop, onDone: noop },
       focus: { state: () => Promise.resolve(null), command: () => Promise.resolve(), onState: noop },

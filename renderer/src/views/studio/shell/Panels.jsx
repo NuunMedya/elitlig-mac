@@ -150,7 +150,7 @@ function AudioSimple({ ctx, openFull }) {
 }
 
 /* ───────── Kamera ───────── */
-function SourcesSimple({ ctx, openFull }) {
+export function SourcesSimple({ ctx, openFull }) {
   const { config, runtimeRef, lib } = ctx.sourcesUi;
   return (
     <>
@@ -176,7 +176,7 @@ function SourcesSimple({ ctx, openFull }) {
 
 /* ───────── LED · Yayın ───────── */
 const LED_ROUTES = [["program", "Yayındaki"], ["preview", "Sıradaki"], ["off", "Siyah"]];
-function LedSimple({ ctx, openFull }) {
+export function LedSimple({ ctx, openFull }) {
   const L = ctx.led;
   const g = ctx.g?.matchId ? ctx.g : null;
   if (!L?.available) return <p className="sh-empty">LED ekranı bu bilgisayarda açılamıyor.</p>;

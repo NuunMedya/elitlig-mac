@@ -75,6 +75,8 @@ export function usePanoramaExtras(pano, data) {
     } catch { /* yoksay */ } finally { M.busy.delete(id); }
   }, [scope, bump]);
 
+  /** Henüz akışta olmayan kartın (içerik önizlemesi) verisi. */
+  const ensure = useCallback((c) => { for (const n of cardNeeds(c, data, scope)) run(n); }, [data, scope, run]);
   // Listedeki tüm kartların ihtiyaçları (yayın kapsamı / liste değişince).
   const needs = useMemo(() => {
     const out = new Map();
@@ -98,5 +100,5 @@ export function usePanoramaExtras(pano, data) {
 
   const refresh = useCallback((c) => { for (const n of cardNeeds(c || cardRef.current, data, scope)) run(n, true); }, [data, scope, run]);
 
-  return { web: maps.current.web, weather: maps.current.weather, cities: maps.current.cities, catalog, version, refresh };
+  return { web: maps.current.web, weather: maps.current.weather, cities: maps.current.cities, catalog, version, refresh, ensure };
 }

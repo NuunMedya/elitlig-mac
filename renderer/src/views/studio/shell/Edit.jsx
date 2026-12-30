@@ -101,12 +101,12 @@ export function PanelEditButtons({ id, side, sh }) {
   );
 }
 
-export function Drawer({ sh, dnd }) {
+export function Drawer({ sh, dnd, panels = PANELS }) {
   return (
     <section className="sh-drawer" aria-label="Paneller">
       <h4>Paneller <span>Kartı yanlardan birine sürükle ya da üstüne tıkla. Her yana en çok iki panel sığar.</span></h4>
       <div>
-        {PANELS.map((p) => {
+        {panels.map((p) => {
           const side = sideOf(sh.shell, p.key);
           return (
             <button key={p.key} type="button" className={`sh-card2 ${side ? "is-used" : ""}`} aria-pressed={Boolean(side)}

@@ -17,8 +17,9 @@ import { panoramaImageUrls, themeOf } from "./model";
 import { DAYS, F, FC, FS, MONTHS, STAGE_W, crest, dateText, dayLabel, dots, emptyMsg, img, istanbulParts, matchRows, pad2, pageDots, pageOf, scorePill, setDrawFonts, statTile, text, weekDay, clockText } from "./drawKit";
 export { pageOf, clockText, dateText, istanbulParts } from "./drawKit";
 import { drawWebBody } from "./drawWeb";
+import { SHOW_BODIES, lookBody } from "./drawShow";
 import { DYNAMIC_KINDS, LOCAL_CARD_BODIES } from "./drawCards";
-import { drawAmbient, drawClockThemed, drawFrames, drawLiveBug, drawLogoMark, drawLower, drawTickerThemed, drawTitleCard } from "./drawTheme";
+import { drawAmbient, drawClockThemed, drawFrames, drawLiveBug, drawLogoMark, drawLower, drawTickerThemed, drawTitleCard, typeOf } from "./drawTheme";
 
 const per = new WeakMap();
 const stateOf = (ctx) => { let m = per.get(ctx); if (!m) { m = { M: createMeasure(ctx), layers: createLayerCache({ max: 6 }) }; per.set(ctx, m); } return m; };
@@ -409,6 +410,7 @@ const BODIES = {
   sponsors: bodySponsors, qr: bodyQr, clock: bodyClock, notice: bodyNotice,
   web: (ctx, b, d, E) => drawWebBody(ctx, b, d, E, LOCAL),
   ...LOCAL_CARD_BODIES,
+  ...SHOW_BODIES,
 };
 
 /* ─────────────────────────────── kart, künye, bant ─────────────────────────────── */
@@ -439,30 +441,41 @@ function paintCard(ctx, x, y, w, h, card, E) {
   if (cs.glass) { const sh = ctx.createLinearGradient(x, y, x, y + h * 0.4); sh.addColorStop(0, "rgba(255,255,255,0.10)"); sh.addColorStop(1, "rgba(255,255,255,0)"); ctx.fillStyle = sh; ctx.fillRect(x, y, w, h * 0.4); }
   if (!noHead) {
     // Başlık şeridi: ana renk, vurgu çizgisi, sağda kapsam / web alt başlığı.
-    const hg = ctx.createLinearGradient(x, y, x + w, y);
-    hg.addColorStop(0, T.head); hg.addColorStop(1, T.secondary && T.secondary !== T.panel ? mixHead(T) : T.head);
-    ctx.fillStyle = hg;
-    ctx.fillRect(x, y, w, HEAD_H);
-    ctx.fillStyle = T.accent;
-    ctx.fillRect(x, y + HEAD_H - 5, w, 5);
+    // Biçim: gradyan · dolu · alt çizgili · sekme · çerçeveli (tema ya da kart ayarı).
+    const head = card.style?.head || cs.head || "gradient";
     const tf = FC(40, 800);
-    const title = upper(card.title);
-    drawText(ctx, fitText(title, w * 0.6, tf, M), x + 28, y + HEAD_H / 2 - 2, { font: tf, color: T.headText });
+    const title = fitText(typeOf(T).upper ? upper(card.title) : card.title, w * 0.6, tf, M);
+    const filled = head === "gradient" || head === "solid";
+    const hc = filled ? T.headText : T.text;
+    if (filled) {
+      const hg = ctx.createLinearGradient(x, y, x + w, y);
+      hg.addColorStop(0, T.head); hg.addColorStop(1, head === "gradient" && T.secondary && T.secondary !== T.panel ? mixHead(T) : T.head);
+      ctx.fillStyle = hg;
+      ctx.fillRect(x, y, w, HEAD_H);
+      if (head === "gradient") { ctx.fillStyle = T.accent; ctx.fillRect(x, y + HEAD_H - 5, w, 5); }
+    } else if (head === "underline") {
+      ctx.fillStyle = T.line; ctx.fillRect(x + 28, y + HEAD_H - 3, w - 56, 2);
+      ctx.fillStyle = T.accent; ctx.fillRect(x + 28, y + HEAD_H - 5, Math.min(w - 56, M(title, tf)), 5);
+    } else if (head === "tab") fillRound(ctx, x + 16, y + 12, Math.min(w - 32, M(title, tf) + 44), HEAD_H - 20, 12, T.accent);
+    else { ctx.lineWidth = 2; ctx.strokeStyle = T.accent; roundRect(ctx, x + 16, y + 12, w - 32, HEAD_H - 20, 12); ctx.stroke(); }
+    drawText(ctx, title, x + (head === "tab" || head === "outline" ? 38 : 28), y + HEAD_H / 2 - 2 + (head === "tab" || head === "outline" ? 4 : 0), { font: tf, color: head === "tab" ? T.accentText : hc });
     const sub = card.subtitle || card.data?.scope || "";
-    if (sub && card.kind !== "weekly") text(ctx, M, upper(sub), x + w - 26, y + HEAD_H / 2 - 2, w * 0.36, F(17, 700), T.headText === "#ffffff" ? "rgba(255,255,255,0.78)" : T.headText, "right");
+    if (sub && card.kind !== "weekly") text(ctx, M, upper(sub), x + w - 26, y + HEAD_H / 2 - 2, w * 0.36, F(17, 700), !filled ? T.muted : T.headText === "#ffffff" ? "rgba(255,255,255,0.78)" : T.headText, "right");
   }
   const body = { x: x + 8, y: y + headH + 10, w: w - 16, h: h - headH - 44 };
-  const fn = BODIES[card.kind];
+  const fn = lookBody(card.kind, card.look) || BODIES[card.kind];
   if (fn && card.data) { try { fn(ctx, body, card.data, E); } catch { /* bir kartın hatası yayını durdurmasın */ } }
   ctx.restore();
   if (cs.border > 0) { ctx.save(); roundRect(ctx, x + cs.border / 2, y + cs.border / 2, w - cs.border, h - cs.border, Math.max(0, R - cs.border / 2)); ctx.lineWidth = cs.border; ctx.strokeStyle = T.accent; ctx.stroke(); ctx.restore(); }
 }
 const mixHead = (T) => T.secondary;
 
+/** Rakamları / çubukları girişte büyüyen kartlar (ilk 2 sn sık boyanır). */
+const GROWING = new Set(["numbers", "yaris"]);
 /** Katman anahtarı: kart, tema, boyut, yüklenen görsel sayısı ve saniye (sayfa / saat / canlı nokta). */
 export function cardLayerKey(card, theme, w, h, k, ready, now) {
   const sec = Math.floor(Math.max(0, now - (card.since || 0)) / 1000);
-  return `${card.id}|${card.since}|${theme}|${Math.round(w)}x${Math.round(h)}|${k}|${ready}|${card.kind === "clock" || card.kind === "countdown" ? Math.floor(now / 1000) : sec}|${card.dataKey || ""}`;
+  return `${card.id}|${card.since}|${theme}|${Math.round(w)}x${Math.round(h)}|${k}|${ready}|${card.kind === "clock" || card.kind === "countdown" ? Math.floor(now / 1000) : sec}|${card.dataKey || ""}|${card.look || ""}|${card.style?.head || ""}${sec < 2 && GROWING.has(card.look || card.kind) ? `|${Math.floor(now / 40)}` : ""}`;
 }
 
 /** Giriş / çıkış hareketi: p 0 → 1 (görünürlük). Dönüş: { alpha, dx, dy, scale, clipW, skew }. */

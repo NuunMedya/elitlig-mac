@@ -8,9 +8,10 @@ import { BUTTON_COLORS, BUTTON_TYPES, TAKE_KINDS, defaultButtons, regiId } from 
 import { BUILTIN_BRANDS } from "../../../../lib/studio/panorama/brands";
 import { mediaSceneId } from "../../../../lib/studio/panorama/mediaBin";
 import { TRANSITION_KINDS } from "../../../../lib/studio/transitions";
+import { getOutMute } from "../../audio/outMute";
 import { useRegi } from "./RegiCtx";
 
-const REF_LISTS = {
+export const REF_LISTS = {
   scene: (R) => R.pano.angles.map((a) => [a.id, a.name]),
   sceneAir: (R) => R.pano.angles.map((a) => [a.id, a.name]),
   lower: (R) => R.pano.gfx.lowers.map((l) => [l.id, l.title || l.kicker || "Alt yazı"]),
@@ -48,6 +49,8 @@ export function buttonView(R, b) {
     case "preset": label ||= lookup("preset") || "Hazır ayar"; sub = "gösteri"; icon = "grid"; state = R.pano.presetId === b.ref ? "on" : ""; break;
     case "cardNext": label ||= "Sonraki kart"; icon = "chevronRight"; break;
     case "transition": label ||= lookup("transition") || "Geçiş"; sub = "geçiş türü"; icon = "swap"; state = R.prefs.transition === b.ref ? "on" : ""; break;
+    case "mic": label ||= R.prefs.mic.muted ? "Mikrofon kapalı" : "Mikrofon açık"; icon = R.prefs.mic.muted ? "micOff" : "mic"; state = R.prefs.mic.muted ? "" : "on"; break;
+    case "mute": label ||= "Hoparlörü kapat"; icon = "volumeX"; state = getOutMute().on ? "live" : ""; break;
     default: label ||= t;
   }
   return { label, sub, state, icon };

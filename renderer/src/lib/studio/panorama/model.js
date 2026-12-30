@@ -12,7 +12,10 @@ import { BUILTIN_BRANDS, THEMES, brandTokens, findBrand, logoSrc, normalizeBrand
 import { BUILTIN_LAYOUTS, LAYOUT_GROUPS, MASKS, allLayouts, angleGeometry, customLayouts, layoutOf, normalizeAngleStyle, normalizeCustomLayout, normalizeSlotBoxes, setCustomLayouts } from "./layouts";
 import { pickMatchOfWeek, sceneKeyOf, webSceneOf } from "./webScenes";
 import { webPayloadImages } from "./drawWeb";
+import { CARD_HEADS } from "./themeSchema";
 import { gfxSnapshot, manualTickerTexts, normalizeGfx } from "./gfx";
+import { attackRows, dayMatches, formRows, leagueNumbers, lookOf } from "./drawShow";
+import { istanbulToday } from "./data";
 import { isMediaScene, mediaConfig, mediaSourceId, normalizeMediaState, overlayLayer, slotItem } from "./mediaBin";
 import { normalizeRegi } from "./regi";
 
@@ -50,6 +53,10 @@ export const CARD_KINDS = Object.freeze([
   { key: "mvp", label: "En değerliler (puan)", icon: "star", sec: 12, group: "Sıralama" },
   { key: "weekly", label: "Haftanın enleri", icon: "sparkles", sec: 15, group: "Sıralama" },
   { key: "motw", label: "Haftanın maçı tanıtımı", icon: "star", sec: 15, group: "Maç", opts: { matchId: null, matchLabel: "" } },
+  { key: "today", label: "Günün maçları", icon: "calendar", sec: 15, group: "Maç" },
+  { key: "numbers", label: "Rakamlarla lig", icon: "overview", sec: 14, group: "Lig" },
+  { key: "form", label: "Formda takımlar", icon: "zap", sec: 14, group: "Takım" },
+  { key: "attack", label: "Hücum ve savunma", icon: "ball", sec: 15, group: "Takım" },
   { key: "news", label: "Haberler / duyurular", icon: "file", sec: 18, group: "Yayın" },
   { key: "team", label: "Takım kartı", icon: "users", sec: 15, group: "Takım", opts: { teamId: null } },
   { key: "compare", label: "Takım karşılaştırma", icon: "grid", sec: 15, group: "Takım", opts: { teamA: null, teamB: null } },
@@ -105,6 +112,7 @@ export function normalizeCardStyle(s) {
   if (s.radius != null && s.radius !== "" && Number.isFinite(Number(s.radius))) o.radius = clamp(Number(s.radius), 0, 60);
   if (s.opacity != null && s.opacity !== "" && Number.isFinite(Number(s.opacity))) o.opacity = clamp(Number(s.opacity), 0.3, 1);
   if (s.hideTitle) o.hideTitle = true;
+  if (CARD_HEADS.some(([k]) => k === s.head)) o.head = s.head;
   if (typeof s.anim === "string" && /^(slide|fade|zoom|rise|wipe|flip|none)$/.test(s.anim)) o.anim = s.anim;
   return Object.keys(o).length ? o : null;
 }
@@ -119,8 +127,9 @@ export function normalizeCard(c) {
     else if (v != null && typeof v === "object") delete opts[key];
     else if (typeof v === "string") opts[key] = key === "logo" || key === "image" ? (okUrl(v) ? v.slice(0, 3_000_000) : "") : v.slice(0, key === "text" ? 1200 : 300);
   }
+  if (opts.look) opts.look = lookOf(k.key, opts.look);
   const style = normalizeCardStyle(c.style);
-  return { id: typeof c.id === "string" && c.id ? c.id.slice(0, 40) : pid("pc"), kind: k.key, sec: Math.round(clamp(num(c.sec, k.sec), MIN_SEC, MAX_SEC)), opts, ...(c.off ? { off: true } : {}), ...(style ? { style } : {}) };
+  return { id: typeof c.id === "string" && c.id ? c.id.slice(0, 40) : pid("pc"), kind: k.key, sec: Math.round(clamp(num(c.sec, k.sec), MIN_SEC, MAX_SEC)), opts, ...(c.off ? { off: true } : {}), ...(c.once ? { once: true } : {}), ...(style ? { style } : {}) };
 }
 
 /** Kartın listede görünen adı. */
@@ -183,12 +192,27 @@ export function tickPlaylist(pl, now) {
   if (!cur) return pl;
   if (!pl.startedAt) return { ...pl, startedAt: now };
   if (now - pl.startedAt < cur.sec * 1000) return pl;
-  const i = nextIndex(pl.items, pl.items.indexOf(cur), 1);
-  return { ...pl, index: i, startedAt: now };
+  return dropOnce({ ...pl, index: nextIndex(pl.items, pl.items.indexOf(cur), 1), startedAt: now }, cur);
 }
 
 export const gotoCard = (pl, index, now) => ({ ...pl, index: clamp(index, 0, Math.max(0, pl.items.length - 1)), startedAt: now, pinnedId: pl.pinnedId ? pl.items[index]?.id || null : null });
-export const stepCard = (pl, dir, now) => gotoCard(pl, nextIndex(pl.items, pl.items.indexOf(currentCard(pl) || pl.items[pl.index]), dir), now);
+export const stepCard = (pl, dir, now) => dropOnce(gotoCard(pl, nextIndex(pl.items, pl.items.indexOf(currentCard(pl) || pl.items[pl.index]), dir), now), currentCard(pl));
+/** Bir kez gösterilen kart (once) yayından inince akıştan çıkar. */
+function dropOnce(pl, card) {
+  if (!card?.once || pl.items.length < 2 || pl.items[pl.index]?.id === card.id) return pl;
+  const at = pl.items.findIndex((c) => c.id === card.id);
+  return at < 0 ? pl : { ...pl, items: pl.items.filter((c) => c.id !== card.id), index: at < pl.index ? pl.index - 1 : pl.index };
+}
+/** Kartı hemen yayına ver: akıştaysa ona geçer, değilse yayındakinin ardına eklenip gösterilir. */
+export function airCard(pl, raw, now, { once = true } = {}) {
+  const card = normalizeCard({ ...raw, ...(once ? { once: true } : {}) });
+  if (!card) return pl;
+  const cur = currentCard(pl);
+  const known = pl.items.findIndex((c) => c.id === card.id);
+  if (known >= 0) return dropOnce(gotoCard({ ...pl, items: pl.items.map((c, i) => (i === known ? { ...card, once: c.once } : c)) }, known, now), cur);
+  const at = cur ? pl.items.indexOf(cur) + 1 : pl.items.length;
+  return dropOnce(gotoCard({ ...pl, items: [...pl.items.slice(0, at), card, ...pl.items.slice(at)] }, at, now), cur);
+}
 export const pinCard = (pl, id, now) => (pl.pinnedId === id ? { ...pl, pinnedId: null, startedAt: now } : { ...pl, pinnedId: id, index: Math.max(0, pl.items.findIndex((c) => c.id === id)), startedAt: now });
 /** Kalan süre (sn; sabit / elle: null). */
 export function remainingSec(pl, now) {
@@ -403,9 +427,13 @@ export function cardPayload(card, data, ctx = {}) {
   const o = card.opts || {};
   switch (card.kind) {
     case "standings": return { ...base, type: data.standings?.type, rows: rows.slice(0, 30) };
+    case "numbers": return { ...base, stats: leagueNumbers(rows, data.scorers || []) };
+    case "form": return { ...base, rows: formRows(rows) };
+    case "attack": { const a = attackRows(rows); return { ...base, ...a, rows: [...a.best, ...a.wall] }; }
+    case "today": return { ...base, matches: dayMatches(data, istanbulToday()) };
     case "fixtures": return { ...base, matches: (data.fixtures || []).slice(0, 12) };
     case "results": return { ...base, matches: (data.results || []).slice(0, 12) };
-    case "live": return { ...base, matches: (data.live || []).slice(0, 8), next: (data.fixtures || []).slice(0, 4) };
+    case "live": return { ...base, matches: (data.live || []).slice(0, 8).map((m) => ({ ...m, live: true })), next: (data.fixtures || []).slice(0, 4) };
     case "scoreboard": return { ...base, matches: scoreboardMatches(data, o.sources), speed: num(o.speed, 90) };
     case "scorers": return { ...base, players: (data.scorers || []).slice(0, 10), metric: "goals" };
     case "assists": return { ...base, players: (data.assists || []).slice(0, 10), metric: "assists" };
@@ -510,7 +538,7 @@ function cardSnap(card, since, data, ctx, brand) {
   if (!card) return null;
   const d = cardPayload(card, data, ctx);
   return {
-    id: card.id, kind: card.kind, title: cardTitle(card, d), sec: card.sec, since: since || 0, data: d,
+    id: card.id, kind: card.kind, title: cardTitle(card, d), sec: card.sec, since: since || 0, data: d, ...(card.opts?.look ? { look: card.opts.look } : {}),
     ...(card.style ? { style: card.style, tokens: brandTokens(brand, card.style) } : {}),
     ...(card.kind === "web" && d?.payload?.subtitle ? { subtitle: String(d.payload.subtitle).slice(0, 120) } : {}),
   };

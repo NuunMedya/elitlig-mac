@@ -316,3 +316,34 @@
 .sh-spon__t { height: 36px; display: grid; place-items: center; overflow: hidden; border-radius: 5px; background: var(--surface-3); color: var(--faint); } .sh-spon__t img { width: 100%; height: 100%; object-fit: contain; }
 .sh .sh-spon__r { width: 100%; display: flex; align-items: center; gap: 7px; padding: 6px 10px 9px; font-size: 12.5px; font-weight: 500; color: var(--faint); text-align: left; } .sh-spon__r svg:last-child { margin-left: auto; } .sh .sh-spon__r:hover { color: var(--text); }
 .sh-rule { padding: 0 12px 8px; } .sh .sh-rule .sh-sel input { width: 120px; }
+
+/* ───────── panorama ───────── */
+.sh-scope span { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+.sh .sh-trans .menu { flex: 0 0 32px; } .sh .sh-trans .menu > button { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; }
+.sh .sh-flow { grid-template-columns: minmax(230px, 0.36fr) minmax(0, 1fr); }
+.sh-flow__now { min-width: 0; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; background: var(--surface-2); }
+.sh-flow__now small { display: block; font-size: 12.5px; color: var(--faint); } .sh-flow__now b { display: block; margin-top: 1px; font: 700 21px/1.15 var(--cond); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-flow__acts { display: flex; gap: 6px; } .sh .sh-flow__now .sh-b { height: 34px; margin: 0; background: var(--surface-3); } .sh .sh-flow__acts .sh-b:not(.is-sq) { flex: 1; }
+.sh-flow__next { min-width: 0; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+.sh-flow__next header { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--faint); } .sh .sh-flow__next header button:hover { color: var(--text); }
+.sh-flow__next > div { flex: 1; min-height: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.sh .sh-flow__next > div button { flex: 0 0 auto; min-width: 116px; max-width: 190px; padding: 0 12px; border-radius: 8px; background: var(--surface-2); text-align: left; display: flex; flex-direction: column; justify-content: center; }
+.sh .sh-flow__next > div button:hover { background: var(--surface-3); }
+.sh-flow__next > div b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sh-flow__next > div small { font-size: 12px; color: var(--faint); }
+.sh .sh-flow__next > div .is-add { flex-direction: row; align-items: center; gap: 7px; border: 2px dashed var(--border-strong); background: none; color: var(--faint); font-size: 13px; font-weight: 600; }
+.sh-tabs.is-3 { display: grid; grid-template-columns: repeat(3, 1fr); } .sh .sh-tabs .is-on { background: var(--surface-3); box-shadow: inset 0 0 0 2px var(--faint); }
+.sh-lib { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; margin: 2px 0 12px; }
+.sh .sh-lib button { min-width: 0; padding: 4px 4px 7px; border-radius: 9px; background: var(--surface-2); font-size: 13px; font-weight: 600; text-align: left; line-height: 1.25; }
+.sh .sh-lib button:hover { background: var(--surface-3); } .sh .sh-lib .is-on { box-shadow: inset 0 0 0 2px var(--green); }
+.sh-lib img, .sh-lib .pr-thumb__ph { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; } .sh-lib span { display: block; padding: 6px 5px 0; }
+.sh-draft > header { display: flex; align-items: center; gap: 4px; margin: 0 0 8px -8px; font-size: 15px; }
+.sh-draft .sh-seg { flex-wrap: wrap; }
+.sh-draft__go { position: sticky; bottom: -14px; display: flex; gap: 8px; margin: 12px -14px -14px; padding: 10px 14px 14px; background: var(--surface); } .sh .sh-draft__go .sh-b { height: 46px; font-size: 15px; }
+.sh-fields { display: grid; gap: 8px; } .sh-fields .field:has([data-field="web-scene"]) { display: none; }
+.sh-fields .pn-cardstyle { border: 0; padding: 0; background: none; } .sh-fields summary { font-size: 13px; font-weight: 600; color: var(--faint); cursor: pointer; padding: 6px 0; }
+.sh-lbl { display: grid; gap: 5px; margin: 8px 0; font-size: 13px; font-weight: 600; color: var(--faint); } .sh .sh-lbl .sh-find { margin: 0; }
+.sh-ch.is-master { grid-template-columns: 112px minmax(0, 1fr); } .sh-ch.is-master b { font-weight: 600; } .sh .sh-sel input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--green); }
+.sh .sh-sel input[type="number"] { width: 92px; }
+@container center (max-width: 790px) { .sh-acts:has(> :nth-child(5)) { flex-wrap: wrap; row-gap: 4px; } .sh .sh-acts:has(> :nth-child(5)) .sh-act { flex: 1 1 28%; height: 25px; font-size: 12px; } .sh .sh-acts:has(> :nth-child(5)) .sh-act.is-goal { font-size: 18px; } }
+.studio .sh .sh-find { width: 100%; max-width: none; box-sizing: border-box; }
+.sh.is-pano .sh-q > span:not(.sh-q__h) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.2; }

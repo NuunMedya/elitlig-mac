@@ -70,8 +70,14 @@ import logoInline from "../../../assets/elitlig-beyaz.png?inline";
 import "../studio.css";
 import "./panorama.css";
 import "./regi/regi.css";
+import { useUiTheme } from "../useUiTheme";
+import { useShell } from "../shell/useShell";
+import { setOutMute } from "../audio/outMute";
+import PanoShell from "./shell/PanoShell";
+import "../shell/shell.css";
 import { startBlink } from "../perf/blink"; // 2.35.0: ortak yanıp sönme
 
+const OLD_SHELL_KEY = "studio.pano.shell";
 const store = (() => { try { return window.localStorage; } catch { return null; } })();
 const PREFS_KEY = "studio.panorama.prefs.v1";
 const DEFAULT_PREFS = {
@@ -345,6 +351,12 @@ export default function PanoramaStudio({ go, onSwitchMode }) {
   const [templates, setTemplatesState] = useState(() => loadTemplates(store));
   const setTemplates = useCallback((list) => { setTemplatesState(list); saveTemplates(store, list); }, []);
   const { settings } = useStudioSettings(null);
+  // Maç ekranıyla aynı renk teması (Ayarlar › Görünüm).
+  useUiTheme(settings.view.theme || "notr");
+  const sh = useShell("pano");
+  const [oldShell, setOldShell] = useState(() => { try { return store?.getItem(OLD_SHELL_KEY) === "eski"; } catch { return false; } });
+  const switchShell = (old) => { setOldShell(old); try { store?.setItem(OLD_SHELL_KEY, old ? "eski" : "yeni"); } catch { /* yoksay */ } };
+  const openPanelRef = useRef(null);
   const preset = useMemo(() => encodingPreset(prefs.encoding), [prefs.encoding]);
 
   /* ── veri ── */
@@ -699,6 +711,8 @@ export default function PanoramaStudio({ go, onSwitchMode }) {
       case "preset": loadPreset(presetData.list.find((p) => p.id === b.ref)); break;
       case "cardNext": setPlaylist((p) => stepCard(p, 1, n)); break;
       case "transition": if (b.ref) setPrefs({ transition: b.ref }); break;
+      case "mic": setPrefs((p) => ({ mic: { ...p.mic, muted: !p.mic.muted } })); break;
+      case "mute": setOutMute("toggle"); break;
       default: break;
     }
   }, [take, ftb, toPreview, cutTo, prefs.transition, setGfx, mediaOps, selectBrand, presetData.list, setPlaylist, setPrefs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -753,7 +767,7 @@ export default function PanoramaStudio({ go, onSwitchMode }) {
 
   const R = {
     pano, setPano, setGfx, setMedia, setRegi, config, configRef, comp, src, engine, prefs, setPrefs, preset, brand, brands, setBrands, selectBrand, tokens,
-    take, cutTo, toPreview, ftb, lastProgram, lastScene, registerTile, newAngle, setEditAngle, setEditLayout, setDialog, removeSource, mediaOps, mediaCtl,
+    take, cutTo, toPreview, ftb, lastProgram, lastScene, registerTile, newAngle, setEditAngle, deleteAngle, setEditLayout, setDialog, removeSource, mediaOps, mediaCtl,
     pd, ex, now, card, cardLabel: card ? cardLabel(card, ex.catalog.scenes) : "", setPlaylist, music, mixer, led, toast, ask, presetData, importPresets, onAir,
     fireButton, showCardKind, setSceneSetting: setSceneSetting_, applyLayout,
   };
@@ -798,6 +812,39 @@ export default function PanoramaStudio({ go, onSwitchMode }) {
     };
   }
 
+  const start = () => (ingestOf(prefs) ? startWith(ingestOf(prefs)) : (openPanelRef.current?.("p_yayin"), toast(prefs.target === "youtube" ? "Önce YouTube yayın anahtarını gir." : "Önce sunucu adresini ve anahtarı gir.", { tone: "warn" })));
+  const dialogs = (
+    <>
+      {editAngle && <AngleEditor angle={editAngle} sources={pano.sources} onSave={saveAngle} onDelete={pano.angles.some((a) => a.id === editAngle.id) ? () => deleteAngle(editAngle) : null} onClose={() => setEditAngle(null)} onSaveLayout={saveLayout} onEditLayout={(l) => setEditLayout(l)} />}
+      {editLayout && <LayoutEditor layout={editLayout.key ? editLayout : null} onSave={saveLayout} onDelete={pano.customLayouts.some((x) => x.key === editLayout.key) ? deleteLayout : null} onClose={() => setEditLayout(null)} />}
+      {dialog && (
+        <SourceDialog initial={dialog.initial} cameraCount={pano.sources.filter((s) => s.kind === "camera").length} devices={src.devices} access={src.access}
+          onRequestAccess={src.requestAccess} onRefreshDevices={src.refreshDevices} onSave={saveSource} onClose={() => setDialog(null)} runtimeRef={src.runtimeRef}
+          config={config} onPatchSource={onResolve} />
+      )}
+    </>
+  );
+  if (!oldShell) {
+    const ui = {
+      busy, start, stop, startWith, chooseDir, loadPreset, openPanelRef, body: BODY,
+      health: <HealthChip status={st} getStatus={engine.getStatus} getEngineInfo={comp.getEngineInfo} getStats={comp.getStats} getEncodeStats={engine.getEncodeStats} targetFps={preset.fps} encoding={onAir}
+        plain={{ idle: prefs.target === "youtube" ? (prefs.ytKey ? "Yayına hazır" : "Yayın anahtarı girilmedi") : ingestOf(prefs) ? "Yayına hazır" : "Sunucu bilgisi eksik", ok: engine.mode === "rehearsal" ? "Prova sorunsuz" : "Yayın sorunsuz" }} />,
+      menu: [
+        { label: "Maç yayınına geç", icon: "ball", disabled: onAir, onClick: onSwitchMode },
+        { label: "Eski düzen", icon: "layout", onClick: () => switchShell(true) },
+        { label: "Programdan çık", icon: "logout", onClick: () => go?.("today") },
+      ],
+    };
+    return (
+      <RegiCtx.Provider value={R}>
+        <div className="studio pn pr" onPointerDown={() => mixer.resume?.()} data-panorama="">
+          <PanoShell ui={ui} sh={sh} />
+          {dialogs}
+        </div>
+      </RegiCtx.Provider>
+    );
+  }
+
   return (
     <RegiCtx.Provider value={R}>
     <div className="studio pn pr" onPointerDown={() => mixer.resume?.()} data-panorama="" data-regi="">
@@ -826,6 +873,7 @@ export default function PanoramaStudio({ go, onSwitchMode }) {
         <button type="button" className={`btn btn--sm ${prefs.mic.muted ? "" : "btn--red"}`} onClick={toggleMic} title={prefs.mic.muted ? "Mikrofon kapalı — aç" : "Mikrofon açık — kapat"} data-act="mic-label"><Icon name={prefs.mic.muted ? "micOff" : "mic"} size={13} /> <span>{prefs.mic.muted ? "Mikrofon kapalı" : "Mikrofon açık"}</span></button>
         <OutMuteButton />
         <MenuButton text="Hazır düzen" icon="layout" label="Ekran yerleşimi" align="end" className="btn btn--sm" items={LAYOUT_PRESETS.map((p) => ({ label: p.label, icon: pano.regi.layout === p.key ? "check" : "layout", onClick: () => applyLayout(p.key) }))} />
+        <button type="button" className="btn btn--sm" onClick={() => switchShell(false)} data-act="new-shell">Yeni düzen</button>
         <button type="button" className={`btn btn--sm ${wsEdit ? "btn--primary" : ""}`} onClick={() => setWsEdit((v) => !v)} title="Yerleşimi düzenle: panelleri sürükle, böl, sekmele" data-act="ws-edit"><Icon name="pencil" size={13} /> {wsEdit ? "Bitti" : "Düzenle"}</button>
         <button type="button" className="btn btn--sm" onClick={() => workspace.current?.focus("ayarlar")} title="Panorama rejisi ayarları" data-act="open-settings"><Icon name="sliders" size={13} /></button>
         {!onAir
@@ -837,13 +885,7 @@ export default function PanoramaStudio({ go, onSwitchMode }) {
 
       <PanoramaWorkspace ref={workspace} panels={panels} edit={wsEdit} onPreset={(k) => setRegi((r) => ({ ...r, layout: k }))} />
 
-      {editAngle && <AngleEditor angle={editAngle} sources={pano.sources} onSave={saveAngle} onDelete={pano.angles.some((a) => a.id === editAngle.id) ? () => deleteAngle(editAngle) : null} onClose={() => setEditAngle(null)} onSaveLayout={saveLayout} onEditLayout={(l) => setEditLayout(l)} />}
-      {editLayout && <LayoutEditor layout={editLayout.key ? editLayout : null} onSave={saveLayout} onDelete={pano.customLayouts.some((x) => x.key === editLayout.key) ? deleteLayout : null} onClose={() => setEditLayout(null)} />}
-      {dialog && (
-        <SourceDialog initial={dialog.initial} cameraCount={pano.sources.filter((s) => s.kind === "camera").length} devices={src.devices} access={src.access}
-          onRequestAccess={src.requestAccess} onRefreshDevices={src.refreshDevices} onSave={saveSource} onClose={() => setDialog(null)} runtimeRef={src.runtimeRef}
-          config={config} onPatchSource={onResolve} />
-      )}
+      {dialogs}
     </div>
     </RegiCtx.Provider>
   );

@@ -27,7 +27,22 @@ export const PANELS = [
   { key: "yayin", label: "Yayın", icon: "broadcast", hint: "YouTube, kalite, kayıt, bölümler", full: ["yayin", "bolumler"] },
 ];
 const PANEL_KEYS = PANELS.map((p) => p.key);
-export const panelDef = (key) => PANELS.find((p) => p.key === key) || null;
+/** Panorama ekranının panelleri (aynı kabuk; full: panorama/PanoramaStudio.jsx gövdeleri). */
+export const PANO_SHELL_KEY = "studio.pano.shell.v1";
+export const PANO_PANELS = [
+  { key: "p_icerik", label: "İçerik", icon: "sparkles", hint: "Yayına ver, akışa ekle", full: ["kartlar", "icerik", "veri"] },
+  { key: "p_yazi", label: "Yazılar", icon: "type", hint: "Alt yazı, tam ekran, bant", full: ["grafikler"] },
+  { key: "p_tema", label: "Görünüm", icon: "palette", hint: "Yayının teması", full: ["tema", "hazir"] },
+  { key: "p_medya", label: "Medya", icon: "image", hint: "Görsel ve video", full: ["medya"] },
+  { key: "p_kamera", label: "Kamera", icon: "camera", hint: "Görüntü kaynakları", full: ["kaynaklar", "sahneler", "multiview"] },
+  { key: "p_ses", label: "Ses", icon: "mic", hint: "Mikrofon ve müzik", full: ["ses", "muzik"] },
+  { key: "p_led", label: "LED", icon: "monitor", hint: "Saha ekranı", full: ["led"] },
+  { key: "p_yayin", label: "Yayın", icon: "broadcast", hint: "Hedef, kalite, kayıt", full: ["yayin"] },
+];
+const PANO_KEYS = PANO_PANELS.map((p) => p.key);
+const PANO_DEFAULT = { L: [], R: ["p_icerik"], w: "m", pv: true, band: true };
+export const panoPanelForSection = (key) => PANO_PANELS.find((p) => p.full.includes(key))?.key || null;
+export const panelDef = (key) => PANELS.find((p) => p.key === key) || PANO_PANELS.find((p) => p.key === key) || null;
 
 /** Eski panel / Kontrol merkezi anahtarı hangi yan panelin işi. */
 export function panelForSection(section) {
@@ -98,11 +113,14 @@ const bool = (v, d) => (typeof v === "boolean" ? v : d);
 /** Bozuk / eski kayıt güvenli hâle gelir. chosen: ilk açılış sorusu yanıtlandı mı. */
 export function normalizeShell(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
-  const d = PRESETS[0];
-  const side = (a, not = []) => uniq((Array.isArray(a) ? a : []).filter((k) => PANEL_KEYS.includes(k) && !not.includes(k))).slice(0, MAX_PER_SIDE);
+  const pano = r.kind === "pano";
+  const d = pano ? { ...PANO_DEFAULT, q: [] } : PRESETS[0];
+  const keys = pano ? PANO_KEYS : PANEL_KEYS;
+  const side = (a, not = []) => uniq((Array.isArray(a) ? a : []).filter((k) => keys.includes(k) && !not.includes(k))).slice(0, MAX_PER_SIDE);
   const L = side(Array.isArray(r.L) ? r.L : d.L);
   return {
     v: 1,
+    ...(pano ? { kind: "pano" } : {}),
     chosen: Boolean(r.chosen),
     preset: PRESETS.some((p) => p.key === r.preset) ? r.preset : null,
     L,
@@ -114,11 +132,12 @@ export function normalizeShell(raw) {
     b: uniq((Array.isArray(r.b) ? r.b : BAND_DEFAULT).filter((k) => bandDef(k))).slice(0, MAX_BAND),
   };
 }
-export function loadShell(storage) {
-  try { return normalizeShell(JSON.parse(storage?.getItem(SHELL_KEY) || "null")); } catch { return normalizeShell(null); }
+export function loadShell(storage, kind = null) {
+  const base = kind === "pano" ? { kind } : null;
+  try { const r = JSON.parse(storage?.getItem(base ? PANO_SHELL_KEY : SHELL_KEY) || "null"); return normalizeShell(base ? { ...r, ...base } : r); } catch { return normalizeShell(base); }
 }
 export function saveShell(storage, shell) {
-  try { storage?.setItem(SHELL_KEY, JSON.stringify(shell)); return true; } catch { return false; }
+  try { storage?.setItem(shell.kind === "pano" ? PANO_SHELL_KEY : SHELL_KEY, JSON.stringify(shell)); return true; } catch { return false; }
 }
 
 /** Düzende elle değişiklik: hazır düzen işareti kalkar. */
@@ -131,7 +150,7 @@ export const sideOf = (s, key) => (s.L.includes(key) ? "L" : s.R.includes(key) ?
 export const removePanel = (s, key) => (sideOf(s, key) ? edit(s, { L: s.L.filter((k) => k !== key), R: s.R.filter((k) => k !== key) }) : s);
 /** Paneli yana koy (yer doluysa en alttakinin yerine). index: yandaki sıra. */
 export function putPanel(s, key, side = "R", index = null) {
-  if (!PANEL_KEYS.includes(key) || !["L", "R"].includes(side)) return s;
+  if (!(s.kind === "pano" ? PANO_KEYS : PANEL_KEYS).includes(key) || !["L", "R"].includes(side)) return s;
   const base = { L: s.L.filter((k) => k !== key), R: s.R.filter((k) => k !== key) };
   const list = base[side].slice(0, base[side].length >= MAX_PER_SIDE ? MAX_PER_SIDE - 1 : MAX_PER_SIDE);
   list.splice(index == null ? list.length : Math.max(0, Math.min(list.length, index)), 0, key);
