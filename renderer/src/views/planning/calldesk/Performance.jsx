@@ -34,6 +34,12 @@ function Columns({ rows, label, title }) {
   );
 }
 
+/** Neden dağılımı: en sık neden üstte. */
+function Reasons({ rows, empty }) {
+  const max = Math.max(1, ...rows.map((row) => row.count));
+  return rows.length ? <ul className="cd-outcomes">{rows.map((row) => <li key={row.reason || "yok"}><span>{row.label}</span><div className="cd-bar" aria-hidden="true"><i style={{ width: `${(row.count / max) * 100}%` }} /></div><b>{row.count}</b></li>)}</ul> : <p className="cd-muted">{empty}</p>;
+}
+
 export default function Performance({ refreshKey = 0, onNotice, compact = false }) {
   const [range, setRange] = useState(() => store.get("performance-range", "week"));
   const [day, setDay] = useState(localDay);
@@ -54,6 +60,7 @@ export default function Performance({ refreshKey = 0, onNotice, compact = false 
   const totals = data?.totals;
   const before = data?.previous;
   const best = bestHours(data?.hours);
+  const losses = data?.losses;
   const maxOutcome = Math.max(1, ...(data?.outcomes || []).map((row) => row.count));
   const download = async (kind) => {
     try {
@@ -70,7 +77,7 @@ export default function Performance({ refreshKey = 0, onNotice, compact = false 
         {staff.length > 1 ? <select className={`${cls.input} cd-select`} value={person} aria-label="Kişi" onChange={(event) => setPerson(event.target.value)}><option value="">Bütün ekip</option>{staff.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select> : null}
         {data?.people?.length && !compact ? <Menu label="İndir" items={[{ label: "Excel (.xlsx)", icon: "download", onClick: () => download("xlsx") }, { label: "CSV", icon: "download", onClick: () => download("csv") }]} /> : null}
       </div>
-      {error ? <div className="cd-empty" role="alert"><b>Performans yüklenemedi</b><p>{error}</p><button type="button" className={cls.btn} onClick={fetchData}>Yeniden dene</button></div> : !data ? <p className="cd-muted cd-pad">Hesaplanıyor…</p> : !totals.calls && !totals.matches && !totals.messages ? (
+      {error ? <div className="cd-empty" role="alert"><b>Performans yüklenemedi</b><p>{error}</p><button type="button" className={cls.btn} onClick={fetchData}>Yeniden dene</button></div> : !data ? <p className="cd-muted cd-pad">Hesaplanıyor…</p> : !totals.calls && !totals.matches && !totals.messages && !losses?.cancelled ? (
         <div className="cd-empty"><b>Bu dönemde arama yok</b><p>Aramalar sayfasından kaydedilen her sonuç burada görünür.</p></div>
       ) : (
         <>
@@ -85,6 +92,14 @@ export default function Performance({ refreshKey = 0, onNotice, compact = false 
             <section className="cd-box"><h3>Sonuçlar</h3>
               <ul className="cd-outcomes">{data.outcomes.map((row) => <li key={row.outcome}><span>{outcomeOf(row.outcome).label}</span><div className="cd-bar" aria-hidden="true"><i style={{ width: `${(row.count / maxOutcome) * 100}%` }} /></div><b>{row.count}</b></li>)}</ul>
             </section>
+            {!compact && losses && (losses.decline_reasons.length || losses.cancelled) ? (
+              <section className="cd-box is-full"><h3>Neden maç olmadı?</h3>
+                <div className="cd-losses">
+                  <div><h4>İstemeyen takımlar</h4><Reasons rows={losses.decline_reasons} empty="Bu dönemde istemeyen takım yok." /></div>
+                  <div><h4>Bozulan maçlar{losses.cancelled ? `: ${losses.cancelled}, yeri dolan ${losses.recovered}` : ""}</h4><Reasons rows={losses.cancel_reasons} empty="Bu dönemde bozulan maç yok." /></div>
+                </div>
+              </section>
+            ) : null}
             {!compact ? (
               <section className="cd-box is-full"><h3>Saatlere göre</h3>
                 <p className="cd-muted">{best.length ? `En çok cevap alınan saatler: ${best.map((row) => `${hhmm(row.hour)} (%${row.rate})`).join(", ")}` : "Güvenilir bir saat önerisi için henüz yeterli arama yok."}</p>

@@ -5,7 +5,8 @@
 // son kayıt geri alınabilir. Site ve masaüstünde aynıdır.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, NotesPanel, cls, contact, load, openUrl, send } from "./kit";
-import { QUEUE_GROUPS, RESULTS, ago, callbackPresets, clock, dueText, durationText, fillText, groupOf, lower, nextTeam, outcomeOf, reasonText, slotKey, slotShort, textVars, toLocalInput } from "./callDeskUtils";
+import { CONFIRM_RESULTS, DECLINE_REASONS, QUEUE_GROUPS, RESULTS, ago, callbackPresets, clock, dueText, durationText, fillText, groupOf, lower, nextTeam, outcomeOf, reasonText, slotKey, slotShort, textVars, toLocalInput } from "./callDeskUtils";
+import MatchCancel from "./MatchCancel";
 import SlotChoice from "./SlotChoice";
 import { MessageBox, TextsDialog, useTexts } from "./CallTexts";
 import "./callDesk.css";
@@ -13,7 +14,7 @@ import "./callDesk.css";
 const typing = (target) => Boolean(target?.closest?.("input, textarea, select, [contenteditable='true']"));
 const dialogOpen = () => Boolean(document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu']"));
 
-export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, onChanged, onManageLists, refreshKey = 0, compact = false }) {
+export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, onChanged, onManageLists, refreshKey = 0, compact = false, focus = null }) {
   const [queue, setQueue] = useState(null);
   const [error, setError] = useState("");
   const [lists, setLists] = useState([]);
@@ -37,6 +38,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
   const [timer, setTimer] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [queueOpen, setQueueOpen] = useState(false);
+  const [cancel, setCancel] = useState(null);
   const { texts, setTexts } = useTexts();
   const noteRef = useRef(null);
   const rootRef = useRef(null);
@@ -46,7 +48,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
   // Kişilere dağıtılmış listede önce kendi payı gösterilir; istenirse hepsi açılır.
   const [share, setShare] = useState({ source: "", known: false, mine: false });
   const mineOnly = isList && share.source === source && share.mine;
-  const params = useMemo(() => (source === "mine" ? { mine: 1 } : source ? { list: source, mine: mineOnly ? 1 : "" } : {}), [source, mineOnly]);
+  const params = useMemo(() => (source === "mine" ? { mine: 1 } : source ? { list: source, mine: mineOnly ? 1 : "" } : { confirm: 1 }), [source, mineOnly]);
 
   /* ---------- veri ---------- */
   const loadQueue = useCallback(async (keep) => {
@@ -63,6 +65,8 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
   const loadFree = useCallback(() => load("/call-desk/free-slots", { days: 14 }).then((data) => setFree(data.items || [])).catch(() => setFree([])), []);
   useEffect(() => { setQueue(null); setSkipped([]); setGroup(""); setStep(""); setCurrentId(null); }, [source]);
   useEffect(() => { loadQueue(); }, [loadQueue, refreshKey]);
+  // Komuta ekranından açılan takım.
+  useEffect(() => { if (focus?.teamId) loadQueue(focus.teamId); }, [focus?.at]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadLists(); loadFree(); }, [loadLists, loadFree, refreshKey]);
   useEffect(() => { load("/call-desk/staff").then((data) => { setStaff({ items: data.items || [], me: data.me ?? null }); loadToday(data.me); }).catch(() => {}); }, [loadToday]);
 
@@ -74,6 +78,9 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
   }, [items, group, query, skipped]);
   const current = items.find((item) => item.team_id === currentId) || null;
   const teamId = current?.team_id || null;
+  // Teyit araması: maçı yaklaşan takıma "geliyor musunuz?" sorulur, sonuçlar farklıdır.
+  const confirming = current?.group === "confirm" ? current.reasons.find((reason) => reason.type === "confirm")?.match || null : null;
+  const results = useMemo(() => (confirming ? CONFIRM_RESULTS.filter((item) => item.confirm !== "cancel" || confirming.can_cancel) : RESULTS), [confirming]);
   const person = contact(queue?.teams, teamId);
   const note = notes[teamId] || "";
   const setNote = (value) => setNotes((all) => ({ ...all, [teamId]: value }));
@@ -107,9 +114,9 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
     const open = new Map((free || []).map((slot) => [slotKey(slot), slot]));
     return all.filter((slot, index) => all.findIndex((other) => slotKey(other) === slotKey(slot)) === index).map((slot) => open.get(slotKey(slot))).filter(Boolean);
   }, [current, summary, teamId, free]);
-  const vars = textVars({ teamName: current?.team_name, contactName: person.name, slot: chosen[0] || suggested[0] || null, me: me?.name });
+  const vars = textVars({ teamName: current?.team_name, contactName: person.name, slot: confirming?.slot || chosen[0] || suggested[0] || null, me: me?.name });
   const script = texts.scripts.find((item) => item.id === scriptId) || texts.scripts.find((item) => item.id === listed?.script_id)
-    || texts.scripts.find((item) => item.id === (current?.group === "stale" ? "season" : ["overdue", "today", "waiting"].includes(current?.group) ? "callback" : "slot")) || texts.scripts[0];
+    || texts.scripts.find((item) => item.id === (confirming ? "confirm-ask" : current?.group === "stale" ? "season" : ["overdue", "today", "waiting"].includes(current?.group) ? "callback" : "slot")) || texts.scripts[0];
 
   /* ---------- işlemler ---------- */
   const choose = (id) => { setCurrentId(id); setQueueOpen(false); };
@@ -141,8 +148,27 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
     } catch (failure) { onNotice?.(failure.message, "error"); } finally { busyRef.current = false; setBusy(false); }
   }, [teamId, visible, skipped, note, timer, listReason, current, loadQueue, loadFree, loadLists, loadToday, staff.me, onChanged, onNotice]);
 
+  const confirm = useCallback(async (status) => {
+    if (!confirming || busyRef.current) return;
+    if (status === "cancel") { setCancel({ teamId, match: { slot: confirming.slot, teams: confirming.teams } }); return; }
+    busyRef.current = true;
+    setBusy(true);
+    const { slot } = confirming;
+    const body = { venueId: slot.venue_public_id, date: slot.date, hour: slot.hour, minute: slot.minute, teamId };
+    const next = nextTeam(visible, teamId, skipped);
+    try {
+      await send("post", "/call-desk/confirmations", { ...body, status, note: note.trim() || undefined, durationSeconds: timer ? Math.round((Date.now() - timer) / 1000) : undefined });
+      setLast({ confirm: body, teamId, name: current.team_name, label: outcomeOf(status).label, note });
+      setNotes((all) => ({ ...all, [teamId]: "" }));
+      await loadQueue(next?.team_id ?? null);
+      loadToday(staff.me);
+      onChanged?.();
+    } catch (failure) { onNotice?.(failure.message, "error"); if (failure.status === 409) loadQueue(); } finally { busyRef.current = false; setBusy(false); }
+  }, [confirming, teamId, current, visible, skipped, note, timer, loadQueue, loadToday, staff.me, onChanged, onNotice]);
+
   const press = useCallback((result) => {
     if (!teamId) return;
+    if (result.confirm) { confirm(result.confirm); return; }
     if (result.step) {
       setStep((value) => (value === result.outcome ? "" : result.outcome));
       setWhen("");
@@ -151,14 +177,15 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
     }
     setStep("");
     save(result.outcome);
-  }, [teamId, save, suggested, current]);
+  }, [teamId, save, confirm, suggested, current]);
 
   const undo = useCallback(async () => {
     if (!last || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     try {
-      await send("delete", `/call-desk/results/${last.callId}`);
+      if (last.confirm) await send("post", "/call-desk/confirmations", { ...last.confirm, status: "clear" });
+      else await send("delete", `/call-desk/results/${last.callId}`);
       setNotes((all) => ({ ...all, [last.teamId]: last.note }));
       setLast(null);
       await loadQueue(last.teamId);
@@ -192,12 +219,12 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
       if (compact && !rootRef.current?.contains(event.target)) return;
       if (event.key === "Escape" && rootRef.current?.contains(document.activeElement) && typing(document.activeElement)) { document.activeElement.blur(); return; }
       if (typing(event.target) || dialogOpen()) return;
-      const result = RESULTS.find((item) => item.key === event.key);
+      const result = results.find((item) => item.key === event.key);
       if (result) { event.preventDefault(); press(result); } else if (event.key.toLowerCase() === "s") { event.preventDefault(); skip(); } else if (event.key.toLowerCase() === "n") { event.preventDefault(); noteRef.current?.focus(); } else if (event.key === "Escape") setStep("");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [compact, teamId, press, skip]);
+  }, [compact, teamId, press, skip, results]);
 
   /* ---------- çizim ---------- */
   const sourceSelect = (
@@ -295,7 +322,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
               <button type="button" className={`cd-timer${timer ? " is-on" : ""}`} aria-label={timer ? `Görüşme süresi ${clock(seconds)}, durdur` : "Süreyi başlat"} title={timer ? "Süreyi durdur ve sıfırla" : "Ara'ya basınca kendiliğinden başlar"} onClick={() => { setTimer(timer ? null : Date.now()); setNow(Date.now()); }}><Icon name="clock" /> {clock(seconds)}</button>
             </div>
 
-            {panel === "message" ? <div className="cd-panel"><MessageBox messages={texts.messages} vars={vars} wa={person.wa} onNotice={onNotice} onEdit={() => setEditTexts("messages")} /></div> : null}
+            {panel === "message" ? <div className="cd-panel"><MessageBox key={confirming ? "confirm" : "call"} messages={confirming ? [...texts.messages].sort((a, b) => Number(b.id === "confirm-ask") - Number(a.id === "confirm-ask")) : texts.messages} vars={vars} wa={person.wa} onNotice={onNotice} onEdit={() => setEditTexts("messages")} /></div> : null}
             {panel === "script" ? (
               <div className="cd-panel cd-script">
                 <div className="cd-row cd-row--between">
@@ -306,13 +333,15 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
               </div>
             ) : null}
 
+            {confirming ? <p className="cd-confirm"><Icon name="ball" /><span><b>{slotShort(confirming.slot)}</b> · {confirming.slot.venue_name}{confirming.opponent_name ? ` · rakip ${confirming.opponent_name}` : ""}<small>Maça geliyorlar mı?</small></span></p> : null}
+
             {current.note ? <p className="cd-lastnote"><Icon name="note" /> {current.note}</p> : null}
 
             <label className="cd-note"><span className="cd-sr">Görüşme notu</span>
               <textarea ref={noteRef} rows={2} maxLength={500} value={note} placeholder="Görüşme notu" onChange={(event) => setNote(event.target.value)} /></label>
 
-            <div className="cd-results" role="group" aria-label="Görüşme sonucu">
-              {RESULTS.map((result) => (
+            <div className={`cd-results${confirming ? " is-confirm" : ""}`} role="group" aria-label="Görüşme sonucu">
+              {results.map((result) => (
                 <button key={result.key} type="button" className={`cd-result is-${result.tone}${step === result.outcome ? " is-on" : ""}`} aria-pressed={result.step ? step === result.outcome : undefined} aria-keyshortcuts={result.key} disabled={busy} onClick={() => press(result)}>
                   <kbd>{result.key}</kbd><Icon name={result.icon} /><span>{result.label}</span>
                 </button>
@@ -323,6 +352,15 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
               <div className="cd-panel">
                 <SlotChoice slots={free || []} loading={!free} suggested={suggested} value={chosen} onChange={setChosen} />
                 <div className="cd-row cd-row--end"><button type="button" className={cls.btn} onClick={() => setStep("")}>Vazgeç</button><button type="button" className={cls.primary} disabled={busy} onClick={() => save("interested", { options: chosen })}>{chosen.length ? `${chosen.length} saatle kaydet` : "Saat seçmeden kaydet"}</button></div>
+              </div>
+            ) : null}
+            {activeResult?.step === "reason" ? (
+              <div className="cd-panel">
+                <b className="cd-panel__title">Neden istemiyor?</b>
+                <div className="cd-chips">
+                  {DECLINE_REASONS.map(([key, label]) => <button key={key} type="button" className="cd-chip" disabled={busy} onClick={() => save("declined", { reason: key })}>{label}</button>)}
+                  <button type="button" className="cd-link" disabled={busy} onClick={() => save("declined")}>Nedensiz kaydet</button>
+                </div>
               </div>
             ) : null}
             {activeResult?.step === "time" ? (
@@ -338,7 +376,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
 
             <footer className="cd-card__foot">
               <button type="button" className={cls.btn} disabled={busy || items.length < 2} onClick={skip}><Icon name="skip" /> Atla</button>
-              <span className="cd-muted cd-keys">1–6 sonuç · S atla · N not</span>
+              <span className="cd-muted cd-keys">{confirming ? "1, 4, 5, 6" : "1–6"} sonuç · S atla · N not</span>
             </footer>
           </div>
         )}
@@ -348,7 +386,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
         <aside className="cd-side" aria-label={`${current.team_name} geçmişi`}>
           <section><h3>Son görüşmeler</h3>
             {summary?.failed ? <p className="cd-muted">Geçmiş yüklenemedi. <button type="button" className="cd-link" onClick={() => loadSummary(teamId)}>Yeniden dene</button></p> : !summary ? <p className="cd-muted">Yükleniyor…</p> : calls.length ? (
-              <ul className="cd-history">{calls.slice(0, 5).map((item) => <li key={item.call_id}><i className={`cd-dot is-${outcomeOf(item.outcome).tone}`} /><div><b>{outcomeOf(item.outcome).label}</b><small>{[ago(item.created_at), item.created_by_name, durationText(item.duration_seconds)].filter(Boolean).join(" · ")}</small>{item.note ? <p>{item.note}</p> : null}</div></li>)}</ul>
+              <ul className="cd-history">{calls.slice(0, 5).map((item) => <li key={item.call_id}><i className={`cd-dot is-${outcomeOf(item.outcome).tone}`} /><div><b>{outcomeOf(item.outcome).label}</b><small>{[ago(item.created_at), item.created_by_name, durationText(item.duration_seconds)].filter(Boolean).join(" · ")}</small>{item.reason_label ? <p>Neden: {item.reason_label}</p> : null}{item.note ? <p>{item.note}</p> : null}</div></li>)}</ul>
             ) : <p className="cd-muted">Bu takımla henüz görüşülmedi.</p>}
           </section>
           {recent.length || upcoming.length ? (
@@ -361,6 +399,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
           <NotesPanel key={teamId} teamId={teamId} teamName={current.team_name} manager={queue?.teams?.[teamId]?.account_manager} />
         </aside>
       ) : null}
+      {cancel ? <MatchCancel match={cancel.match} teamId={cancel.teamId} onClose={() => setCancel(null)} onNotice={onNotice} onChanged={() => { loadQueue(); loadFree(); onChanged?.(); }} /> : null}
       {editTexts ? <TextsDialog initial={editTexts} texts={texts} onClose={() => setEditTexts("")} onSaved={setTexts} onNotice={onNotice} /> : null}
     </div>
   );
