@@ -132,8 +132,8 @@ function TransitionsTab({ prefs, setPref, hasModes, brandRef, onOpenBrand }) {
         )}
         <section className="st-panel">
           <header className="st-panel__head"><Icon name="palette" size={14} /><h4>Logo geçişleri</h4></header>
-          <p className="st-hint">“Marka logosu” ve “Logo ·” geçişleri markanın renklerini ve logosunu kullanır. Logoyu ve renkleri Marka sekmesinden değiştir.</p>
-          {onOpenBrand && <button type="button" className="btn btn--sm" onClick={onOpenBrand}><Icon name="palette" size={13} /> Marka & ön ayarlar</button>}
+          <p className="st-hint">“Marka logosu” ve “Logo ·” geçişleri markanın renklerini ve logosunu kullanır. Logoyu ve renkleri Ayarlar › Grafik paketi sayfasından değiştir.</p>
+          {onOpenBrand && <button type="button" className="btn btn--sm" onClick={onOpenBrand}><Icon name="palette" size={13} /> Grafik paketi</button>}
         </section>
       </div>
     </div>

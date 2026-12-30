@@ -16,8 +16,9 @@
 //
 // "Takım renklerinden" paketi (auto: "teams") iki takımın renginden (armadan
 // baskın renk ya da elle seçilen renk) uygulama anında üretilir.
-import { DEFAULT_BRANDING, OVERLAY_FONTS, normalizeBranding, normalizeColor, parseHex, resolvePalette, rgbToHsl, rgba, hslToRgb, toHex } from "./branding";
+import { DEFAULT_BRANDING, OVERLAY_FONTS, normalizeBranding, normalizeColor, parseHex, resolvePalette, resolveThemeColors, rgbToHsl, rgba, hslToRgb, toHex } from "./branding";
 import { normalizeInterviewStyle } from "./drawInterview";
+import { normalizeTheme, themeOf, themesOf } from "./themes";
 
 export const PACKAGE_APP = "elitlig-studio";
 export const PACKAGE_KIND = "graphics-packages";
@@ -147,6 +148,8 @@ export function normalizePackage(raw, { builtin = false } = {}) {
     desc: cleanText(src.desc, 160),
     builtin: Boolean(builtin || src.builtin),
     auto: src.auto === "teams" ? "teams" : null,
+    // Biçim (themes.js): skorbordun üç hâli, bildirimler, bantlar, maç ekranları ve LED birlikte giyer.
+    skin: normalizeTheme(src.skin),
     colors,
     font: FONT_KEYS.has(src.font) ? src.font : "inter",
     fontScale: Math.round(clamp(src.fontScale, 80, 130, 100)),
@@ -178,27 +181,27 @@ const P = (x) => normalizePackage(x, { builtin: true });
 
 export const BUILTIN_PACKAGES = Object.freeze([
   P({
-    id: "elitlig-klasik", name: "Elitlig Klasik", desc: "Elitlig moru, Premier skorbord, klasik logo geçişi",
+    id: "elitlig-klasik", name: "Elitlig Klasik", skin: "klasik", desc: "Elitlig moru, yuvarlak köşeli paneller",
     colors: { base: "#300030", accent: "#54009c", text: "#ffffff" }, font: "inter", radius: 1,
     scorebug: { variant: "scoreboard" }, interview: { style: "classic" }, sponsor: { tone: "sponsor" },
     transition: { kind: "stinger" }, var: { theme: "kirmizi" }, cover: { template: "klasik", accentMode: "team" },
   }),
   P({
-    id: "turnuva-altin", name: "Turnuva Altın", desc: "Gece siyahı ve altın: kupa finalleri, sinematik kapak",
+    id: "turnuva-altin", name: "Turnuva Altın", skin: "kesik", desc: "Siyah ve altın, kesik köşeler: kupa ve final maçları",
     colors: { base: "#1a1407", accent: "#d4a017", text: "#fff8e6", home: "#e8c45a", away: "#9fb3c8" }, font: "barlow", fontScale: 106, radius: 0.5,
     scorebug: { variant: "scoreboard" }, interview: { style: "stack" }, sponsor: { tone: "brand" },
     transition: { kind: "sweep", primary: "#3a2a06", secondary: "#d4a017", accent: "#ffe08a" }, var: { theme: "stadyum" },
     cover: { template: "sinema", accentMode: "custom", color: "#d4a017" },
   }),
   P({
-    id: "gece-neon", name: "Gece Neon", desc: "Koyu mor zemin, camgöbeği neon, parçacıklı geçiş",
+    id: "gece-neon", name: "Gece Neon", skin: "neon", desc: "Koyu zemin, ışıklı kenar çizgileri: gece maçları",
     colors: { base: "#14072e", accent: "#22d3ee", text: "#ffffff", home: "#22d3ee", away: "#f472b6" }, font: "inter", radius: 1.4,
     scorebug: { variant: "scoreboardv2" }, interview: { style: "slim" }, sponsor: { tone: "brand" },
     transition: { kind: "shards", primary: "#1e0b4b", secondary: "#7c3aed", accent: "#22d3ee" }, var: { theme: "neon" },
     cover: { template: "neon", accentMode: "custom", color: "#22d3ee" },
   }),
   P({
-    id: "minimal-beyaz", name: "Minimal Beyaz", desc: "Beyaz skorbord ve ekranlar, grafit alt bant, kırmızı vurgu",
+    id: "minimal-beyaz", name: "Minimal Beyaz", skin: "blok", desc: "Beyaz zemin, dolu takım renkleri",
     colors: { base: "#2b2f36", accent: "#e5242f", text: "#111827", home: "#e5242f", away: "#1f2937", light: true }, font: "inter", radius: 0.6,
     scorebug: { variant: "scoreboardv2" }, interview: { style: "slim" }, sponsor: { tone: "brand" },
     transition: { kind: "fade", primary: "#f4f5f7", secondary: "#d1d5db", accent: "#e5242f" }, var: { theme: "beyaz" },
@@ -206,28 +209,35 @@ export const BUILTIN_PACKAGES = Object.freeze([
     overrides: { lowerThird: { base: "#16181d", accent: "#e5242f", text: "#ffffff", light: false }, interview: { base: "#16181d", accent: "#e5242f", text: "#ffffff", light: false } },
   }),
   P({
-    id: "stadyum-tv", name: "Stadyum TV", desc: "Lacivert televizyon görünümü, alt orta skorbord, panel geçişi",
+    id: "stadyum-tv", name: "Stadyum TV", skin: "arena", desc: "Eğik plakalar, televizyon yayını görünümü",
     colors: { base: "#0b1527", accent: "#e11d48", text: "#ffffff", home: "#3b82f6", away: "#e11d48" }, font: "barlow", fontScale: 108, radius: 0.35,
     scorebug: { variant: "bottomboard" }, interview: { style: "classic" }, sponsor: { tone: "sponsor" },
     transition: { kind: "panels", primary: "#0b1527", secondary: "#1d4ed8", accent: "#e11d48" }, var: { theme: "stadyum" },
     cover: { template: "stadyum", accentMode: "team" },
   }),
   P({
-    id: "retro", name: "Retro", desc: "Kahve, turuncu ve krem: 80'ler televizyonu, köşeli çizgiler",
+    id: "retro", name: "Retro", skin: "tabela", desc: "Stadyum tabelası: ayrı rakam kutuları, turuncu ışık",
     colors: { base: "#2b1709", accent: "#f97316", text: "#fff4e0", home: "#fbbf24", away: "#38bdf8" }, font: "barlow", fontScale: 110, radius: 0.15,
     scorebug: { variant: "scoreboard" }, interview: { style: "side" }, sponsor: { tone: "brand" },
     transition: { kind: "iris", primary: "#2b1709", secondary: "#c2410c", accent: "#fbbf24" }, var: { theme: "klasik" },
     cover: { template: "poster", accentMode: "custom", color: "#f97316" },
   }),
   P({
-    id: "kurumsal-mavi", name: "Kurumsal Mavi", desc: "Gece mavisi ve canlı mavi, yuvarlak köşeler, sade silme geçişi",
+    id: "kurumsal-mavi", name: "Kurumsal Mavi", skin: "cam", desc: "Saydam kapsüller, ince yazı",
     colors: { base: "#001a3d", accent: "#0a6cff", text: "#ffffff", home: "#38bdf8", away: "#f59e0b" }, font: "inter", radius: 1.6,
     scorebug: { variant: "scoreboardv2" }, interview: { style: "classic" }, sponsor: { tone: "sponsor" },
     transition: { kind: "wipe", primary: "#001a3d", secondary: "#0a6cff", accent: "#7dd3fc" }, var: { theme: "gece" },
     cover: { template: "capraz", accentMode: "brand" },
   }),
   P({
-    id: "takim-renkleri", name: "Takımın renklerinden", auto: "teams", desc: "İki takımın renginden (armadan) otomatik üretilir",
+    id: "sade-cizgi", name: "Sade Çizgi", skin: "cizgi", desc: "Kutusuz yazılar: görüntüyü en az kapatan paket",
+    colors: { base: "#0f1a17", accent: "#2dd4a7", text: "#ffffff", home: "#2dd4a7", away: "#fb923c" }, font: "barlow", radius: 0,
+    scorebug: { variant: "scoreboard" }, interview: { style: "slim" }, sponsor: { tone: "sponsor" },
+    transition: { kind: "fade", primary: "#0f1a17", secondary: "#14806a", accent: "#2dd4a7" }, var: { theme: "minimal" },
+    cover: { template: "minimal", accentMode: "team" },
+  }),
+  P({
+    id: "takim-renkleri", name: "Takımın renklerinden", auto: "teams", skin: "katman", desc: "Renkler iki takımın armasından gelir, iki katlı bant",
     colors: { base: "#1b1b2f", accent: "#8a3fe0", text: "#ffffff" }, font: "barlow", fontScale: 104, radius: 0.8,
     scorebug: { variant: "scoreboard" }, interview: { style: "classic" }, sponsor: { tone: "brand" },
     transition: { kind: "stinger" }, var: { theme: "minimal" }, cover: { template: "bolme", accentMode: "team" },
@@ -378,6 +388,8 @@ export const APPLY_MODES = Object.freeze([
   { key: "next", label: "Sonraki geçişte", hint: "Bir sonraki GEÇİŞ / sahne değişiminde uygulanır" },
 ]);
 const MAX_ACTIVE = 80;
+/** Seçilen paket nerede geçerli: yalnız bu maç, bu ligin maçları, bütün maçlar. */
+const SCOPES = ["match", "league", "all"];
 
 export function normalizePackageStore(raw) {
   const s = obj(raw);
@@ -395,7 +407,7 @@ export function normalizePackageStore(raw) {
     const teams = v.teams ? { home: normalizeColor(v.teams.home), away: normalizeColor(v.teams.away) } : null;
     active[String(k)] = { id: String(v.id), ...(teams ? { teams } : {}), at: Number(v.at) || 0 };
   }
-  return { custom, leagueDefaults, active, applyMode: s.applyMode === "next" ? "next" : "fade", writeWeb: s.writeWeb !== false };
+  return { custom, leagueDefaults, active, defaultId: s.defaultId ? String(s.defaultId).slice(0, 64) : null, scope: SCOPES.includes(s.scope) ? s.scope : "match", applyMode: s.applyMode === "next" ? "next" : "fade", writeWeb: s.writeWeb !== false };
 }
 
 export const allPackages = (store) => [...BUILTIN_PACKAGES, ...normalizePackageStore(store).custom];
@@ -424,7 +436,7 @@ export function upsertPackage(store, pkg) {
 export function removePackage(store, id) {
   const s = normalizePackageStore(store);
   const leagueDefaults = Object.fromEntries(Object.entries(s.leagueDefaults).filter(([, v]) => v.id !== id));
-  return normalizePackageStore({ ...s, custom: s.custom.filter((p) => p.id !== id), leagueDefaults });
+  return normalizePackageStore({ ...s, custom: s.custom.filter((p) => p.id !== id), leagueDefaults, defaultId: s.defaultId === id ? null : s.defaultId });
 }
 
 /* ------------------------------ lig / turnuva varsayılanı ------------------------------ */
@@ -450,13 +462,38 @@ export function withLeagueDefault(store, league, id) {
   return normalizePackageStore({ ...s, leagueDefaults });
 }
 
+/** Bütün maçların varsayılan paketi (lig varsayılanı varsa o önce gelir). */
+export const withDefault = (store, id) => normalizePackageStore({ ...normalizePackageStore(store), defaultId: id || null });
+
+/** Kapsamı uygular: seçilen paket ligin ya da bütün maçların varsayılanı olur ("match" önceki varsayılanlara dokunmaz). */
+export function withScope(store, scope, id, league = null) {
+  const s = normalizePackageStore({ ...normalizePackageStore(store), scope });
+  if (!id || scope === "match") return s;
+  if (scope === "league") return withLeagueDefault(s, league, id);
+  return withDefault(withLeagueDefault(s, league, null), id);
+}
+
+/** Maçın eski renk kaydından (sitedeki ön ayar) paket üretir. */
+export function packageFromBranding(name, branding, { now = Date.now(), list = [], skin = "klasik" } = {}) {
+  const b = normalizeBranding(branding);
+  const c = resolveThemeColors(b.scoreboard) || {};
+  const l = resolveThemeColors(b.led) || {};
+  const font = PACKAGE_FONTS.find((f) => f.key === b.scoreboard.font)?.key || "inter";
+  return normalizePackage({
+    id: newPackageId(now), name: uniqueName(name, list), desc: "Eski renk kaydından", skin, font, fontScale: b.extras.fontScale, logoPosition: b.extras.logoPosition,
+    colors: { base: c.base || "#300030", accent: c.accent || "#54009c", text: b.extras.textColor, home: b.extras.homeColor, away: b.extras.awayColor },
+    led: l.base !== c.base || l.accent !== c.accent ? { base: l.base || "#300030", accent: l.accent || "#54009c" } : {},
+  });
+}
+
 /** Maç açılınca kendiliğinden uygulanacak paket kimliği (maçta henüz paket seçilmediyse). */
 export function autoPackageFor(store, matchId, match) {
   const s = normalizePackageStore(store);
   if (!Number(matchId) || s.active[activeKey(matchId)]) return null;
   const lk = leagueKeyOf(match);
   const id = lk ? s.leagueDefaults[lk.key]?.id : null;
-  return id && findPackage(s, id) ? id : null;
+  if (id && findPackage(s, id)) return id;
+  return s.defaultId && findPackage(s, s.defaultId) ? s.defaultId : null;
 }
 
 /* ------------------------------ uygulama: marka kaydı ------------------------------ */
@@ -514,7 +551,7 @@ export function lightPalette(accent = "#e5242f", text = "#111827") {
 export function elementColors(pkg, element) {
   const p = normalizePackage(pkg);
   if (!p) return null;
-  const o = element ? p.overrides[element] : null;
+  const o = element === "led" ? { ...p.led, text: null, light: null } : element ? p.overrides[element] : null;
   if (!o) return p.colors;
   const light = o.light === null ? p.colors.light : o.light;
   return {
@@ -546,13 +583,14 @@ export function packageResolvedBranding(B, pkg, element = null) {
   const tr = p.transition;
   return {
     ...B,
-    key: JSON.stringify([B.key, p.id, element, c, p.font, p.radius, p.fontScale]),
+    key: JSON.stringify([B.key, p.id, element, c, p.font, p.radius, p.fontScale, p.skin]),
     fontKey: font.key,
     fontFamily: `"${font.family}", ${FONT_FALLBACK}`,
     fontScale: p.fontScale / 100,
     logoPosition: p.logoPosition,
     text: c.text,
     light: c.light,
+    darkBase: c.base,
     palette,
     // Logo geçişi (stinger) renkleri: stingerPalette primary / secondary / accent okur.
     primary: tr.primary || (c.light ? "#f3f5f8" : c.base),
@@ -574,9 +612,10 @@ export function applyPackageToSnapshot(snap, pkg) {
   const branding = packageResolvedBranding(base, p, null);
   const brandingFor = {};
   for (const k of ELEMENT_KEYS) brandingFor[k] = p.overrides[k] ? packageResolvedBranding(base, p, k) : branding;
+  brandingFor.led = p.led.base || p.led.accent ? packageResolvedBranding(base, p, "led") : branding;
   const sub = snap.subtitle || {};
   const sponsor = sub.sponsor && p.sponsor.tone === "brand" ? { ...sub.sponsor, brandColor: brandingFor.lowerThird.palette.v400 } : sub.sponsor;
-  return { ...snap, branding, brandingFor, subtitle: { ...sub, sponsor }, package: { id: p.id, name: p.name } };
+  return { ...snap, branding, brandingFor, subtitle: { ...sub, sponsor }, themes: themesOf(p.skin), package: { id: p.id, name: p.name } };
 }
 
 /* ------------------------------ özet ------------------------------ */
@@ -593,7 +632,7 @@ export function packageSummary(pkg) {
   return [
     { key: "colors", label: "Renkler", value: p.auto === "teams" ? "Takım renklerinden" : `${p.colors.light ? "Açık" : "Koyu"} · ${p.colors.accent}` },
     { key: "font", label: "Yazı tipi", value: packageFontOf(p.font).label.replace(" (gömülü)", "") },
-    { key: "scorebug", label: "Skorbord", value: SCOREBUG_STYLES.find((s) => s.key === p.scorebug.variant)?.label || p.scorebug.variant },
+    { key: "skin", label: "Biçim", value: themeOf(p.skin).label },
     { key: "interview", label: "Röportaj bandı", value: IV_LABEL[p.interview.style] || p.interview.style },
     { key: "transition", label: "Geçiş", value: TR_LABEL[p.transition.kind] || p.transition.kind },
     { key: "var", label: "VAR teması", value: VAR_LABEL[p.var.theme] || p.var.theme },

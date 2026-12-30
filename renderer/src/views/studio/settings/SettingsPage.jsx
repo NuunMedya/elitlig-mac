@@ -2,7 +2,7 @@
 //
 //   Genel      Yayın · Kayıt (kayıt kalitesi + 10 dk boyut tahmini) · Tekrar · Geçiş ·
 //              LED · Görünüm · Bildirimler
-//   Grafikler  Skorbord · Altyazı · Marka & ön ayarlar · Sponsor & linkler (eskiden alt
+//   Grafikler  Grafik paketi · Altyazı · Sponsor & linkler (eskiden alt
 //              panel sekmeleri; aynı bileşenler Studio'dan extraSections ile gelir)
 //   Yerleşim   Ekran yerleşimi (hazır düzenler, bölme / sekme grubu / sekme / pano ağacı,
 //              ekranda olmayanlar) · Kısayollar panosu · Panel parçaları (gizle / göster)

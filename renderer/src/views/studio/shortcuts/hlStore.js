@@ -74,8 +74,29 @@ export function highlightPlan({ items, mine, meta, live, cards }) {
   return buildHighlightPlan({ items, replays: mine, scoreOf, introMs: cardLengthOf(cards?.intro).introMs, outroMs: cardLengthOf(cards?.outro).outroMs });
 }
 
-/** Özeti oluştur (tek yol). */
-export async function buildHighlight({ hl, plan, meta, live, imagesRef, stingerKind = "stinger", music = null }) {
+/** Bitince ne olsun: maç sayfasına yükle, YouTube'a yükle (kapsam: bu bilgisayar). */
+export const HL_PUBLISH = { site: true, youtube: true, privacy: "public" };
+export function useHlPublish() {
+  const [v, set] = useLocal("hlPublish", HL_PUBLISH);
+  return [{ ...HL_PUBLISH, ...(v || {}) }, (patch) => set((x) => ({ ...HL_PUBLISH, ...(x || {}), ...patch }))];
+}
+/** Elle yazılan YouTube başlığı (maç başına; boşsa sunucunun önerdiği başlık). */
+export const hlTitleKey = (matchId) => `hlTitle.${matchId || 0}`;
+
+/** Özet dosyasını yayınla: maç sayfası, ardından YouTube. → { ok, error?, text } */
+export async function publishHighlight({ hl, file = null, matchId, to = getLocal("hlPublish", HL_PUBLISH) }) {
+  const p = { ...HL_PUBLISH, ...(to || {}) };
+  const up = await hl.upload(file);
+  if (!up.ok) return { ok: false, error: up.error || "Özet yüklenemedi." };
+  if (!p.youtube) return { ok: true, text: "Özet maç sayfasına yüklendi." };
+  const y = await hl.publishYoutube({ title: getLocal(hlTitleKey(matchId), "", false) || "", privacy: p.privacy });
+  return y.ok ? { ok: true, text: "Özet YouTube'a yüklendi. YouTube videoyu işleyince maç sayfasında o oynar." } : { ok: false, error: `Özet maç sayfasında. YouTube'a yüklenemedi: ${y.error || "bilinmeyen hata"}` };
+}
+
+/** Özeti oluştur (tek yol); "maç sayfasına yükle" açıksa bitince kendiliğinden yayınlar. */
+export async function buildHighlight({ hl, plan, meta, live, imagesRef, stingerKind = "stinger", music = null, ask = null, toast = null }) {
+  let publish = getLocal("hlPublish", HL_PUBLISH)?.site !== false;
+  if (publish && hl.server?.item && ask) publish = await ask({ title: "Maç sayfasındaki özet değişsin mi?", message: "Yeni özet bitince eskisinin yerine geçer. Vazgeçersen özet yalnız bu bilgisayarda oluşturulur.", confirmLabel: "Değiştir" });
   const info = { ...cardInfo(live), score: live.score };
   const boardOf = (seg) => {
     const r = seg.replay;
@@ -93,7 +114,11 @@ export async function buildHighlight({ hl, plan, meta, live, imagesRef, stingerK
       event: replayBanner(r, mm),
     };
   };
-  return hl.build({ plan, info, images: imagesRef?.current || {}, boardOf, stingerKind, music: music?.url ? music : null });
+  const built = await hl.build({ plan, info, images: imagesRef?.current || {}, boardOf, stingerKind, music: music?.url ? music : null });
+  if (!built?.ok || !publish) return built;
+  const res = await publishHighlight({ hl, file: built.file, matchId: live.match?.id ?? live.matchId });
+  toast?.(res.ok ? res.text : res.error, { tone: res.ok ? "success" : "error", timeout: res.ok ? 6000 : 9000 });
+  return built;
 }
 
 export const HL_BUSY = ["preparing", "rendering", "finishing", "uploading"];

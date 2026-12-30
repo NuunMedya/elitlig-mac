@@ -209,6 +209,23 @@ export function goalCardOf(ev, { events, squads, homeTeamId, awayTeamId, homeNam
   };
 }
 
+/** Kart / değişiklik olayı → yayındaki bildirim (küçük satır ya da bant). */
+const NOTICE_TITLE = { yellow: "Sarı kart", red: "Kırmızı kart", other: "Değişiklik" };
+export function noticeOf(ev, { squads, homeTeamId, awayTeamId, homeName, awayName, nameOf, since, until }) {
+  const meta = bugEventOf(ev);
+  if (!meta) return null;
+  const side = eventSide(ev, homeTeamId, awayTeamId);
+  const sub = String(ev.olay_kodu || "").toUpperCase() === "SUBSTITUTION";
+  const nameFor = (raw) => { const pid = Number(raw) || null; const p = pid && side ? (squads?.[side] || []).find((x) => Number(x.id) === pid) : null; return { p, name: p?.name || (pid && nameOf?.(pid)) || "" }; };
+  const main = nameFor(sub ? ev.oyuncu_giren_id ?? ev.oyuncu_id : ev.oyuncu_id ?? ev.oyuncu_giren_id);
+  const off = sub ? nameFor(ev.oyuncu_cikan_id) : null;
+  const out = off?.name || "";
+  return {
+    ...meta, title: NOTICE_TITLE[meta.kind], player: main.name ? main.name.toLocaleUpperCase("tr-TR") : null, name: main.name, team: side ? (side === "home" ? homeName : awayName) || "" : "", side,
+    minute: Number.isFinite(Number(ev.dakika)) && ev.dakika !== null ? Number(ev.dakika) : null, number: main.p?.number ? String(main.p.number) : "", image: main.p?.image || null, note: out ? `Çıkan: ${out}` : "", outImage: off?.p?.image || null, since, until,
+  };
+}
+
 /** Benzersiz istemci olay kimliği — aynı olay iki kez gönderilirse sunucu tekini yazar. */
 export const clientEventId = () => `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 

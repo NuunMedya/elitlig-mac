@@ -24,14 +24,18 @@ import { isFullPanel, normalizeVariant } from "./variants";
 import { isVisibleIn } from "./visibility";
 import { drawQrCard } from "./drawQr";
 import { qrVisible } from "../links";
-import { normalizeThemes } from "./themes";
+import { normalizeThemes, skinOf } from "./themes";
 import { drawThemedBug, drawThemedInterview, drawThemedTicker, themedTickerLift } from "./drawThemes";
 import { drawGoalCard, goalVisible } from "./drawGoal";
+import { normalizeNotices } from "./drawEvents";
+import { themedScreen } from "./drawScreens";
+import { drawLedBoard } from "./drawLed";
 import { drawInfoCard, infoVisible } from "./drawInfo";
 import { SPONSOR_LOWER_H, drawSponsorMedia, sponsorVisible } from "./drawSponsor";
 import { drawPanorama } from "../panorama/draw"; // [panorama] maç seçmeden içerik kartları
 
 const STAGE_W = 1920;
+const BOARD_CLEAR = 150; // alt orta skorbordun yüksekliği
 const MARGIN = 110; // panel gölgesi için katman payı
 
 const perCtx = new WeakMap();
@@ -122,6 +126,9 @@ function drawSummary(ctx, E, snap, title, centerText) {
   return r;
 }
 
+/** Biçimli maç ekranları: çeşit → [içerik, ikinci dizilim mi]. */
+const SCREENS = { pre_match: ["pre", false], prematchv2: ["pre", true], halftime: ["half", false], post_match: ["end", false] };
+
 /** Seçili skorboard çeşidini çizer; dönüş: kapladığı kutu ya da null. */
 export function drawVariant(ctx, E, snap, { lift = 0 } = {}) {
   const v = normalizeVariant(snap.variant);
@@ -130,6 +137,13 @@ export function drawVariant(ctx, E, snap, { lift = 0 } = {}) {
   // Temalı skorbord: üç küçük biçimin üçü de temayı giyer.
   const bugTheme = normalizeThemes(snap.themes).scorebug;
   if (bugTheme !== "klasik" && (v === "scoreboard" || v === "scoreboardv2" || v === "bottomboard")) return drawThemedBug(ctx, E, snap, bugTheme, { lift });
+  if (bugTheme !== "klasik" && SCREENS[v]) {
+    const [kind, second] = SCREENS[v];
+    const s = themedScreen(E, snap, bugTheme, kind, { second });
+    return panel(ctx, E, dataKey("scr", bugTheme, v, staticMatch(m), kind === "pre" ? 0 : snap.timeline, readyKey(E, baseUrls(E, snap))), s.size, s.paint, { since, y: s.y });
+  }
+  // Kadro ekranları da paketin köşesini ve çerçevesini giyer.
+  if (bugTheme !== "klasik" && /^lineups/.test(v)) E = { ...E, P: { ...E.P, skin: skinOf(bugTheme, E.B) } }; // eslint-disable-line no-param-reassign
   switch (v) {
     case "off": return null;
     case "scoreboard": return drawPremier(ctx, E, snap);
@@ -258,6 +272,16 @@ export function drawGraphics(ctx, frame, snap0) {
   const goal = !snap.hideScorebug && !full && goalVisible(snap.goal, now) ? snap.goal : null;
   if (snap.goal && snap.event?.kind === "goal") snap = noEvent(snap);
   if (goal) layers.interviewBand = false;
+  // Kart ve değişiklik: skorbordun altında küçük satır, ayrı bant ya da kapalı.
+  const notices = normalizeNotices(snap.notices);
+  const ev = snap.event;
+  let card = null;
+  if (ev && ev.kind !== "goal" && notices.card !== "satir") {
+    if (notices.card !== "yok" && ev.since && !snap.hideScorebug && !full && !goal && !layers.interviewBand && now < ev.until) card = ev;
+    if (card || notices.card === "yok") snap = noEvent(snap);
+  }
+  // Alt ortadaki skorbordun üstüne çıkar.
+  const noticeLift = layers.lift + (layers.variant && normalizeVariant(snap.variant) === "bottomboard" && notices.pos === "bc" ? BOARD_CLEAR : 0);
   const any = layers.variant || layers.subtitle || layers.interviewBand;
   if (any) {
     const f = snap.fade;
@@ -266,7 +290,7 @@ export function drawGraphics(ctx, frame, snap0) {
       const e = FADE_EASE(Math.min(1, Math.max(0, t)));
       ctx.save();
       ctx.globalAlpha *= 1 - e;
-      drawLayers(ctx, { ...frame, now }, { ...snap, branding: f.branding, brandingFor: f.brandingFor || null, fade: null }, layers);
+      drawLayers(ctx, { ...frame, now }, { ...snap, branding: f.branding, brandingFor: f.brandingFor || null, themes: f.themes || snap.themes, fade: null }, layers);
       ctx.restore();
       ctx.save();
       ctx.globalAlpha *= e;
@@ -274,8 +298,9 @@ export function drawGraphics(ctx, frame, snap0) {
       ctx.restore();
     } else drawLayers(ctx, { ...frame, now }, snap, layers);
   }
-  const info = !snap.hideScorebug && !full && infoVisible(snap.info, now);
-  if (goal || info || sponsor) {
+  // Aynı köşede köşe kartı varsa bildirim bitene kadar gizlenir.
+  const info = !snap.hideScorebug && !full && infoVisible(snap.info, now) && !((goal || card) && (snap.info.corner || "tr") === notices.pos);
+  if (goal || card || info || sponsor) {
     const E = makeEnv(ctx, { ...frame, now }, snap);
     const Eb = envFor(E, elementBranding(snap, "scorebug"));
     const theme = normalizeThemes(snap.themes).scorebug;
@@ -284,7 +309,8 @@ export function drawGraphics(ctx, frame, snap0) {
     ctx.textBaseline = "middle";
     if (sponsor && !full) drawSponsorMedia(ctx, E, sponsor, { lift: layers.lift });
     if (info) drawInfoCard(ctx, Eb, snap, theme, { lift: layers.lift });
-    if (goal) drawGoalCard(ctx, Eb, snap, theme, { lift: layers.lift });
+    if (goal) drawGoalCard(ctx, Eb, snap, theme, { lift: noticeLift });
+    if (card) drawGoalCard(ctx, Eb, snap, theme, { lift: noticeLift, event: { ...card, label: card.title || card.label, player: card.name || card.player } });
     if (full) drawSponsorMedia(ctx, E, sponsor);
     ctx.restore();
     if (full) return;
@@ -296,4 +322,17 @@ export function drawGraphics(ctx, frame, snap0) {
     drawQrCard(ctx, { W: STAGE_W, H: (Number(frame?.height) || 1080) / k, now, B: snap.branding, M: stateFor(ctx).measure, lift: layers.lift }, snap.qr);
     ctx.restore();
   }
+}
+
+/** LED "Skorbord" içeriği: skorbord açıksa paketin büyük tabelası, değilse seçili ekran. Dönüş: çizildi mi. */
+export function drawLedScore(ctx, frame, snap) {
+  const v = normalizeVariant(snap?.variant);
+  if (!snap?.package || !/^(scoreboard|scoreboardv2|bottomboard)$/.test(v)) return false;
+  const E = makeEnv(ctx, frame, snap);
+  ctx.save();
+  ctx.scale(E.k, E.k);
+  ctx.textBaseline = "middle";
+  const ok = drawLedBoard(ctx, E, snap);
+  ctx.restore();
+  return ok;
 }

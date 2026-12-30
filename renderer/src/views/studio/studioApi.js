@@ -57,4 +57,11 @@ export const notSupported = (res) => Boolean(res && !res.ok && !res.offline && [
 export const setMatchVideo = (id, url) => live("PATCH", `/maclar/${id}`, { match_video: url });
 
 // Maç özeti (sunucu: routes/matchHighlights; yükleme / silme ana süreçte studio.uploadHighlight / deleteHighlight)
+// Özetin YouTube kopyası: sunucu depolama alanından parça parça aktarır.
+const HY = (id) => `${YT}/matches/${id}/highlight/youtube`;
+export const getHighlightYoutubeDraft = (id) => live("GET", `${HY(id)}/draft`);
+export const startHighlightYoutube = (id, body) => live("POST", HY(id), body);
+export const pushHighlightYoutube = (id) => live("POST", `${HY(id)}/chunk`, {});
+export const getHighlightYoutube = (id) => live("GET", HY(id));
+export const detachHighlightYoutube = (id) => live("DELETE", HY(id));
 export const getMatchHighlights = (matchId) => live("GET", "/api/match-highlights", undefined, { match_id: matchId });

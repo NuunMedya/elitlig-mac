@@ -29,7 +29,7 @@
 //               Sahneler | Tekrar | Ses (Tekrar ve Ses sabit); sütun ekle / kaldır / sabitle /
 //               değiştir / genişlik; tek sekme kipi. Yalnız işletim panelleri (Reji, Sahneler,
 //               Tekrar, Ses, VAR, Röportaj, Özet, Yayın, LED, Olay gir); her panelin parçaları
-//               Ayarlar › Alt panel'den gizlenir. Skorbord, Altyazı, Marka & ön ayarlar,
+//               Ayarlar › Alt panel'den gizlenir. Grafik paketi, Altyazı,
 //               Sponsor & linkler ve Geçişler Ayarlar sayfasında.
 //   Ayarlar     dişli → tam sayfa (settings/): yayın, kayıt kalitesi (+10 dk boyut tahmini),
 //               tekrar, geçiş, LED, görünüm, kısayol düğmeleri, klavye kısayolları, bildirimler
@@ -114,7 +114,7 @@ import { createGoalTaps } from "./youtube/goalTaps"; // [bölüm] GOL'e basılan
 import { useYoutubeStart } from "./youtube/YoutubeStartDialog"; // [medya] YouTube başlatma penceresi
 import { audioInputFromDraft } from "../../lib/studio/audio"; // [medya] ek ses kaynağı (aygıt / dosya)
 import { interviewClock, useInterview } from "./scenes/useInterview";
-import { BrandTab, LinksPanel, PresetsTab, ScoreboardTab, SponsorPanel, SubtitlePanel, drawGraphicsSafe, hasGraphics, useGraphicsSafe } from "./scenes/graphicsBridge";
+import { LinksPanel, SponsorPanel, SubtitlePanel, drawGraphicsSafe, hasGraphics, useGraphicsSafe } from "./scenes/graphicsBridge";
 import { StudioAudioPanel, hasModes, useBroadcastModesSafe, useStudioAudioMod } from "./scenes/modesBridge";
 import { useVar } from "./var/useVar";
 // ── gol müziği + röportaj inceleme penceresi (reji ekibi) ──
@@ -181,14 +181,14 @@ const useGoalMusicSafe = useGoalMusicMod || useNoGoalMusic;
 const RoutePicker = firstMod(import.meta.glob("./modes/ModeTab.jsx", { eager: true }))?.RoutePicker || null;
 // Eski sekme anahtarları → Ayarlar bölümleri (yapılandırma sekmeleri alt panelden Ayarlar'a taşındı).
 const SHELL_BAD = ["missing", "denied", "ended", "busy", "error", "file"];
-const SETTINGS_TABS = { gecis: "gecis", marka: "marka", skorbord: "skorbord", altyazi: "altyazi", sponsor: "sponsor" };
+const SETTINGS_TABS = { gecis: "gecis", marka: "paketler", skorbord: "paketler", paketler: "paketler", altyazi: "altyazi", sponsor: "sponsor" };
 
 const PREFS_KEY = "studio.prefs.v1";
 // [gol-klip] Reji GOL dokunuşunun olay girilmesini bekleme süresi; ÖNEMLİ AN bildirimi.
 const DOCK_CLIP_WAIT_MS = 10 * 60_000;
 const momentToast = (pre, post) => (Number(post) > 0 ? `Önemli an kaydediliyor (${pre} sn öncesi + ${post} sn sonrası).` : `Önemli an kaydedildi (son ${pre} sn).`);
 const MATCH_KEY = "studio.match";
-const OLD_TABS = { mac: "yonetim", reji: "yonetim", olay: "yonetim", olaylar: "yonetim", tekrar: "tekrar", yayin: "yayin", ses: "ses", onayar: "marka", kaynak: "sahne" };
+const OLD_TABS = { mac: "yonetim", reji: "yonetim", olay: "yonetim", olaylar: "yonetim", tekrar: "tekrar", yayin: "yayin", ses: "ses", onayar: "paketler", kaynak: "sahne" };
 const DEFAULT_PREFS = {
   encoding: { resolution: "720p", fps: 30, bitrateKbps: 2500 },
   transition: "fade",
@@ -1198,6 +1198,9 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     else if (act.type === "goalAway") askGoal("away");
     else if (act.type === "goalMusic") { if (goalMusic?.playing) goalMusic.stop?.(); else goalMusic?.play?.(); }
     else if (act.type === "goalMusicStop") { if (goalMusic?.playing) goalMusic.stop?.(); } // [gol-müziği] K: müziği kes
+    else if (act.type === "musicToggle") { if (music.tracks.length) music.toggle(); }
+    else if (act.type === "musicNext") { if (music.tracks.length) music.next(); }
+    else if (act.type === "musicPrev") { if (music.tracks.length) music.prev(); }
     else if (act.type === "outMute") toggleOutMute(); // [dış ses]
     else if (act.type === "subtitle") { if (g?.matchId) g.setSubtitleOnAir?.(!g.subtitle?.onAir); }
     else if (act.type === "interviewBand") { if (g?.matchId) g.setInterviewOnAir?.(!g.interview?.onAir); }
@@ -1245,7 +1248,7 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     const e = recordEstimate(settings.record, { streamVideoKbps: preset.videoBitrateKbps, audioKbps: settings.stream.audioKbps });
     return { label: recordQualityOf(settings.record.quality).label, estimate: e.text };
   }, [preset.videoBitrateKbps, settings.record, settings.stream.audioKbps]);
-  const openSettings = useCallback((section = "yayin") => setSettingsSection(section), []);
+  const openSettings = useCallback((section = "yayin") => setSettingsSection(["marka", "skorbord", "onayar"].includes(section) ? "paketler" : section), []);
   const matchName = live.match ? `${live.homeName} – ${live.awayName}` : "";
   const exitStudio = useCallback(() => { go?.("today"); }, [go]);
 
@@ -1875,10 +1878,8 @@ function MatchStudio({ auth, go, onSwitchMode }) {
   const switchShell = (key) => { setSettingsSection(null); setCcSection(null); sh.setEditing(false); setSetting("view", { shell: key }); };
   /* ───────── Ayarlar: alt panelden taşınan yapılandırma bölümleri ───────── */
   const settingsExtra = [
-    ...(ScoreboardTab && g ? [{ key: "skorbord", label: "Skorbord", icon: "trophy", group: "grafik", render: () => <ScoreboardTab {...gfxProps} /> }] : []),
     ...(SubtitlePanel && g ? [{ key: "altyazi", label: "Altyazı", icon: "list", group: "grafik", render: () => <SubtitlePanel {...gfxProps} /> }] : []),
-    ...((BrandTab || PresetsTab) && g ? [{ key: "marka", label: "Marka & ön ayarlar", icon: "palette", group: "grafik", render: () => <div className="st-gfxpair is-brand">{BrandTab && <BrandTab {...gfxProps} />}{PresetsTab && <PresetsTab {...gfxProps} />}</div> }] : []),
-    ...(g ? [{ key: "paketler", label: "Grafik paketleri", icon: "palette", group: "grafik", render: () => <PackagesSection pk={pk} g={g} live={live} toast={toast} /> }] : []), // [grafik paketi]
+    ...(g ? [{ key: "paketler", label: "Grafik paketi", icon: "palette", group: "grafik", render: () => <PackagesSection pk={pk} g={g} live={live} scenes={sceneList} toast={toast} /> }] : []), // [grafik paketi]
     ...((SponsorPanel || LinksPanel) && g ? [{ key: "sponsor", label: "Sponsor & linkler", icon: "handshake", group: "grafik", render: () => <div className="st-gfxpair">{SponsorPanel && <SponsorPanel {...gfxProps} />}{LinksPanel && <LinksPanel {...gfxProps} />}</div> }] : []),
     { key: "ses", label: "Ses", icon: "mic", group: "panel", render: audioPanel },
     newShell
@@ -1974,10 +1975,8 @@ function MatchStudio({ auth, go, onSwitchMode }) {
     ccPanel("ses", "ses", { kw: ["mikrofon", "karıştırıcı", "kanal", "fader", "müzik", "yönlendirme"] }),
     ccPanel("golMuzigi", "ses", { kw: ["müzik", "gol"] }),
     ccPanel("muzikCalar", "ses", { kw: ["müzik", "liste", "çalar", "geçiş", "youtube"] }),
-    ccExtra("skorbord", "grafik", ["skor", "skorbord", "çeşit"]),
     ccExtra("altyazi", "grafik", ["altyazı", "metin", "bant"]),
-    ccExtra("marka", "grafik", ["marka", "logo", "ön ayar", "renk"]),
-    ccExtra("paketler", "grafik", ["paket", "grafik paketi", "tema", "görünüm", "renk", "yazı tipi"]),
+    ccExtra("paketler", "grafik", ["paket", "grafik paketi", "tema", "görünüm", "renk", "yazı tipi", "skorbord", "skor", "marka", "logo", "ön ayar", "gol bildirimi"]),
     ccExtra("sponsor", "grafik", ["sponsor", "link", "bağlantı"]),
     ccSettings(VAR_THEME_SECTION.key, "grafik", VAR_THEME_SECTION.label, VAR_THEME_SECTION.icon, ["var", "tema"]),
     ccPanel("roportaj", "kip", { kw: ["röportaj", "konuk", "bant", "kayıt"] }),

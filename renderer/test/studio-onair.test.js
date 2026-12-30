@@ -15,8 +15,8 @@ import { PANO_PANELS, PANELS, addBand, loadShell, normalizeShell, putPanel, save
 const data = normalizePanoramaData(panoData("2026-12-30"));
 
 describe("temalar", () => {
-  it("beş tema; bilinmeyen anahtar klasik olur", () => {
-    expect(THEMES.map((t) => t.key)).toEqual(["klasik", "cam", "blok", "cizgi", "arena"]);
+  it("dokuz tema; bilinmeyen anahtar klasik olur", () => {
+    expect(THEMES.map((t) => t.key)).toEqual(["klasik", "cam", "blok", "cizgi", "arena", "kesik", "neon", "tabela", "katman"]);
     expect(normalizeThemes({ scorebug: "arena", ticker: "yok" })).toMatchObject({ scorebug: "arena", ticker: "klasik", interview: "klasik" });
     for (const t of THEMES) expect(() => skinOf(t.key, {})).not.toThrow();
   });

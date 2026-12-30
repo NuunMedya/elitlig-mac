@@ -10,6 +10,7 @@ import { buildTickerBlocks } from "./ticker";
 import { normalizeVariant } from "./variants";
 import { normalizeVisibility } from "./visibility";
 import { normalizeThemes } from "./themes";
+import { normalizeNotices } from "./drawEvents";
 import { infoImages } from "./drawInfo";
 import { leagueTickerBlocks } from "./leagueTicker";
 import { panoramaImageUrls } from "../panorama/model"; // [panorama]
@@ -145,6 +146,7 @@ export function buildGraphicsSnapshot(live, opts = {}) {
     // Sahne bazlı görünürlük (maç başına): drawGraphics(ctx, { sceneId }, snap) süzer.
     visibility: normalizeVisibility(opts.visibility),
     themes: normalizeThemes(opts.themes),
+    notices: normalizeNotices(opts.notices),
     goal: opts.goalCard === false ? null : live?.goalEvent || null,
     variant: normalizeVariant(opts.variant),
     variantSince: opts.variantSince || 0,
@@ -211,7 +213,7 @@ export function snapshotImageUrls(snap) {
   if (snap.panorama) return panoramaImageUrls(snap.panorama); // [panorama]
   const out = [snap.branding?.logoUrl, snap.logos?.home, snap.logos?.away, snap.subtitle?.sponsor?.logo, snap.subtitle?.sponsor?.lowerThird, snap.interview?.sponsor?.logo];
   (snap.interview?.people || []).forEach((p) => out.push(p.image));
-  out.push(snap.goal?.image, ...infoImages(snap.info?.card));
+  out.push(snap.goal?.image, snap.event?.image, snap.event?.outImage, ...infoImages(snap.info?.card));
   if (snap.sponsorMedia?.type === "image") out.push(snap.sponsorMedia.src);
   if (String(snap.variant || "").startsWith("lineups")) [...(snap.lineups?.home || []), ...(snap.lineups?.away || [])].forEach((r) => out.push(r.image));
   return out.filter((u) => typeof u === "string" && u);

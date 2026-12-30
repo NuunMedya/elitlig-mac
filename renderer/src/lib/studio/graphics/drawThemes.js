@@ -3,12 +3,19 @@ import { clockText, lowerColor, periodLabel } from "../scorebug";
 import { drawAvatar, drawContain, drawCover, drawText, fitText, imgReady, initialsOf, roundRect, shortenName } from "./canvas";
 import { snapshotClockMs } from "./snapshot";
 import { easeOut, inkOn, skinOf } from "./themes";
+import { NEW_SKINS, bugWide, rowNew, stackNew } from "./drawBugsNew";
 import { rotationPhase, tickerOffset, tickerRowLayout, wallClock } from "./ticker";
 
 /* ───────── ortak parçalar ───────── */
 
 /** Kutu (eğik temada paralelkenar). */
 export function shape(ctx, x, y, w, h, S, r = S.r) {
+  if (S.cut) {
+    const c = Math.min(S.cut, h * 0.3, w * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(x + c, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h - c); ctx.lineTo(x + w - c, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + c); ctx.closePath();
+    return;
+  }
   if (!S.skew) { roundRect(ctx, x, y, w, h, r); return; }
   const d = h * S.skew;
   ctx.beginPath();
@@ -20,7 +27,15 @@ export function plate(ctx, x, y, w, h, S, { fill = S.body, r = S.r, shadow = tru
   shape(ctx, x, y, w, h, S, r);
   ctx.fillStyle = fill; ctx.fill();
   ctx.restore();
-  if (border) { ctx.save(); shape(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, S, Math.max(0, (Array.isArray(r) ? r[0] : r) - 0.75)); ctx.strokeStyle = border; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore(); }
+  if (border) {
+    ctx.save();
+    shape(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, S, Array.isArray(r) ? r : Math.max(0, r - 0.75));
+    ctx.strokeStyle = border; ctx.lineWidth = S.glow ? 2 : 1.5;
+    if (S.glow && shadow) { ctx.shadowColor = S.glow; ctx.shadowBlur = 16; }
+    ctx.stroke();
+    if (S.inset && h > 60) { shape(ctx, x + 6, y + 6, w - 12, h - 12, S, 0); ctx.shadowBlur = 0; ctx.strokeStyle = S.inset; ctx.lineWidth = 1; ctx.stroke(); }
+    ctx.restore();
+  }
 }
 /** Kutusuz tema: yazının arkasına yumuşak karartma. */
 export function scrim(ctx, x, y, w, h, a = 0.62) {
@@ -28,12 +43,14 @@ export function scrim(ctx, x, y, w, h, a = 0.62) {
   g.addColorStop(0, `rgba(6,6,10,${a})`); g.addColorStop(0.72, `rgba(6,6,10,${a * 0.78})`); g.addColorStop(1, "rgba(6,6,10,0)");
   ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
 }
-const sideCol = (S, side) => (side === "home" ? S.home : side === "away" ? S.away : S.accent);
+export const sideCol = (S, side) => (side === "home" ? S.home : side === "away" ? S.away : S.accent);
 
 /* ───────── skorbord ───────── */
 
 /** Küçük olay satırı (kart, değişiklik; gol kartı kapalıysa gol). */
 function eventRow(ctx, E, S, ev, x, y) {
+  const k = ev.scale || 1;
+  if (k !== 1) { ctx.save(); ctx.translate(x, y); ctx.scale(k, k); eventRow(ctx, E, S, { ...ev, scale: 1 }, 0, 0); ctx.restore(); return; }
   const f = S.D(21, 800);
   const tw = E.M(ev.label, f, 0.4) + 28;
   const nf = S.F(17, 700);
@@ -48,7 +65,7 @@ function eventRow(ctx, E, S, ev, x, y) {
   if (ev.player) drawText(ctx, ev.player, x + tw + 14, y + 18, { font: nf, color: S.text });
 }
 
-function clockParts(snap, now) {
+export function clockParts(snap, now) {
   const m = snap.match;
   return m.finished ? { main: "Maç sonu", sub: "" } : { main: clockText(snapshotClockMs(m.clock, now)), sub: periodLabel(m.period).replace("YARI", "yarı").replace("UZATMA", "Uzatma") };
 }
@@ -161,10 +178,11 @@ export function drawThemedBug(ctx, E, snap, theme, { lift = 0 } = {}) {
   const S = skinOf(theme, E.B);
   const v = snap.variant;
   ctx.save();
-  const box = v === "scoreboardv2" ? bugStack(ctx, E, S, snap, { x: 60, y: 54 })
-    : bugRow(ctx, E, S, snap, v === "bottomboard" ? { center: true, y: E.H - 58 - lift } : { x: 60, y: 50 });
+  const box = v === "bottomboard" ? bugWide(ctx, E, S, snap, { bottom: E.H - 50 - lift })
+    : v === "scoreboardv2" ? (NEW_SKINS.has(S.key) ? stackNew : bugStack)(ctx, E, S, snap, { x: 60, y: 54 })
+      : (NEW_SKINS.has(S.key) ? rowNew : bugRow)(ctx, E, S, snap, { x: 60, y: 50 });
   if (snap.event?.label) {
-    if (v === "bottomboard") eventRow(ctx, E, S, snap.event, box.x, box.y - 44);
+    if (v === "bottomboard") eventRow(ctx, E, S, snap.event, box.x, box.top - 44);
     else eventRow(ctx, E, S, snap.event, box.x, box.y + box.h + 10);
   }
   ctx.restore();
@@ -174,7 +192,7 @@ export function drawThemedBug(ctx, E, snap, theme, { lift = 0 } = {}) {
 /* ───────── altyazı ───────── */
 
 /** Temanın şerit ölçüleri: kenardan pay, alttan pay, yükseklik. */
-export const tickerGeo = (theme) => ({ cam: { side: 60, bottom: 34, h: 56 }, blok: { side: 0, bottom: 0, h: 60 }, cizgi: { side: 0, bottom: 0, h: 54 }, arena: { side: 44, bottom: 34, h: 60 } }[theme] || { side: 48, bottom: 36, h: 56 });
+export const tickerGeo = (theme) => ({ cam: { side: 60, bottom: 34, h: 56 }, blok: { side: 0, bottom: 0, h: 60 }, cizgi: { side: 0, bottom: 0, h: 54 }, arena: { side: 44, bottom: 34, h: 60 }, kesik: { side: 60, bottom: 34, h: 58 }, neon: { side: 60, bottom: 34, h: 56 }, tabela: { side: 0, bottom: 0, h: 60 }, katman: { side: 0, bottom: 0, h: 58 } }[theme] || { side: 48, bottom: 36, h: 56 });
 export const themedTickerLift = (theme) => { const g = tickerGeo(theme); return g.bottom + g.h + 16; };
 
 function tickerRow(ctx, E, S, row, h, from = -Infinity, to = Infinity) {
@@ -186,13 +204,13 @@ function tickerRow(ctx, E, S, row, h, from = -Infinity, to = Infinity) {
     const b = it.block;
     if (b.type === "cat") {
       if (S.key === "cizgi") { ctx.fillStyle = mark; ctx.fillRect(it.x, cy - 12, 4, 24); drawText(ctx, sentence(b.label), it.x + 14, cy, { font: fonts.cat, color: S.text }); } else {
-        plate(ctx, it.x, cy - 16, it.w - 10, 32, S, { fill: mark, r: S.key === "cam" ? 16 : 3, shadow: false, border: null });
+        plate(ctx, it.x, cy - 16, it.w - 10, 32, { ...S, cut: 0 }, { fill: mark, r: S.key === "cam" ? 16 : 3, shadow: false, border: null });
         drawText(ctx, sentence(b.label), it.x + (it.w - 10) / 2, cy, { font: fonts.cat, color: inkOn(mark), align: "center" });
       }
       continue;
     }
     let x = it.x;
-    if (b.tag) { drawText(ctx, b.tag, x, cy, { font: fonts.tag, color: S.key === "blok" ? S.strong : S.sub }); x += it.tagW - 4; }
+    if (b.tag) { drawText(ctx, b.tag, x, cy, { font: fonts.tag, color: S.key === "blok" && !S.dark ? S.strong : S.sub }); x += it.tagW - 4; }
     drawText(ctx, b.text.replaceAll(" · ", ", "), x, cy, { font: b.type === "message" ? fonts.message : fonts.text, color: S.text });
     ctx.fillStyle = S.line; ctx.fillRect(it.x + it.w + 19, cy - 9, 2, 18);
   }
@@ -213,7 +231,7 @@ export function drawThemedTicker(ctx, E, snap, theme) {
   const sponsor = phase.onSponsor ? st.sponsor : null;
   if (sponsor?.lowerThird) { const img = E.img(sponsor.lowerThird); if (img && drawContain(ctx, img, 0, E.H - 184, E.W, 160)) return; }
   ctx.save();
-  const r = S.key === "cam" ? h / 2 : 0;
+  const r = S.key === "cam" ? h / 2 : S.key === "neon" ? S.r : 0;
   if (S.key === "cizgi") {
     const g = ctx.createLinearGradient(0, y - 34, 0, y + h); g.addColorStop(0, "rgba(6,6,10,0)"); g.addColorStop(0.42, "rgba(6,6,10,0.78)"); g.addColorStop(1, "rgba(6,6,10,0.9)");
     ctx.fillStyle = g; ctx.fillRect(0, y - 34, w, h + 34);
@@ -224,8 +242,8 @@ export function drawThemedTicker(ctx, E, snap, theme) {
   const logo = E.B.logoPosition !== "off" ? 40 : 0;
   const pad = S.key === "cam" ? 24 : S.key === "cizgi" ? 40 : 26;
   const brandW = pad + logo + (logo ? 12 : 0) + E.M(E.B.brandName, bf) + 24;
-  const brandFill = S.key === "blok" ? S.strong : S.key === "arena" ? S.strong : null;
-  if (brandFill) { ctx.save(); shape(ctx, x - 20, y, brandW + 20 + h * S.skew, h, S, 0); ctx.fillStyle = brandFill; ctx.fill(); ctx.restore(); }
+  const brandFill = S.bar ? S.strong : S.key === "kesik" ? S.accent : null;
+  if (brandFill) { ctx.save(); shape(ctx, x - 20, y, brandW + 20 + h * S.skew, h, { ...S, cut: 0 }, 0); ctx.fillStyle = brandFill; ctx.fill(); ctx.restore(); }
   if (logo) drawContain(ctx, E.img(E.B.logoUrl), x + pad, y + (h - logo) / 2, logo, logo);
   drawText(ctx, E.B.brandName, x + pad + (logo ? logo + 12 : 0), y + h / 2 + 1, { font: bf, color: brandFill ? inkOn(brandFill) : S.text });
   // Sağ: lig ve saat
@@ -261,7 +279,7 @@ export function drawThemedTicker(ctx, E, snap, theme) {
     }
   }
   ctx.restore(); ctx.restore();
-  if (S.key === "blok") { ctx.fillStyle = S.accent; ctx.fillRect(0, y - 4, w, 4); }
+  if (S.key === "blok" || S.ledge || S.tiles) { ctx.fillStyle = S.accent; ctx.fillRect(0, y - 4, w, 4); }
   if (S.key === "cizgi") { ctx.fillStyle = S.line; ctx.fillRect(40, y, w - 80, 1.5); }
   ctx.restore();
 }
@@ -276,7 +294,7 @@ export function themedInterviewLayout(iv, { W = 1920, H = 1080, lift = 0, theme 
   const nf = S.D(theme === "cam" ? size * 0.74 : size, 700);
   const mf = S.F(n > 2 ? 16 : 19, 600);
   const h = n > 2 ? 96 : 116;
-  const photo = theme === "blok" || theme === "arena" ? h : h - 28;
+  const photo = theme === "cam" || theme === "cizgi" ? h - 28 : h;
   const maxW = (W - 160) / n - 14;
   const cells = people.map((p) => {
     const sub = [p.role, p.team].filter(Boolean).join(", ");
@@ -335,13 +353,14 @@ export function drawThemedInterview(ctx, E, snap, theme, { lift = 0 } = {}) {
     ctx.restore();
   });
   // Başlık ve sponsor
+  const titleFill = S.key === "blok" || S.ledge ? S.strong : S.key === "arena" || S.cut ? S.accent : S.body;
   const title = sentence(iv.title || "Röportaj");
   const tf = S.F(18, 700);
   const tw = E.M(title, tf) + 32;
   ctx.save();
   ctx.globalAlpha *= t(180);
-  if (S.key !== "cizgi") plate(ctx, 80, L.titleY, tw, 36, S, { fill: S.key === "blok" ? S.strong : S.key === "arena" ? S.accent : S.body, r: S.key === "cam" ? 18 : 0, shadow: false });
-  drawText(ctx, title, 80 + (S.key === "cizgi" ? 22 : 16), L.titleY + 19, { font: tf, color: S.key === "blok" ? inkOn(S.strong) : S.key === "arena" ? inkOn(S.accent) : "#fff" });
+  if (S.key !== "cizgi") plate(ctx, 80, L.titleY, tw, 36, S, { fill: titleFill, r: S.key === "cam" ? 18 : S.glow ? 8 : 0, shadow: false });
+  drawText(ctx, title, 80 + (S.key === "cizgi" ? 22 : 16), L.titleY + 19, { font: tf, color: S.key === "cizgi" ? "#fff" : /^#/.test(titleFill) ? inkOn(titleFill) : "#fff" });
   if (iv.sponsor) {
     const sx = 80 + tw + 12;
     roundRect(ctx, sx, L.titleY, 126, 36, S.key === "cam" ? 12 : 2); ctx.fillStyle = "#fff"; ctx.fill();

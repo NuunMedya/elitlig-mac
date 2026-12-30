@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./studioApi";
 import { updateEvent as putEvent } from "./manage/manageApi";
-import { BUG_EVENT_MS, GOAL_CARD_MS, TIMELINE_CODES, bugEventOf, controlSteps, goalCardOf, eventBody, isGoalCode, isManualResult, livePhase, normalizeMatchStatus, scoreFromEvents, sortEvents, timerNowMs, toSquad } from "../../lib/studio/match";
+import { BUG_EVENT_MS, GOAL_CARD_MS, TIMELINE_CODES, bugEventOf, controlSteps, goalCardOf, noticeOf, eventBody, isGoalCode, isManualResult, livePhase, normalizeMatchStatus, scoreFromEvents, sortEvents, timerNowMs, toSquad } from "../../lib/studio/match";
 import { eventUpdateBody, fullEventBody } from "../../lib/studio/manage";
 import { mergeEvents } from "../../lib/studio/goalClips";
 // 2.35.0: yoklama aynı veriyi döndürdüyse eski nesne kalır (kök durum değişmez → ağaç yeniden çizilmez).
@@ -155,11 +155,8 @@ export function useLiveMatch(matchId, userId) {
   const bannerEvent = useMemo(() => {
     if (!banner || banner.until < now) return null;
     const ev = events.find((e) => Number(e.id) === banner.id);
-    const meta = bugEventOf(ev);
-    if (!ev || !meta) return null;
-    const player = nameOf(ev.oyuncu_id ?? ev.oyuncu_giren_id);
-    return { ...meta, player: player ? player.toLocaleUpperCase("tr-TR") : null };
-  }, [banner, events, nameOf, now]);
+    return ev ? noticeOf(ev, { squads, homeTeamId, awayTeamId, homeName, awayName, nameOf, since: banner.until - BUG_EVENT_MS, until: banner.until }) : null;
+  }, [banner, events, squads, homeTeamId, awayTeamId, homeName, awayName, nameOf, now]);
 
   /* ───────── gol kartı (graphics/drawGoal.js): yeni gol, golcü ve skor ───────── */
   const lastGoal = useMemo(() => events.reduce((a, e) => (isGoalCode(e.olay_kodu) && Number(e.id) > Number(a?.id || 0) ? e : a), null), [events]);

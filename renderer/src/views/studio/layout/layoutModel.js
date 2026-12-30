@@ -246,7 +246,7 @@ export const CONTROL_SECTIONS = [
   ["tekrar", "Tekrar", "repeat"], ["ayar:tekrar", "Tekrar ayarları", "repeat"],
   ["yonetim", "Maç yönetimi (tümü)", "board"], ["yonetimMaclar", "Maçlar", "calendar"], ["yonetimReji", "Reji", "zap"], ["yonetimKadro", "Kadro", "shirt"], ["yonetimMacsonu", "Maç sonu", "award"], ["yonetimTakimlar", "Takımlar & oyuncular", "users"], ["olaylar", "Olay gir", "pencil"], ["ayar:mac", "Reji / Maç ayarları", "board"],
   ["ses", "Ses", "mic"], ["golMuzigi", "Gol müziği", "music"],
-  ["ayar:skorbord", "Skorbord", "trophy"], ["ayar:altyazi", "Altyazı", "list"], ["ayar:marka", "Marka & ön ayarlar", "palette"], ["ayar:sponsor", "Sponsor & linkler", "handshake"], ["ayar:paketler", "Grafik paketleri", "palette"], ["ayar:var", "VAR teması", "palette"],
+  ["ayar:altyazi", "Altyazı", "list"], ["ayar:sponsor", "Sponsor & linkler", "handshake"], ["ayar:paketler", "Grafik paketi", "palette"], ["ayar:var", "VAR teması", "palette"],
   ["roportaj", "Röportaj", "users"], ["ayar:roportaj", "Röportaj ayarları", "users"], ["ozet", "Özet", "sparkles"], ["ayar:ozet", "Özet ayarları", "sparkles"],
   ["led", "LED ekran", "overview"], ["ayar:led", "LED ayarları", "overview"],
   ["yukleme", "Yükleme günlüğü", "upload"], ["ayar:makro", "Makrolar", "zap"], ["ayar:serit", "Kısayollar panosu", "zap"], ["ayar:kisayol", "Klavye kısayolları", "command"],
@@ -257,7 +257,7 @@ export const SETTINGS_TARGETS = [
   ["led", "LED ekran", "overview"], ["roportaj", "Röportaj", "users"], ["ozet", "Özet", "sparkles"], ["mac", "Reji / Maç", "board"], ["makro", "Makrolar", "zap"],
   ["gorunum", "Görünüm", "grid"], ["bildirim", "Bildirimler", "bell"], ["performans", "Performans", "activity"], ["serit", "Kısayollar panosu", "zap"], ["panel", "Panel parçaları", "eye"], ["kisayol", "Klavye kısayolları", "command"],
   ["sablon", "Ayar şablonları", "copy"], ["gelismis", "Gelişmiş", "sliders"], ["ses", "Ses (ayarlar)", "mic"], ["yerlesim", "Ekran yerleşimi", "board"],
-  ["skorbord", "Skorbord", "trophy", true], ["altyazi", "Altyazı", "list", true], ["marka", "Marka & ön ayarlar", "palette", true], ["sponsor", "Sponsor & linkler", "handshake", true], ["paketler", "Grafik paketleri", "palette", true], ["var", "VAR teması", "palette", true],
+  ["altyazi", "Altyazı", "list", true], ["sponsor", "Sponsor & linkler", "handshake", true], ["paketler", "Grafik paketi", "palette", true], ["var", "VAR teması", "palette", true],
 ].map(([key, label, icon, grafik]) => ({ key, label, icon, grafik: Boolean(grafik) }));
 
 const PANEL_OPEN_GROUP = {
@@ -306,7 +306,9 @@ function buildOpenTargets() {
   return out;
 }
 export const OPEN_TARGETS = buildOpenTargets();
-export const openTargetOf = (id) => OPEN_TARGETS.find((t) => t.id === id) || null;
+// 2.40: Skorbord ve Marka sayfaları Grafik paketi sayfasında birleşti; eski düğmeler oraya gider.
+const OLD_TARGETS = { "ayar:skorbord": "ayar:paketler", "ayar:marka": "ayar:paketler", "cc:ayar:skorbord": "cc:ayar:paketler", "cc:ayar:marka": "cc:ayar:paketler" };
+export const openTargetOf = (id) => OPEN_TARGETS.find((t) => t.id === (OLD_TARGETS[id] || id)) || null;
 /** Hedefin "nerede açılsın" seçenekleri ([anahtar, etiket]); ilki varsayılan. */
 export function openWheres(t) {
   if (!t) return [];

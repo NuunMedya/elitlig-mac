@@ -18,7 +18,7 @@ export const PANELS = [
   { key: "maclar", label: "Maç", icon: "board", hint: "Olaylar, kadro, maç seçimi, maç sonu", full: ["yonetimMaclar", "yonetimReji", "yonetimKadro", "yonetimMacsonu", "yonetimTakimlar", "olaylar", "ozet", "ozetKontrol"] },
   { key: "tekrar", label: "Tekrar", icon: "repeat", hint: "Goller ve anlar, açılar, ağır çekim", full: ["tekrar", "yukleme"] },
   { key: "ses", label: "Ses", icon: "volume", hint: "Mikrofon, müzik, yayına giden sesler", full: ["ses", "muzikCalar", "golMuzigi"] },
-  { key: "grafik", label: "Grafik", icon: "trophy", hint: "Skorbord, altyazı, temalar", full: ["ayar:skorbord", "ayar:altyazi", "ayar:paketler", "ayar:marka"] },
+  { key: "grafik", label: "Grafik", icon: "trophy", hint: "Skorbord, grafik paketi, bildirimler, altyazı", full: ["ayar:paketler", "ayar:altyazi"] },
   { key: "bilgi", label: "İçerik", icon: "sparkles", hint: "Oyuncu, takım ve lig kartları (interaktif içerik)", full: [] },
   { key: "sponsor", label: "Sponsor", icon: "handshake", hint: "Sponsor görsel ve videoları, otomatik yayın", full: ["ayar:sponsor"] },
   { key: "kaynak", label: "Kamera", icon: "camera", hint: "Kamera, telefon, ekran, görsel, video", full: ["kaynaklar", "sahne"] },
@@ -46,7 +46,7 @@ export const panelDef = (key) => PANELS.find((p) => p.key === key) || PANO_PANEL
 
 /** Eski panel / Kontrol merkezi anahtarı hangi yan panelin işi. */
 export function panelForSection(section) {
-  const s = String(section || "");
+  const s = String(section || "").replace(/^ayar:(skorbord|marka)$/, "ayar:paketler");
   if (s === "yonetim") return "maclar";
   return PANELS.find((p) => p.key === s || p.full.includes(s))?.key || null;
 }
@@ -75,9 +75,33 @@ export const QUICK = [
   { key: "bas", label: "Başlıyor ekranı", icon: "clock" },
   { key: "dev", label: "Devre arası ekranı", icon: "coffee" },
   { key: "bit", label: "Maç bitti ekranı", icon: "check" },
+  // Müzik çalar
+  { key: "mcal", label: "Müzik çal", icon: "play", hk: "musicToggle", group: "Müzik" },
+  { key: "msonra", label: "Sonraki şarkı", icon: "skip", hk: "musicNext", group: "Müzik" },
+  { key: "monce", label: "Önceki şarkı", icon: "skipBack", hk: "musicPrev", group: "Müzik" },
+  { key: "mrast", label: "Rastgele şarkı", icon: "arrows", group: "Müzik" },
+  { key: "mkis", label: "Müziği kıs", icon: "sliders", group: "Müzik" },
+  { key: "mdur", label: "Müziği durdur", icon: "stop", group: "Müzik" },
+  // Maç
+  { key: "saat", label: "Maç saati", icon: "clock", group: "Maç" },
+  { key: "golev", label: "Ev sahibi gol", icon: "ball", hk: "goalHome", group: "Maç" },
+  { key: "goldep", label: "Deplasman gol", icon: "ball", hk: "goalAway", group: "Maç" },
+  // Ekrandaki içerik
+  { key: "bpuan", label: "Puan durumu", icon: "list", info: "table", group: "Ekrana kart" },
+  { key: "bgol", label: "Gol krallığı", icon: "star", info: "scorers", group: "Ekrana kart" },
+  { key: "basist", label: "Asist krallığı", icon: "users", info: "assists", group: "Ekrana kart" },
+  { key: "bform", label: "Form tablosu", icon: "activity", info: "form", group: "Ekrana kart" },
+  { key: "bmacgol", label: "Maçın golleri", icon: "ball", info: "matchGoals", group: "Ekrana kart" },
+  { key: "bkars", label: "Takım karşılaştırma", icon: "columns", info: "compare", group: "Ekrana kart" },
+  { key: "bsira", label: "Sıradaki maçlar", icon: "calendar", info: "fixtures", group: "Ekrana kart" },
+  { key: "bsonuc", label: "Son sonuçlar", icon: "board", info: "results", group: "Ekrana kart" },
+  // Yayın
+  { key: "yayina", label: "Yayına al", icon: "broadcast", hk: "transition", group: "Yayın" },
+  { key: "yerel", label: "Bilgisayara kayıt", icon: "download", group: "Yayın" },
 ];
+const PANEL_Q = /^pn:(.+)$/;
 const QUICK_KEYS = new Set(QUICK.map((q) => q.key));
-export const isQuickKey = (k) => QUICK_KEYS.has(k) || /^(mk|sc):.+/.test(String(k));
+export const isQuickKey = (k) => QUICK_KEYS.has(k) || /^(mk|sc):.+/.test(String(k)) || PANEL_KEYS.includes(PANEL_Q.exec(String(k))?.[1]);
 export const quickDef = (key) => QUICK.find((q) => q.key === key) || null;
 
 /** Skor bandı düğmeleri. code: tek oyunculu olay (sunucunun olay kodu); yoksa kendi penceresi var. */

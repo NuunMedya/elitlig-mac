@@ -8,7 +8,7 @@ import { durationText } from "./time";
 import { useSecondNow } from "../perf/clock";
 import { useMacros } from "../shortcuts/macros";
 import { Tile } from "../Multiview";
-import Band, { FlowPop, StageBand } from "./Band";
+import Band, { FlowPop, StageBand, useMatchFlow } from "./Band";
 import { Drawer, EditBar, PanelEditButtons, BandPicker, QuickPicker, Zone, dropPanel, useDrag } from "./Edit";
 import PanelBody from "./Panels";
 import Prep from "./Prep";
@@ -69,7 +69,9 @@ function Scenes({ ui }) {
 function Quick({ ui, sh, dnd, onAdd, rows }) {
   useMacros();
   const { shell, editing, update } = sh;
-  const list = shell.q.map((k) => [k, quickView(k, ui.ctx)]).filter(([, v]) => v || editing);
+  const matchFlow = useMatchFlow(ui.ctx);
+  const qctx = { ...ui.ctx, matchFlow };
+  const list = shell.q.map((k) => [k, quickView(k, qctx)]).filter(([, v]) => v || editing);
   const n = list.length + (editing ? 1 : 0);
   if (!n) return null;
   const key = (e, k) => {
