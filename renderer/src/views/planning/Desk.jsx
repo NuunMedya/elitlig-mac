@@ -1,9 +1,12 @@
 // Saha ve maç planlama masası (sitedeki /editor/sahalar çağrı merkezinin
-// masaüstü karşılığı). Dört görünüm:
-//   Talepler  — bütün açık talepler tek listede (uygulama, telefon, havuz,
+// masaüstü karşılığı). Görünümler:
+//   Arama     — arama masası: sıradaki takım, 1-6 ile sonuç, arama listeleri
+//   Görüşmeler — takım başına tek satır (son not, durum, sorumlu) ya da
+//               "Talepler": bütün açık talepler tek listede (uygulama, telefon, havuz,
 //               geri arama), durum gruplarıyla; talep ayrıntısı ve görüşmeler
 //   Program   — saha başına hafta panosu, tüm sahalar tek gün, saat paneli
 //   Takımlar  — hazır listeler (il, en çok oynadığı sezon, toplam maç) ve takım kartı
+//   Performans — arama sayısı, ulaşma / olumlu oranı, kişiler, saatler
 //   Kayıtlar  — görüşmeler ve talep hareketleri
 // Üstte özet şeridi (yeni talep, bugün aranacak, bekleyen aday, bu hafta boş
 // saat / maç), takım arama ve "Yeni talep". Yazmalar sitedeki uçlara gider
@@ -21,12 +24,20 @@ import { NewCardDialog } from "./Cards";
 import { Inbox, RequestDrawer } from "./Inbox";
 import { TeamDrawer, TeamsView } from "./Teams";
 import { ActivityLog } from "./Log";
+import CallView from "./calldesk/CallView";
+import Performance from "./calldesk/Performance";
+import TeamTable from "./calldesk/TeamTable";
+import SlotSuggest from "./calldesk/SlotSuggest";
+import { ListDialog } from "./calldesk/CallLists";
+import { store } from "./calldesk/kit";
 import "./planning.css";
 
 export const DESK_VIEWS = [
-  { key: "inbox", label: "Talepler", icon: "inbox" },
+  { key: "calls", label: "Arama", icon: "phone" },
+  { key: "inbox", label: "Görüşmeler", icon: "message" },
   { key: "program", label: "Program", icon: "calendar" },
   { key: "teams", label: "Takımlar", icon: "team" },
+  { key: "performance", label: "Performans", icon: "trend" },
   { key: "log", label: "Kayıtlar", icon: "clock" },
 ];
 
@@ -58,7 +69,7 @@ function useBoards(venues, week) {
 export default function Desk({ header = null }) {
   const toast = useToast();
   const confirm = useConfirm();
-  const [view, setViewState] = useState(() => { try { const s = localStorage.getItem("planning:view2"); if (DESK_VIEWS.some((v) => v.key === s)) return s; } catch { /* yoksay */ } return "inbox"; });
+  const [view, setViewState] = useState(() => { try { const s = localStorage.getItem("planning:view2"); if (DESK_VIEWS.some((v) => v.key === s)) return s; } catch { /* yoksay */ } return "calls"; });
   const setView = useCallback((k) => { setViewState(k); try { localStorage.setItem("planning:view2", k); } catch { /* yoksay */ } }, []);
 
   const venuesRes = useResource(`${A}/venues`);
@@ -80,6 +91,11 @@ export default function Desk({ header = null }) {
   const [dialog, setDialog] = useState(null);
   const [venuesOpen, setVenuesOpen] = useState(false);
   const [preset, setPreset] = useState(null);
+  const [listMode, setListModeState] = useState(() => store.get("list-mode", "teams")); // teams | requests
+  const setListMode = (mode) => { setListModeState(mode); store.set("list-mode", mode); };
+  const [callStart, setCallStart] = useState(null);
+  const [suggestSlots, setSuggestSlots] = useState(null);
+  const [listTeams, setListTeams] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const cardId = reqKey?.startsWith("c-") ? reqKey.slice(2) : null;
   const cardRes = useResource(cardId ? `${A}/tasks/${cardId}` : null, null, { enabled: Boolean(cardId) });
@@ -118,6 +134,10 @@ export default function Desk({ header = null }) {
 
   /* ---------- gezinme ---------- */
   const openTeam = (id) => { if (id) setTeamCard(String(id)); };
+  const say = useCallback((text, kind) => toast(text, { tone: kind === "error" ? "error" : "success" }), [toast]);
+  // Arama masası kendi verisini yükler; kayıttan sonra talepler ve görüşmeler sessizce tazelenir.
+  const refreshQuiet = () => { tasksRes.reload({ quiet: true }); waitingRes.reload({ quiet: true }); callsRes.reload({ quiet: true }); };
+  const startCalls = (listId) => { setSuggestSlots(null); setListTeams(null); setCallStart({ listId, at: Date.now() }); setView("calls"); };
   const openRequest = (row) => { setOpenCell(null); setReqKey(row.key); };
   const openCard = (card) => { setOpenCell(null); setPastCell(null); setReqKey(`c-${card.task_id}`); };
   const openNew = (prefill = {}) => { setOpenCell(null); setDialog({ kind: "", ...prefill }); };
@@ -243,9 +263,9 @@ export default function Desk({ header = null }) {
   const offline = venuesRes.offline || tasksRes.offline || waitingRes.offline;
   const viewBadge = { inbox: rows.filter((r) => r.group === "new" || (r.group !== "done" && r.due.late)).length || null };
   const kpiTiles = [
-    { k: "fresh", label: "Yeni talep", hint: "Henüz görüşülmeyen", icon: "inbox", tone: "tool", go: () => { setView("inbox"); setPreset({ filter: { group: "new" }, at: Date.now() }); } },
-    { k: "due", label: "Bugün aranacak", hint: kpis.overdue ? `${kpis.overdue} gecikti` : "geri dönülecek", icon: "phone", tone: kpis.overdue ? "red" : "amber", go: () => { setView("inbox"); setPreset({ filter: { group: "followup" }, at: Date.now() }); } },
-    { k: "candidates", label: "Bekleyen aday", hint: kpis.ready ? `${kpis.ready} talep eşleşmeye hazır` : "saat havuzunda", icon: "users", tone: "purple", go: () => { setView("inbox"); setPreset({ filter: kpis.ready ? { group: "ready" } : { source: "pool" }, at: Date.now() }); } },
+    { k: "fresh", label: "Yeni talep", hint: "Henüz görüşülmeyen", icon: "inbox", tone: "tool", go: () => { setView("inbox"); setListMode("requests"); setPreset({ filter: { group: "new" }, at: Date.now() }); } },
+    { k: "due", label: "Bugün aranacak", hint: kpis.overdue ? `${kpis.overdue} gecikti` : "geri dönülecek", icon: "phone", tone: kpis.overdue ? "red" : "amber", go: () => { setView("inbox"); setListMode("requests"); setPreset({ filter: { group: "followup" }, at: Date.now() }); } },
+    { k: "candidates", label: "Bekleyen aday", hint: kpis.ready ? `${kpis.ready} talep eşleşmeye hazır` : "saat havuzunda", icon: "users", tone: "purple", go: () => { setView("inbox"); setListMode("requests"); setPreset({ filter: kpis.ready ? { group: "ready" } : { source: "pool" }, at: Date.now() }); } },
     { k: "free", label: "Bu hafta boş saat", hint: `${kpis.freePrime} tanesi 20:00–23:00`, icon: "grid", tone: "blue", go: () => { setWeek(""); setView("program"); } },
     { k: "matches", label: "Bu hafta maç", hint: "tüm sahalar", icon: "ball", tone: "green", go: () => { setWeek(""); setView("program"); } },
   ];
@@ -253,7 +273,7 @@ export default function Desk({ header = null }) {
   return (
     <div className="pl-desk">
       {header}
-      {!denied && (
+      {!denied && !["calls", "performance"].includes(view) && (
         <div className="pl-kpis">
           {kpiTiles.map((x) => (
             <button key={x.k} type="button" className={`pl-kpi is-${x.tone} ${kpis[x.k] ? "" : "is-zero"}`} onClick={x.go}>
@@ -271,7 +291,7 @@ export default function Desk({ header = null }) {
           </button>
         ))}
         <span className="spacer" />
-        {!denied && <div className="pl-nav__search"><TeamPicker teams={allTeams} value="" onChange={(v) => v && openTeam(v)} placeholder="Takım ara (telefondaki takım)…" /></div>}
+        {!denied && <div className="pl-nav__search"><TeamPicker teams={allTeams} value="" onChange={(v) => v && openTeam(v)} placeholder="Takım ara" /></div>}
         {!denied && <button type="button" className="btn btn--sm btn--primary" onClick={() => openNew({ kind: "match_request" })}><Icon name="plus" size={13} /> Yeni talep</button>}
         {!denied && <ExportButton id="planning" title="Saha ve maç planlama" text="" report={() => planningReport({ requests: rows, cells: planningCells(venues.map((v) => ({ venue: v, cells: boards.selected[v.public_id]?.cells || [] }))), week: Object.values(boards.selected).find(Boolean)?.week_start || week })} />}
         {!denied && <button type="button" className="icon-btn" title="Sahalar" onClick={() => setVenuesOpen(true)}><Icon name="sliders" size={15} /></button>}
@@ -289,12 +309,17 @@ export default function Desk({ header = null }) {
         <div className="empty"><span className="empty__icon"><Icon name="map" size={28} /></span><strong>Henüz saha eklenmedi.</strong><button type="button" className="btn btn--primary" onClick={() => setVenuesOpen(true)}><Icon name="plus" size={13} /> İlk sahayı ekle</button></div>
       ) : (
         <div className="pl-main">
-          {view === "inbox" && <Inbox rows={rows} loading={tasksRes.loading || waitingRes.loading} busy={busy} venues={venues} teams={contacts} preset={preset} onOpen={openRequest} onBulk={bulk} onNew={openNew} onOpenTeam={openTeam} onOpenCell={jumpToCell}
+          {view === "calls" && <CallView start={callStart} refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onChanged={refreshQuiet} />}
+          {view === "performance" && <Performance refreshKey={refreshKey} onNotice={say} />}
+          {view === "inbox" && <div className="seg seg--sm pl-listmode" role="group" aria-label="Görüşmeler görünümü"><button type="button" className={listMode === "teams" ? "is-active" : ""} aria-pressed={listMode === "teams"} onClick={() => setListMode("teams")}>Takımlar</button><button type="button" className={listMode === "requests" ? "is-active" : ""} aria-pressed={listMode === "requests"} onClick={() => setListMode("requests")}>Talepler</button></div>}
+          {view === "inbox" && listMode === "teams" && <TeamTable refreshKey={refreshKey} onNotice={say} onChanged={refreshQuiet} onOpenTeam={openTeam} onOpenTask={(taskId) => openCard({ task_id: taskId })} onStartQueue={() => setView("calls")} />}
+          {view === "inbox" && listMode === "requests" && <Inbox rows={rows} loading={tasksRes.loading || waitingRes.loading} busy={busy} venues={venues} teams={contacts} preset={preset} onOpen={openRequest} onBulk={bulk} onNew={openNew} onOpenTeam={openTeam} onOpenCell={jumpToCell}
             feed={{ data: insightsRes.data, loading: insightsRes.loading, onLoad: () => setFeedOn(true), onRefresh: () => insightsRes.reload(), onAddTask: (it) => createCard(suggestionToTask(it)), onDismiss: (it) => call("POST", `${A}/tasks/dismiss`, { sourceKey: it.id, title: it.title }), onAddToPool: addToSlot, onLogCall: logCall, onOpenCell: jumpToCell, onOpenTeam: openTeam }} />}
           {view === "program" && <ProgramView venues={venues} venueId={venueId} onVenueChange={(v) => setVenueId(v)} boards={boards.selected} board={board} loading={boards.loading} busy={busy} onWeek={setWeek} onOpenCell={openCellPanel}
             onBulk={(list, status, note) => call("PATCH", `${A}/venues/${venueId}/slots/bulk`, { cells: list.map(slotBody), status, note: note || undefined })} onLinkMatches={(l) => linkMatches(l, venueId)}
-            onAddTeam={(p) => openNew({ kind: "match_request", ...p })} focused={openCell && openCell.venuePid === venueId ? openCell : null} onEditVenues={() => setVenuesOpen(true)} />}
-          {view === "teams" && <TeamsView refreshKey={refreshKey} leagues={leagues} seasons={seasons} onOpenTeam={openTeam} onNewCard={openNew} notify={(m) => toast(m, { tone: "error" })} />}
+            onAddTeam={(p) => openNew({ kind: "match_request", ...p })} focused={openCell && openCell.venuePid === venueId ? openCell : null} onEditVenues={() => setVenuesOpen(true)}
+            onSuggest={setSuggestSlots} onCopyWeek={(from, to) => call("POST", `${A}/venues/${venueId}/slots/copy-week`, { from, to })} />}
+          {view === "teams" && <TeamsView refreshKey={refreshKey} leagues={leagues} seasons={seasons} onOpenTeam={openTeam} onNewCard={openNew} notify={(m) => toast(m, { tone: "error" })} onMakeList={(teams, name) => setListTeams({ teams, name })} />}
           {view === "log" && <ActivityLog refreshKey={refreshKey} venues={venues} allTeams={allTeams} cards={cards} onOpenTeam={openTeam} onOpenCard={openCard} notify={(m) => toast(m, { tone: "error" })} />}
         </div>
       ))}
@@ -305,6 +330,8 @@ export default function Desk({ header = null }) {
       {pastCell && <PastSlotPanel venue={boards.selected[pastCell.venuePid]?.venue || venues.find((v) => v.public_id === pastCell.venuePid)} cell={pastCell} teams={boards.selected[pastCell.venuePid]?.teams || {}} onOpenTeam={openTeam} onClose={() => setPastCell(null)} />}
       {reqRow && <RequestDrawer key={reqRow.key} row={reqRow} card={cardItem} teams={contacts} venues={venues} allTeams={allTeams} cards={cards} leagues={leagues} seasons={seasons} busy={busy} refreshKey={refreshKey} actions={reqActions} onClose={() => setReqKey(null)} onOpenCell={jumpToCell} onOpenTeam={openTeam} />}
       {teamCard && <TeamDrawer key={teamCard} teamId={teamCard} venues={venues} bookingWindow={board?.booking_window} busy={busy} refreshKey={refreshKey} actions={{ logCall, editCall, addToSlot }} onOpenCell={jumpToCell} onOpenRequest={(t) => { setTeamCard(null); openCard(t); }} onNewCard={openNew} onClose={() => setTeamCard(null)} notify={(m) => toast(m, { tone: "error" })} />}
+      {suggestSlots && <SlotSuggest slots={suggestSlots} onClose={() => setSuggestSlots(null)} onNotice={say} onStart={startCalls} />}
+      {listTeams && <ListDialog teams={listTeams.teams} suggestedName={listTeams.name} onClose={() => setListTeams(null)} onNotice={say} onDone={(list) => { if (list) startCalls(list.list_id); }} />}
       {dialog && <NewCardDialog key={JSON.stringify(dialog)} prefill={dialog} allTeams={allTeams} venues={venues} cards={cards} leagues={leagues} seasons={seasons} defaults={{}} busy={busy} onCreate={createCard} onCreateMatch={createMatchCard} onClose={() => setDialog(null)} />}
       {venuesOpen && (
         <Modal title="Sahalar" onClose={() => setVenuesOpen(false)} width={860} footer={<button type="button" className="btn" onClick={() => setVenuesOpen(false)}>Kapat</button>}>

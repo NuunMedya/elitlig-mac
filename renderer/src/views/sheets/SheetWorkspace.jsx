@@ -1,46 +1,35 @@
-// Hesap tablosu düzenleyicisi.
+// Hesap tablosu düzenleyicisi (web sitesi ve masaüstünde aynı dosya).
 //
-// Formül motoru, sayfa işlemleri ve Excel dönüştürücüleri web sitesindekiyle
-// aynıdır (lib/sheets, testli). Izgara tuvale çizilir (views/sheets/SheetGrid):
-// 20 000 satırda da akıcı kaydırma, yakınlaştırma, dondurulmuş bölmeler,
-// birleştirilmiş hücreler, kenarlıklar, koşullu biçim ve süzgeç. Masaüstüne
-// özgü: tam klavye kullanımı (Excel kısayolları, ⌘ ve Ctrl), yerel pano
-// (Excel / Google E-Tablolar biçimleriyle), Excel/CSV/PDF dosyaları doğrudan
-// diske, otomatik kayıt; aynı anda başkası düzenlerse değişiklikler birleştirilir.
+// Izgara tuvale çizilir (SheetGrid): 20 000 satırda da akıcı kaydırma,
+// yakınlaştırma, dondurulmuş bölmeler, birleştirme, koşullu biçim, süzgeç,
+// grafikler. Excel kısayolları (⌘ ve Ctrl), taşan formüller, özet tablo,
+// notlar ve bağlantılar. Kayıt otomatiktir: değişiklik önce bu cihazda taslak
+// olarak saklanır, sonra sunucuya gider; aynı anda başkası düzenlerse hücre
+// bazında birleştirilir. Platforma özgü her şey kit.jsx dosyasındadır.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Field, Icon, Modal, Spinner, keyLabel, useConfirm, useResult, useToast } from "../components/ui";
-import { get, put, request } from "../api";
-import { FUNCTION_LIST, addr, colName, createEvaluator, formatValue, isError, isNumeric, parseLiteral, shiftFormula, toCsvText } from "../lib/sheets/sheetEngine";
+import { ExportControl, Modal, ShareDialog, isDesktop, keyLabel, onSharedOpened, openUrl, pickSheetFile, printHtml, relativeTime, saveFile, sheetApi, useConfirm, useDark, useHostCommands, useToast } from "./kit";
 import {
-  addCfRule, applyBorders, blankSheet, blockFromText, blockToText, clearRange, copyBlock, currentRegion, duplicateSheet,
-  fill, fillSeries, jumpEdge, mapStyles, mergeCells, mergeWorkbooks, moveSheet, normRange, pasteBlock, rangeLabel, removeCfRules,
-  removeDuplicateRows, renameSheet, replaceCells, findCells, setColWidths, setFilter, setFilterCrit, setFrozen, setHidden, setRowHeights,
-  setSheetProps, setValidation, shiftAxis, sortRange, styleRange, uniqueSheetName, unmergeCells, usedBounds, workbooksDiffer, writeCells,
-} from "../lib/sheets/sheetOps";
+  DEF_FONT_PT, DEF_H, ERROR_HINTS, MAX_ROWS, PRINT_DEFAULTS,
+  absRange, acceptFunction, addCfRule, addr, applyBorders, autoSumFormula, blankSheet, blockFromHtml, blockFromText, blockToHtml, blockToText, bookPrintHtml,
+  canChart, canPoint, clearDraft, clearRange, closeParens, colName, colorSegments, contains, copyBlock, createBookEvaluator, createCfEvaluator, currentRegion, cycleAbsolute,
+  describeRule, duplicateSheet, expandToMerges, fill, fillSeries, filterColors, filterValues, findCells, formatValue, formatWithCode, functionContext, functionMatches,
+  getFrozen, guessSumRange, inRect, isError, isFormulaText, isNumeric, isValidEntry, isValidName, jumpEdge, mapStyles, mergeCells, mergeIndex, mergeWorkbooks, moveSheet,
+  newChart, normRange, parseAddr, parseLiteral, parseRange, parseSource, pasteBlock, pivotOverlap, pointArrow, pointBase, pointInsert, pointLive, rangeLabel, rangeText, readDraft,
+  readSheetFile, removeCfRules, removeDuplicateRows, removeName, renameSheet, replaceCells, saveDraft, scanRefs, selectionStats, setColWidths, setFilter, setFilterCrit,
+  setFrozen, setHidden, setName, setRowHeights, setSheetProps, setValidation, sheetLayout, sheetPrefix, shiftAxis, shiftFormula, signatureParts, sortRange, splitColumn,
+  styleAt, styleRange, toCsvText, trackSave, uniqueSheetName, unmergeCells, usedBounds, validationAt, validationItems, waitForSave, wordAt, workbookToXlsx, workbooksDiffer,
+  writeCells, writePivot,
+} from "./lib";
+import SheetGrid, { fontOf, wrapLines } from "./SheetGrid";
+import SheetRibbon from "./SheetRibbon";
+import SheetChart from "./SheetChart";
+import { CfDialog, FilterMenu, FindPanel, FormatCellsDialog, GoToDialog, ListPicker, SizeDialog, SortDialog, ValidationDialog } from "./SheetDialogs";
 import {
-  DEF_FONT_PT, DEF_H, contains, createCfEvaluator, expandToMerges, filterValues, filteredRows, getFrozen, inRect, isValidEntry, mergeIndex,
-  parseRange, rangeText, selectionStats, styleAt, validationAt, validationItems,
-} from "../lib/sheets/sheetModel";
-import { sheetLayout } from "../lib/sheets/sheetLayout";
-import { blockFromHtml, blockToHtml, styleCss } from "../lib/sheets/clipboard";
-import { workbookToXlsx } from "../lib/sheets/xlsxExport";
-import ExportButton from "../components/ExportButton";
-import { sheetReport } from "../lib/export/reports";
-import { markPrintHandled } from "../lib/export/exportRegistry";
-import { useCommandGate } from "../workspace/gate";
-import { importFile as readSheetFile } from "../lib/sheets/importFile";
-import { relativeTime } from "../lib/helpers";
-import {
-  acceptFunction, autoSumFormula, canPoint, closeParens, colorSegments, cycleAbsolute, functionContext, functionMatches,
-  guessSumRange, isFormulaText, pointArrow, pointBase, pointInsert, pointLive, scanRefs, signatureParts, wordAt,
-} from "../lib/sheets/formulaEdit";
-import SheetGrid, { fontOf, wrapLines } from "./sheets/SheetGrid";
-import SheetRibbon from "./sheets/SheetRibbon";
-import { CfDialog, FilterMenu, FindPanel, FormatCellsDialog, GoToDialog, ListPicker, SizeDialog, SortDialog, ValidationDialog } from "./sheets/SheetDialogs";
-import { ColorGrid, MenuList, Popover, SIcon } from "./sheets/sheetUi";
-import "./sheets/sheets.css";
+  ChartDialog, DuplicatesDialog, FunctionDialog, HistoryDialog, HoverCard, LinkDialog, NamesDialog, NoteDialog, PasteSpecialDialog, PivotDialog, PrintDialog, SplitDialog,
+} from "./SheetTools";
+import { ColorGrid, Drop, MenuList, Popover, SIcon } from "./sheetUi";
+import "./sheet-editor.css";
 
-const clone = (o) => JSON.parse(JSON.stringify(o));
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const sameSheetName = (a, b) => (a || "").toLocaleLowerCase("tr-TR") === (b || "").toLocaleLowerCase("tr-TR");
 const EMPTY = new Set();
@@ -49,12 +38,22 @@ const readZoom = (id) => { try { const z = Number(localStorage.getItem(`sheets.z
 const fullRows = (sheet, r) => r.c1 === 0 && r.c2 >= sheet.cols - 1;
 const fullCols = (sheet, r) => r.r1 === 0 && r.r2 >= sheet.rows - 1;
 
+const coarse = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+const LINK_FN = /^=\s*(?:KÖPRÜ|HYPERLINK)\s*\((.*)\)\s*$/i;
+const LINK_COLOR = "#2563eb";
+const PRINT_KEY = "sheets.print";
+const readPrint = () => { try { return { ...PRINT_DEFAULTS, ...JSON.parse(localStorage.getItem(PRINT_KEY) || "{}") }; } catch { return PRINT_DEFAULTS; } };
+const cellTotal = (book) => book.sheets.reduce((n, sh) => n + Object.keys(sh.cells || {}).length, 0);
+// Kaba boyut: 100 bin hücreyi her tuşta saymamak için 25 kullanımda bir yenilenir.
+const sizeOf = { n: 0, left: 0 };
+const cellsIn = (book) => { if (sizeOf.left <= 0) { sizeOf.n = cellTotal(book); sizeOf.left = 25; } sizeOf.left -= 1; return sizeOf.n; };
+const newId = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
 let measureCtx = null;
 const measure = () => { if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d"); return measureCtx; };
 
-export default function SheetEditor({ id, onClose }) {
+export default function SheetWorkspace({ id, onClose, full = false, toggleFull = null, notice = null }) {
   const toast = useToast();
-  const result = useResult();
   const confirm = useConfirm();
   const [meta, setMeta] = useState(null);
   const [book, setBook] = useState(null);
@@ -80,6 +79,11 @@ export default function SheetEditor({ id, onClose }) {
   const [title, setTitle] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const [fnOpen, setFnOpen] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [picked, setPicked] = useState(null);       // seçili grafik
+  const [chartBox, setChartBox] = useState(null); // sürüklenen grafiğin geçici konumu
+  const [hover, setHover] = useState(null);         // { row, col } — not / bağlantı / hata kartı
+  const [touch, setTouch] = useState(coarse);
   const [loadError, setLoadError] = useState(null);
   const [zoom, setZoomState] = useState(() => readZoom(id));
   const [clip, setClip] = useState(null);           // { si, rect, cut, block, text }
@@ -99,37 +103,92 @@ export default function SheetEditor({ id, onClose }) {
   const version = useRef(null);
   const saveTimer = useRef(null);
   const clipRef = useRef(null);
+  const layoutRef = useRef(null);
   const pointRef = useRef(null);
   const painterClick = useRef(0);
 
+  const dirty = useRef(false);
+  const saving = useRef(false);
+  const draftTimer = useRef(null);
+  const saveRef = useRef(null);
+  const hoverTimer = useRef(null);
+  const cardHeld = useRef(false);
+
   const readOnly = meta?.access === "viewer";
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
 
   /* ------------------------------- yükleme ------------------------------- */
-  const load = useCallback(async () => {
-    const res = await request({ path: `/api/tools/sheets/${id}`, cache: true });
-    if (!res.ok) { setLoadError(res.error); return; }
-    const item = res.data.item;
-    setMeta(item);
-    setTitle(item.title);
-    setBook(item.data);
-    base.current = clone(item.data);
-    version.current = item.version;
-    setSaveState("saved");
-    if (res.offline) toast("Çevrimdışı: tablo salt okunur açıldı (son kaydedilen hali).", { tone: "warn" });
-  }, [id, toast]);
-  useEffect(() => { load(); }, [load]);
+  const bookRef = useRef(null);
+  bookRef.current = book;
+  const flushDraft = useCallback(() => {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    if (dirty.current && bookRef.current) saveDraft(id, bookRef.current, version.current, base.current);
+  }, [id]);
+  const markDirty = useCallback(() => {
+    dirty.current = true;
+    setSaveState("dirty");
+    // Taslak yazımı büyük dosyada yavaştır; yazmayı bekletmesin.
+    if (!draftTimer.current) draftTimer.current = setTimeout(flushDraft, 500);
+  }, [flushDraft]);
+
+  const adopt = useCallback((item) => {
+    const { data, ...rest } = item;
+    const server = data?.sheets?.length ? data : { sheets: [blankSheet()] };
+    sizeOf.left = 0;
+    base.current = server;
+    version.current = rest.version ?? null;
+    history.current = { undo: [], redo: [] };
+    bookRef.current = server;
+    setBook(server);
+    setMeta((m) => ({ ...(m || {}), ...rest }));
+    return { rest, server };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      // Önceki oturumdan süren kayıt bitmeden açılırsa eski sürüm yüklenirdi.
+      await waitForSave(id);
+      const res = await sheetApi.load(id);
+      if (!alive) return;
+      if (!res.ok) { setLoadError(res.error || { message: "Tablo açılamadı." }); return; }
+      const item = { ...res.data.item };
+      // Sunucu dolu hücre bildirip içerik boş geldiyse düzenleme kapanır; boş sayfa verinin üstüne yazılmasın.
+      if (Number(item.cell_count) > 0 && cellTotal(item.data || { sheets: [] }) === 0) { item.access = "viewer"; item.loadMismatch = true; }
+      const { rest, server } = adopt(item);
+      setTitle(rest.title);
+      setSaveState("saved");
+      if (rest.access !== "owner") onSharedOpened();
+      const draft = rest.access !== "viewer" && !res.offline ? readDraft(id) : null;
+      if (draft && workbooksDiffer(draft.book, server)) {
+        const mine = draft.baseVersion == null || draft.baseVersion === rest.version ? draft.book : mergeWorkbooks(draft.baseBook || server, draft.book, server);
+        bookRef.current = mine;
+        setBook(mine);
+        dirty.current = true;
+        setSaveState("dirty");
+        toast("Kaydedilmemiş değişiklikleriniz geri yüklendi.", { tone: "info" });
+      } else if (draft) clearDraft(id);
+      if (res.offline) {
+        setMeta((m) => ({ ...m, access: "viewer", offline: true }));
+        toast("Çevrimdışı: tablo salt okunur açıldı (son kaydedilen hali).", { tone: "warn" });
+      }
+    })();
+    return () => { alive = false; };
+  }, [id, adopt, toast]);
 
   const sheet = book?.sheets[si] || book?.sheets[0] || null;
-  const evaluator = useMemo(() => (book ? createEvaluator(book) : null), [book]);
+  const evaluator = useMemo(() => (book ? createBookEvaluator(book) : null), [book]);
   const valueAt = useCallback((r, c) => evaluator.value(si, addr(c, r)), [evaluator, si]);
-  const filtered = useMemo(() => (sheet && evaluator ? filteredRows(sheet, valueAt) : EMPTY), [sheet, evaluator, valueAt]);
+  const filtered = useMemo(() => (sheet && evaluator ? evaluator.filteredRows(book.sheets[si] ? si : 0) : EMPTY), [sheet, evaluator, si]); // eslint-disable-line react-hooks/exhaustive-deps
   const viewSheet = useMemo(() => {
     if (!sheet || !resizePreview) return sheet;
     if (resizePreview.axis === "col") return { ...sheet, colW: { ...(sheet.colW || {}), [colName(resizePreview.index)]: resizePreview.size } };
     return { ...sheet, rowH: { ...(sheet.rowH || {}), [resizePreview.index + 1]: resizePreview.size } };
   }, [sheet, resizePreview]);
   const layout = useMemo(() => (viewSheet ? sheetLayout(viewSheet, filtered) : null), [viewSheet, filtered]);
-  const cfEval = useMemo(() => (sheet && evaluator ? createCfEvaluator(sheet, valueAt) : null), [sheet, evaluator, valueAt]);
+  const cfEval = useMemo(() => (sheet && evaluator ? createCfEvaluator(sheet, valueAt, (f, r, c) => evaluator.evaluate(f, si, { row: r, col: c })) : null), [sheet, evaluator, valueAt, si]);
   const merges = sheet ? mergeIndex(sheet) : null;
   const main = sheet ? expandToMerges(sheet, normRange(sel.a, sel.b)) : { r1: 0, c1: 0, r2: 0, c2: 0 };
   const range = main;
@@ -151,47 +210,63 @@ export default function SheetEditor({ id, onClose }) {
         if (ranges.some((x) => inRect(x, r, c)) && visible(r, c)) vals.push(evaluator.value(si, key));
       }
     } else {
-      for (const x of ranges) for (let r = x.r1; r <= x.r2; r += 1) for (let c = x.c1; c <= x.c2; c += 1) if (sheet.cells[addr(c, r)] && visible(r, c)) vals.push(valueAt(r, c));
+      for (const x of ranges) for (let r = x.r1; r <= x.r2; r += 1) for (let c = x.c1; c <= x.c2; c += 1) if (visible(r, c)) { const v = valueAt(r, c); if (v != null) vals.push(v); }
     }
     return selectionStats(vals);
   }, [sheet, evaluator, rangesKey, layout, si]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* -------------------------------- kayıt -------------------------------- */
-  const save = useCallback(async (nextBook) => {
+  const save = useCallback(async () => {
+    if (!dirty.current || !bookRef.current || readOnlyRef.current || saving.current) return;
+    saving.current = true;
+    dirty.current = false;
     setSaveState("saving");
-    const res = await request({ method: "PATCH", path: `/api/tools/sheets/${id}`, body: { data: nextBook, base_version: version.current }, queue: false });
-    if (res.ok) {
-      base.current = clone(nextBook);
-      version.current = res.data?.item?.version ?? version.current;
-      setMeta((m) => ({ ...m, ...res.data?.item }));
-      setSaveState("saved");
-      return;
-    }
-    if (res.error?.code === "VERSION_CONFLICT" && res.error.details?.[0]) {
-      const theirs = res.error.details[0];
-      const merged = mergeWorkbooks(base.current, nextBook, theirs.data);
-      base.current = clone(theirs.data);
+    const attempt = async (payload, tries) => {
+      const res = await sheetApi.save(id, { data: payload, base_version: version.current ?? undefined, caps: 2 });
+      if (res.ok) {
+        const { data: _ignored, ...rest } = res.data?.item || {};
+        base.current = payload;
+        version.current = rest.version ?? version.current;
+        setMeta((m) => ({ ...m, ...rest }));
+        return res;
+      }
+      const theirs = res.error?.code === "VERSION_CONFLICT" ? res.error.details?.[0] : null;
+      if (!theirs?.data || tries >= 3) return res;
+      // Başkası arada kaydetti: benim değişikliklerim onun sürümünün üstüne uygulanır.
+      const merged = mergeWorkbooks(base.current || theirs.data, bookRef.current, theirs.data);
+      base.current = theirs.data;
       version.current = theirs.version;
+      history.current = { undo: [], redo: [] };
+      bookRef.current = merged;
+      dirty.current = false;
       setBook(merged);
       toast(`${theirs.updated_by_name || "Başka biri"} de bu tabloyu düzenledi; değişiklikler birleştirildi.`, { tone: "warn", timeout: 6000 });
-      setSaveState("dirty");
-      clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(() => save(merged), 400);
+      return attempt(merged, tries + 1);
+    };
+    const run = attempt(bookRef.current, 0);
+    trackSave(id, run);
+    const res = await run.catch((error) => ({ ok: false, error }));
+    saving.current = false;
+    if (res.ok) {
+      setSaveError("");
+      if (dirty.current) setSaveState("dirty");
+      else { clearTimeout(draftTimer.current); draftTimer.current = null; clearDraft(id); setSaveState("saved"); }
       return;
     }
+    dirty.current = true;
+    flushDraft();
     setSaveState(res.offline ? "offline" : "error");
-    if (!res.offline) toast(res.error?.message || "Tablo kaydedilemedi.", { tone: "error" });
-  }, [id, toast]);
+    if (!res.offline) setSaveError(res.error?.message || "Tablo kaydedilemedi.");
+  }, [id, toast, flushDraft]);
+  saveRef.current = save;
 
-  const bookRef = useRef(book);
-  bookRef.current = book;
   const commit = useCallback((next, { record = true } = {}) => {
-    if (readOnly || !next) return;
+    if (readOnlyRef.current || !next) return;
     const prev = bookRef.current;
     if (next === prev) return;
     if (record && prev) {
       history.current.undo.push(prev);
-      const cells = prev.sheets.reduce((n, s) => n + Object.keys(s.cells).length, 0);
+      const cells = cellsIn(prev);
       const limit = cells > 50000 ? 40 : cells > 10000 ? 100 : 300;
       while (history.current.undo.length > limit) history.current.undo.shift();
       history.current.redo = [];
@@ -199,34 +274,68 @@ export default function SheetEditor({ id, onClose }) {
     bookRef.current = next;
     setBook(next);
     forceHistory((n) => n + 1);
-    setSaveState("dirty");
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => save(next), 1200);
-  }, [readOnly, save]);
+    markDirty();
+  }, [markDirty]);
 
-  useEffect(() => () => {
-    clearTimeout(saveTimer.current);
-    if (bookRef.current && base.current && workbooksDiffer(bookRef.current, base.current)) save(bookRef.current);
-  }, [save]);
+  // Yazma durunca kaydedilir; büyük dosyada istek de büyüktür, biraz daha beklenir.
+  useEffect(() => {
+    if (saveState !== "dirty") return undefined;
+    saveTimer.current = setTimeout(save, book && cellsIn(book) > 30000 ? 2000 : 900);
+    return () => clearTimeout(saveTimer.current);
+  }, [saveState, book, save]);
+  // Hata ya da bağlantı kopması: 10 sn sonra yeniden denenir.
+  useEffect(() => {
+    if (saveState !== "error" && saveState !== "offline") return undefined;
+    const t = setTimeout(() => { if (dirty.current) setSaveState("dirty"); }, 10000);
+    return () => clearTimeout(t);
+  }, [saveState]);
 
-  // Canlı: 15 sn'de bir sürüm kontrolü; değişiklik yoksa sessizce yenilenir.
+  /** Enter'a basılmamış hücre düzenlemesi de kaydedilir (sekme kapanırken). */
+  const applyPendingEdit = useCallback(() => {
+    const ed = editRef.current;
+    const cur = bookRef.current;
+    if (!ed || !cur || readOnlyRef.current) return;
+    const key = addr(ed.col, ed.row);
+    if ((cur.sheets[ed.si]?.cells[key]?.v ?? "") === ed.value) return;
+    const value = isFormulaText(ed.value) ? closeParens(ed.value) : ed.value;
+    bookRef.current = writeCells(cur, ed.si, { [key]: { v: value } });
+    dirty.current = true;
+  }, []);
+  useEffect(() => {
+    const warn = (e) => { applyPendingEdit(); flushDraft(); if (dirty.current) { e.preventDefault(); e.returnValue = ""; } };
+    const flush = () => {
+      if (document.visibilityState !== "hidden") return;
+      applyPendingEdit();
+      flushDraft();
+      saveRef.current?.();
+    };
+    if (!isDesktop) window.addEventListener("beforeunload", warn);
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", flush);
+      applyPendingEdit();
+      flushDraft();
+      saveRef.current?.();
+    };
+  }, [applyPendingEdit, flushDraft]);
+
+  // Canlı: başkasının kaydettiği sürüm, bende bekleyen değişiklik yokken kendiliğinden gelir.
+  const shared = Boolean(meta && (meta.access !== "owner" || meta.shares?.length));
   useEffect(() => {
     const t = setInterval(async () => {
-      if (saveState !== "saved" || editRef.current) return;
-      const res = await get(`/api/tools/sheets/${id}/version`);
-      if (res.ok && !res.offline && res.data?.version != null && res.data.version !== version.current) {
-        const full = await request({ path: `/api/tools/sheets/${id}`, cache: true });
-        if (full.ok && !full.offline) {
-          base.current = clone(full.data.item.data);
-          version.current = full.data.item.version;
-          setBook(full.data.item.data);
-          setMeta(full.data.item);
-          toast(`${res.data.updated_by_name || "Biri"} tabloyu güncelledi.`, { tone: "info" });
-        }
-      }
-    }, 15000);
+      if (document.visibilityState !== "visible" || dirty.current || saving.current || editRef.current || version.current == null) return;
+      const res = await sheetApi.version(id);
+      if (!res.ok || res.offline || res.data?.version == null || res.data.version === version.current) return;
+      const fullRes = await sheetApi.load(id);
+      if (!fullRes.ok || fullRes.offline || dirty.current || editRef.current) return;
+      adopt(fullRes.data.item);
+      toast(`${res.data.updated_by_name || "Biri"} tabloyu güncelledi.`, { tone: "info" });
+    }, shared ? 10000 : 20000);
     return () => clearInterval(t);
-  }, [id, saveState, toast]);
+  }, [id, shared, adopt, toast]);
 
   const undo = useCallback(() => {
     const prev = history.current.undo.pop();
@@ -240,14 +349,6 @@ export default function SheetEditor({ id, onClose }) {
     history.current.undo.push(bookRef.current);
     commit(next, { record: false });
   }, [commit]);
-  useEffect(() => {
-    const u = () => undo();
-    const r = () => redo();
-    window.addEventListener("elitlig:undo", u);
-    window.addEventListener("elitlig:redo", r);
-    return () => { window.removeEventListener("elitlig:undo", u); window.removeEventListener("elitlig:redo", r); };
-  }, [undo, redo]);
-
   // Sayfa sayısı küçülünce dizin taşmasın.
   useEffect(() => { if (book && si >= book.sheets.length) setSi(book.sheets.length - 1); }, [book, si]);
 
@@ -278,8 +379,9 @@ export default function SheetEditor({ id, onClose }) {
   };
 
   /* ------------------------------ hücre bilgisi ------------------------------ */
-  const dark = useDarkMode();
+  const dark = useDark();
   const infoCache = useMemo(() => new Map(), [sheet, evaluator, showFormulas, cfEval, dark]); // eslint-disable-line react-hooks/exhaustive-deps
+  const checks = useMemo(() => (sheet?.dv || []).filter((x) => x.type === "checkbox").map((x) => parseRange(x.ref)).filter(Boolean), [sheet?.dv]);
   const cellInfo = (r, c) => {
     const k = r * 1024 + c;
     if (infoCache.has(k)) return infoCache.get(k);
@@ -289,27 +391,51 @@ export default function SheetEditor({ id, onClose }) {
     const s0 = styleAt(sheet, r, c);
     const cf = cfEval && !cfEval.empty ? cfEval.at(r, c) : null;
     const hasStyle = s0 && Object.keys(s0).length > 0;
-    if (!cell && !hasStyle && !cf) { infoCache.set(k, null); return null; }
     const raw = cell?.v ?? "";
-    const value = raw !== "" ? evaluator.value(si, key) : null;
-    const s = cf?.style ? { ...s0, ...cf.style } : s0;
+    const value = evaluator.value(si, key); // boş hücre taşan bir formülün sonucu olabilir
+    const isCheck = checks.length > 0 && checks.some((x) => inRect(x, r, c)) && (value == null || typeof value === "boolean");
+    if (!cell && !hasStyle && !cf && value == null && !isCheck) { infoCache.set(k, null); return null; }
+    let s = cf?.style ? { ...s0, ...cf.style } : s0;
     const formulaShown = showFormulas && isFormulaText(raw);
-    const text = formulaShown ? raw : value == null ? "" : formatValue(value, s);
+    const linked = !formulaShown && (cell?.h || LINK_FN.test(raw));
+    if (linked) s = { ...s, u: true };
+    const custom = s.f === "custom" && s.nf && !formulaShown && value != null && !isError(value) && typeof value !== "boolean" ? formatWithCode(value?.date ?? value, s.nf) : null;
+    const text = formulaShown ? raw : custom ? custom.text : value == null ? "" : formatValue(value, s);
     const numeric = !formulaShown && isNumeric(value) && s.f !== "text";
     const error = isError(value);
     const align = s.al || (formulaShown ? "left" : numeric ? "right" : typeof value === "boolean" || error ? "center" : "left");
-    const info = { text, s, bg: s.bg, color: readableColor(s.c, s.bg, dark), align, numeric, error, bar: cf?.bar, border: Boolean(s.bd) };
+    const color = linked && !s.c ? (dark && !s.bg ? "#8ab4ff" : LINK_COLOR) : readableColor(custom?.color || s.c, s.bg, dark);
+    const info = { text, s, bg: s.bg, color, align, numeric, error, bar: cf?.bar, icon: cf?.icon, note: Boolean(cell?.n), border: Boolean(s.bd), ...(isCheck ? { check: value === true } : {}) };
     infoCache.set(k, info);
     return info;
   };
   const borderAt = (r, c) => cellInfo(r, c)?.s?.bd || null;
-  const hasValue = (r, c) => (sheet.cells[addr(c, r)]?.v ?? "") !== "";
+  const hasValue = (r, c) => { const key = addr(c, r); return (sheet.cells[key]?.v ?? "") !== "" || evaluator.value(si, key) != null; };
+  /** Hücredeki bağlantı: doğrudan verilen ya da KÖPRÜ işlevinden. */
+  const linkAt = (r, c) => {
+    const cell = sheet?.cells[addr(c, r)];
+    if (!cell) return null;
+    if (cell.h) return cell.h;
+    const m = LINK_FN.exec(cell.v ?? "");
+    if (!m) return null;
+    let depth = 0;
+    let quoted = false;
+    let end = m[1].length;
+    for (let i = 0; i < m[1].length; i += 1) {
+      const ch = m[1][i];
+      if (ch === '"') quoted = !quoted;
+      else if (!quoted && ch === "(") depth += 1;
+      else if (!quoted && ch === ")") depth -= 1;
+      else if (!quoted && !depth && ch === ";") { end = i; break; }
+    }
+    const v = evaluator.evaluate(`=${m[1].slice(0, end)}`, si, { row: r, col: c });
+    return typeof v === "string" && /^(https?:\/\/|mailto:|tel:|#)/i.test(v) ? v : null;
+  };
   const raw = (row, col) => sheet?.cells[addr(col, row)]?.v ?? "";
   const displayOf = (row, col, sh = sheet, idx = si) => {
     const key = addr(col, row);
-    const cell = sh.cells[key];
-    if (!cell || cell.v === "") return "";
-    return formatValue(evaluator.value(idx, key), styleAt(sh, row, col));
+    const v = evaluator.value(idx, key);
+    return v == null ? "" : formatValue(v, styleAt(sh, row, col));
   };
 
   /* ------------------------------ düzenleme ------------------------------ */
@@ -345,6 +471,17 @@ export default function SheetEditor({ id, onClose }) {
     setEdit({ row: at.row, col: at.col, si, value, caret: pos, fromBar, point: point ? { ...point, si } : null, typed: !fromBar && caret == null && value.length === 1 });
   };
 
+  /** Kural denetimi için: başka sayfa / ad okuma ve formül hesabı. "Formül" kuralı yazılan değeri de görür. */
+  const ruleTools = (idx) => ({
+    evalRange: (src) => { const v = evaluator.evaluate(String(src).startsWith("=") ? src : `=${src}`, idx); return Array.isArray(v) ? v.flat(2) : [v]; },
+    evalAt: (f, r, c) => {
+      const ed = editRef.current;
+      const ev = ed ? createBookEvaluator(writeCells(bookRef.current, idx, { [addr(ed.col, ed.row)]: { v: ed.value } })) : evaluator;
+      return ev.evaluate(f, idx, { row: r, col: c });
+    },
+  });
+  const itemsOf = (row, col) => validationItems(validationAt(sheet, row, col), sheet, valueAt, ruleTools(si).evalRange);
+
   const autoStyle = (value, current) => {
     // Excel gibi: "%15" → yüzde, "1.250 ₺" → para biçimi (biçim yoksa).
     if (current?.f || isFormulaText(value)) return null;
@@ -376,8 +513,10 @@ export default function SheetEditor({ id, onClose }) {
       }
     }
     const rule = validationAt(sh, ed.row, ed.col);
-    if (rule && !isValidEntry(rule, sh, (r, c) => evaluator.value(target, addr(c, r)), value)) {
-      toast("Bu değer veri doğrulama listesinde yok. Listeden bir değer seçin.", { tone: "error" });
+    if (rule && !isValidEntry(rule, sh, (r, c) => evaluator.value(target, addr(c, r)), value, {
+      ...ruleTools(target), r: ed.row, c: ed.col, ...(isFormulaText(value) ? { value: evaluator.evaluate(value, target, { row: ed.row, col: ed.col }) } : {}),
+    })) {
+      toast(rule.msg || describeRule(rule), { tone: "error" });
       return false;
     }
     setEdit(null);
@@ -611,6 +750,13 @@ export default function SheetEditor({ id, onClose }) {
     return mm && !(dr === 0 && dc === 0) ? { row: dr > 0 || dc !== 0 ? (dr > 0 ? mm.r1 : mm.r1) : mm.r1, col: mm.c1 } : { row: nr, col: nc };
   };
   const moveBy = (dr, dc, extend) => {
+    // Son satırın altına inilince sayfa büyür (Excel'de sayfa sonu hissedilmez).
+    const cur = bookRef.current.sheets[si];
+    if (dr > 0 && !extend && !readOnly && selRef.current.a.row >= cur.rows - 1 && cur.rows < MAX_ROWS) {
+      commit(setSheetProps(bookRef.current, si, { rows: Math.min(MAX_ROWS, cur.rows + 100) }), { record: false });
+      setSel({ a: { row: cur.rows, col: selRef.current.a.col }, b: { row: cur.rows, col: selRef.current.a.col } });
+      return;
+    }
     setSel((s) => {
       if (extend) {
         const nb = { row: clampN(s.b.row + dr, 0, sheet.rows - 1), col: clampN(s.b.col + dc, 0, sheet.cols - 1) };
@@ -658,7 +804,8 @@ export default function SheetEditor({ id, onClose }) {
     writeClipboard(e, cut);
   };
   const pasteModeRef = useRef(null);
-  const pasteData = ({ text = "", html = "" }, mode = "all") => {
+  const pasteData = ({ text = "", html = "" }, how = "all") => {
+    const { mode, transpose = false, skipBlanks = false, op = null } = typeof how === "object" ? how : { mode: how === "transpose" ? "all" : how, transpose: how === "transpose" };
     if (readOnly || !sheet) return;
     const internal = clipRef.current && (clipRef.current.text === text || (!text && !html));
     let block = internal ? clipRef.current.block : (blockFromHtml(html) || blockFromText(text));
@@ -667,12 +814,11 @@ export default function SheetEditor({ id, onClose }) {
       // Dışarıdan gelen "=" ile başlayan metin formül sayılır (Excel gibi); diğer her şey olduğu gibi.
       block = { ...block, rows: block.rows.map((row) => row.map((c) => ({ ...c }))) };
     }
-    const transpose = mode === "transpose";
     const h = transpose ? block.rows[0].length : block.rows.length;
     const w = transpose ? block.rows.length : block.rows[0].length;
     const single = range.r1 === range.r2 && range.c1 === range.c2;
     const target = single ? { r1: range.r1, c1: range.c1, r2: Math.min(sheet.rows - 1, range.r1 + h - 1), c2: Math.min(sheet.cols - 1, range.c1 + w - 1) } : range;
-    let next = pasteBlock(bookRef.current, si, target, block, { mode: transpose ? "all" : mode, transpose });
+    let next = pasteBlock(bookRef.current, si, target, block, { mode, transpose, skipBlanks, op });
     // Kesilen kaynak taşınır: hedefle çakışmayan kaynak hücreleri temizlenir.
     const cut = internal && clipRef.current.cut;
     if (cut) {
@@ -681,7 +827,7 @@ export default function SheetEditor({ id, onClose }) {
       const updates = {};
       for (let r = src.r1; r <= src.r2; r += 1) for (let c = src.c1; c <= src.c2; c += 1) {
         if (srcSi === si && inRect(target, r, c)) continue;
-        updates[addr(c, r)] = { v: "", s: null };
+        updates[addr(c, r)] = { v: "", s: null, n: null, h: null };
       }
       next = writeCells(next, srcSi, updates);
       if (srcSi === si) next = unmergeCells(next, si, src);
@@ -761,7 +907,9 @@ export default function SheetEditor({ id, onClose }) {
       const reg = currentRegion(sheet, active.row, active.col);
       return { rect: reg, header: guessHeader(reg) };
     }
-    return { rect: range, header: false };
+    const u = usedBounds(sheet);
+    const rect = { ...range, r2: Math.max(range.r1, Math.min(range.r2, u.rows - 1)), c2: Math.max(range.c1, Math.min(range.c2, u.cols - 1)) };
+    return { rect, header: guessHeader(rect) };
   };
   const sort = (asc, col = active.col, target = null) => {
     const t = target || sortTarget();
@@ -785,7 +933,7 @@ export default function SheetEditor({ id, onClose }) {
   const autofitCol = (b, sIdx, cols) => {
     const sh = b.sheets[sIdx];
     const ctx = measure();
-    const base = getComputedStyle(document.documentElement).getPropertyValue("--font") || "system-ui";
+    const base = getComputedStyle(gridRef.current?.element() || document.documentElement).getPropertyValue("--font") || "system-ui";
     const widths = new Map();
     for (const [key, cell] of Object.entries(sh.cells)) {
       if ((cell.v ?? "") === "") continue;
@@ -808,7 +956,7 @@ export default function SheetEditor({ id, onClose }) {
   function autofitRowsIn(b, sIdx, rows) {
     const sh = b.sheets[sIdx];
     const ctx = measure();
-    const base = getComputedStyle(document.documentElement).getPropertyValue("--font") || "system-ui";
+    const base = getComputedStyle(gridRef.current?.element() || document.documentElement).getPropertyValue("--font") || "system-ui";
     const lay = sheetLayout(sh);
     const heights = new Map();
     const set = new Set(rows);
@@ -925,7 +1073,9 @@ export default function SheetEditor({ id, onClose }) {
   const borders = (mode, spec) => { setLastColors((l) => ({ ...l, border: mode })); eachRange((b, r) => applyBorders(b, si, r, mode, spec)); };
   const fillColor = (c) => { if (c) setLastColors((l) => ({ ...l, fill: c })); setStyle({ bg: c }); };
   const textColor = (c) => { if (c) setLastColors((l) => ({ ...l, text: c })); setStyle({ c }); };
-  const clearCmd = (what) => eachRange((b, r) => clearRange(b, si, r, { values: what !== "formats", styles: what !== "contents" }));
+  const clearCmd = (what) => eachRange((b, r) => clearRange(b, si, r, {
+    values: what === "contents" || what === "all", styles: what === "formats" || what === "all", notes: what === "notes" || what === "all", links: ["links", "contents", "all"].includes(what),
+  }));
   const applyCellStyle = (style) => eachRange((b, r) => styleRange(b, si, r, Object.fromEntries([["b", null], ["i", null], ["c", null], ["bg", null], ["bd", null], ["fs", null], ...Object.entries(style)])));
   const fillCmd = (dir) => {
     if (dir === "down") apply((b) => fill(b, si, range, "down"));
@@ -936,13 +1086,148 @@ export default function SheetEditor({ id, onClose }) {
       apply((b) => fillSeries(b, si, src, range, { mode: "series" }));
     }
   };
-  const removeDuplicates = () => {
+  const removeDuplicates = (cols, header) => {
     const t = sortTarget();
-    const res = removeDuplicateRows(bookRef.current, si, t.rect, (key) => evaluator.value(si, key), { header: t.header });
-    if (!res.removed) { toast("Yinelenen satır bulunamadı.", { tone: "info" }); return; }
+    const res = removeDuplicateRows(bookRef.current, si, t.rect, (key) => evaluator.value(si, key), { header, cols });
+    if (!res.removed) { toast("Yinelenen satır yok.", { tone: "info" }); return; }
     commit(res.book);
-    toast(`${res.removed} yinelenen satır kaldırıldı; ${res.kept} benzersiz satır kaldı.`, { tone: "success" });
+    toast(`${res.removed} yinelenen satır kaldırıldı; ${res.kept} satır kaldı.`, { tone: "success" });
   };
+  const stamp = (kind) => {
+    const at = anchorOf(active.row, active.col);
+    const key = addr(at.col, at.row);
+    const own = sheet.cells[key]?.s || {};
+    const d = new Date();
+    const two = (n) => String(n).padStart(2, "0");
+    if (kind === "today") apply((b) => writeCells(b, si, { [key]: { v: "=BUGÜN()", s: { ...own, f: own.f || "date" } } }));
+    else if (kind === "date") apply((b) => writeCells(b, si, { [key]: { v: `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()}` } }));
+    else apply((b) => writeCells(b, si, { [key]: { v: String(Math.round(((d.getHours() * 60 + d.getMinutes()) / 1440) * 1e10) / 1e10).replace(".", ","), s: { ...own, f: "time" } } }));
+  };
+  const nextError = () => {
+    const list = book.sheets.flatMap((sh, i) => Object.keys(sh.cells).filter((k) => isFormulaText(sh.cells[k].v) && isError(evaluator.value(i, k))).map((k) => { const p = parseAddr(k); return { i, row: p.row, col: p.col }; }))
+      .sort((x, y) => x.i - y.i || x.row - y.row || x.col - y.col);
+    if (!list.length) { toast("Hatalı formül yok.", { tone: "success" }); return; }
+    const p = list.find((x) => x.i > si || (x.i === si && (x.row > active.row || (x.row === active.row && x.col > active.col)))) || list[0];
+    if (p.i !== si) setSi(p.i);
+    setSel({ a: { row: p.row, col: p.col }, b: { row: p.row, col: p.col } });
+    toast(`${list.length} hatalı formül var.`, { tone: "warn" });
+  };
+
+  /* ------------------------------ onay kutusu ------------------------------ */
+  const isCheckCell = (r, c) => validationAt(sheet, r, c)?.type === "checkbox";
+  const toggleCheck = (row, col) => {
+    if (readOnly) return;
+    const on = evaluator.value(si, addr(col, row)) === true;
+    const targets = ranges.some((r) => inRect(r, row, col)) ? ranges : [{ r1: row, r2: row, c1: col, c2: col }];
+    const updates = {};
+    for (const r of targets) for (let rr = r.r1; rr <= Math.min(r.r2, r.r1 + 5000); rr += 1) for (let cc = r.c1; cc <= r.c2; cc += 1) if (isCheckCell(rr, cc)) updates[addr(cc, rr)] = { v: on ? "YANLIŞ" : "DOĞRU" };
+    apply((b) => writeCells(b, si, updates));
+  };
+  const toggleCheckbox = () => (isCheckCell(active.row, active.col)
+    ? eachRange((b, r) => setValidation(b, si, r, null))
+    : eachRange((b, r) => setValidation(b, si, r, { type: "checkbox", strict: true })));
+
+  /* --------------------------------- grafik --------------------------------- */
+  const patchCharts = (fn) => apply((b) => setSheetProps(b, si, { charts: fn(b.sheets[si].charts || []) }));
+  const insertChart = (type) => {
+    let rect = range;
+    if (range.r1 === range.r2 && range.c1 === range.c2) rect = currentRegion(sheet, active.row, active.col);
+    const u = usedBounds(sheet);
+    if (fullCols(sheet, rect)) rect = { ...rect, r2: Math.max(rect.r1, u.rows - 1) };
+    if (fullRows(sheet, rect)) rect = { ...rect, c2: Math.max(rect.c1, u.cols - 1) };
+    if (!canChart(rect) || !u.rows) { toast("Önce grafiği çizilecek verileri seçin.", { tone: "info" }); return; }
+    if ((sheet.charts || []).length >= 20) { toast("Bir sayfada en fazla 20 grafik olabilir.", { tone: "error" }); return; }
+    const ch = newChart(sheet, sheetPrefix(sheet.name), rect, type);
+    // Sağdaki dolu sütunların üstüne binmesin.
+    for (const k of Object.keys(sheet.cells)) { const q = parseAddr(k); if (q && q.row >= ch.r && q.row < ch.r + 13 && q.col >= ch.c && q.col < rect.c2 + 9 && sheet.cells[k].v) ch.c = Math.min(q.col + 1, sheet.cols - 1); }
+    // Yanda yer yoksa ya da ekran darsa verinin altına.
+    const vp = gridRef.current?.viewport() || { w: 1200 };
+    if (vp.w < 700) Object.assign(ch, { w: Math.max(240, Math.min(480, Math.round(vp.w / zoom) - 70)), h: 240, r: Math.min(rect.r2 + 2, sheet.rows - 1), c: rect.c1, dx: 4, dy: 0 });
+    patchCharts((list) => [...list, ch]);
+    setPicked(ch.id);
+    setTimeout(() => { const L = layoutRef.current; reveal(Math.min(sheet.rows - 1, L.rows.indexAt(L.rows.start(ch.r) + ch.dy + ch.h)), Math.min(sheet.cols - 1, L.cols.indexAt(L.cols.start(ch.c) + ch.dx + ch.w))); reveal(ch.r, vp.w < 700 ? ch.c : rect.c1); }, 60);
+  };
+  const changeChart = (ch, patch) => {
+    let next = { ...ch, ...patch };
+    if (patch.move) {
+      delete next.move;
+      const x = Math.max(0, layout.cols.start(ch.c) + ch.dx + patch.move.dx);
+      const y = Math.max(0, layout.rows.start(ch.r) + ch.dy + patch.move.dy);
+      const c = layout.cols.indexAt(x);
+      const r = layout.rows.indexAt(y);
+      next = { ...next, c, r, dx: Math.round(x - layout.cols.start(c)), dy: Math.round(y - layout.rows.start(r)) };
+    }
+    patchCharts((list) => list.map((x) => (x.id === ch.id ? next : x)));
+  };
+  const deleteChart = (ch) => { patchCharts((list) => list.filter((x) => x.id !== ch.id)); setPicked(null); gridRef.current?.focus(); };
+  const chartMenu = (ch, anchor) => setPopup({ kind: "menu", anchor, items: [
+    { label: "Grafiği düzenle…", icon: "pencil", onClick: () => setDialog({ kind: "chart", chart: ch }) },
+    { label: "Çoğalt", icon: "duplicate", onClick: () => patchCharts((list) => [...list, { ...ch, id: newId("g"), dx: ch.dx + 24, dy: ch.dy + 24 }]) },
+    "-",
+    { label: "Sil", icon: "trash", danger: true, onClick: () => deleteChart(ch) },
+  ] });
+
+  /* ------------------------------- özet tablo ------------------------------- */
+  const pivotHere = (sheet?.pivots || []).find((p) => { const r = parseRange(p.out); return r && inRect(r, active.row, active.col); }) || null;
+  const openPivot = () => {
+    if (pivotHere) { setDialog({ kind: "pivot", pivot: pivotHere }); return; }
+    const rect = range.r1 === range.r2 ? currentRegion(sheet, active.row, active.col) : fullCols(sheet, range) ? { ...range, r2: Math.max(1, usedBounds(sheet).rows - 1) } : range;
+    if (rect.r2 === rect.r1) { toast("Önce başlıklı bir tablonun içine tıklayın.", { tone: "info" }); return; }
+    setDialog({ kind: "pivot", src: `${sheetPrefix(sheet.name)}${addr(rect.c1, rect.r1)}:${addr(rect.c2, rect.r2)}` });
+  };
+  const savePivot = async (def, at) => {
+    let next = bookRef.current;
+    let target = si;
+    const full2 = { ...def, id: def.id || newId("p"), at: at || "A1" };
+    if (!at) {
+      if (next.sheets.length >= 20) { toast("Bir dosyada en fazla 20 sayfa olabilir.", { tone: "error" }); return; }
+      next = { ...next, sheets: [...next.sheets, blankSheet(uniqueSheetName(next, "Özet"))] };
+      target = next.sheets.length - 1;
+    } else {
+      const n = pivotOverlap(next, evaluator, si, full2);
+      if (n && !(await confirm({ title: "Hücrelerin üzerine yazılsın mı?", message: `Özet tablo ${n} dolu hücrenin üzerine yazacak.`, confirmLabel: "Üzerine yaz" }))) return;
+    }
+    const res = writePivot(next, createBookEvaluator(next), target, full2);
+    if (res.error) { toast(res.error, { tone: "error" }); return; }
+    commit(res.book);
+    setDialog(null);
+    if (target !== si) setSi(target);
+    const p = parseRange(full2.at);
+    setSel({ a: { row: p.r1, col: p.c1 }, b: { row: p.r1, col: p.c1 } });
+  };
+  const removePivot = (p) => {
+    const out = parseRange(p.out);
+    apply((b) => setSheetProps(clearRange(b, si, out, { values: true, styles: true }), si, { pivots: (b.sheets[si].pivots || []).filter((x) => x.id !== p.id) }));
+    setDialog(null);
+  };
+  const refreshPivots = (quiet = false) => {
+    let next = bookRef.current;
+    let failed = null;
+    next.sheets.forEach((sh, i) => { if (!quiet || i === si) for (const p of sh.pivots || []) { const res = writePivot(next, createBookEvaluator(next), i, p); if (res.error) failed = res.error; next = res.book; } });
+    if (next !== bookRef.current) commit(next, { record: !quiet });
+    if (!quiet) toast(failed || "Özet tablolar yenilendi.", { tone: failed ? "error" : "success" });
+  };
+  // Özet sayfası açılınca kaynaktaki değişiklikler yansır.
+  useEffect(() => { if (!readOnly && book?.sheets[si]?.pivots?.length) refreshPivots(true); }, [si, readOnly, Boolean(book)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ------------------------------ not, bağlantı, ad ------------------------------ */
+  const setCellProps = (patch) => { const at = anchorOf(active.row, active.col); apply((b) => writeCells(b, si, { [addr(at.col, at.row)]: patch })); };
+  const saveLink = (link, text) => {
+    const at = anchorOf(active.row, active.col);
+    const v = String(raw(at.row, at.col));
+    setCellProps({ h: link, ...(isFormulaText(v) || text === String(displayOf(at.row, at.col)) ? {} : { v: text.startsWith("=") ? `'${text}` : text }) });
+  };
+  const follow = (link) => { if (link.startsWith("#")) goTo(link.slice(1)); else openUrl(link); };
+  const saveName = (entry, from) => {
+    const src = parseSource(entry.ref);
+    if (!src?.rect) return "Aralık anlaşılamadı. Örnek: Sayfa1!A2:A20";
+    const own = src.sheet ? book.sheets.find((s) => sameSheetName(s.name, src.sheet)) : sheet;
+    if (!own) return "Bu adda sayfa yok.";
+    if (!from && (book.names || []).length >= 200) return "En fazla 200 ad tanımlanabilir.";
+    apply((b) => setName(b, { name: entry.name, ref: `${sheetPrefix(own.name)}${absRange(src.rect)}` }, from));
+    return null;
+  };
+
   const insertFunction = (name) => {
     if (editRef.current && isFormulaText(editRef.current.value)) {
       const ed = editRef.current;
@@ -1033,19 +1318,18 @@ export default function SheetEditor({ id, onClose }) {
 
   /* ------------------------------- dışa aktar ------------------------------- */
   const exportXlsx = async () => {
-    const bytes = workbookToXlsx(book, evaluator, { title });
-    const res = await window.elitlig.files.save(`${title}.xlsx`, bytes, [{ name: "Excel", extensions: ["xlsx"] }]);
-    if (res.ok) window.elitlig.files.reveal(res.path);
+    await saveFile(`${fileName(title)}.xlsx`, workbookToXlsx(book, evaluator, { title }), "xlsx");
+    if (book.sheets.some((s) => s.pivots?.length)) toast("Excel dosyası hazır. Özet tablolar değer olarak aktarıldı.", { tone: "info", timeout: 6000 });
   };
   const exportCsv = async () => {
     const u = usedBounds(sheet);
-    const rows = Array.from({ length: u.rows }, (_, r) => Array.from({ length: u.cols }, (_, c) => String(displayOf(r, c))));
-    const res = await window.elitlig.files.save(`${title}-${sheet.name}.csv`, toCsvText(rows), [{ name: "CSV", extensions: ["csv"] }]);
-    if (res.ok) window.elitlig.files.reveal(res.path);
+    const s = evaluator.spillBounds(si);
+    const rows = Array.from({ length: Math.max(u.rows, s.rows) }, (_, r) => Array.from({ length: Math.max(u.cols, s.cols) }, (_x, c) => String(displayOf(r, c))));
+    await saveFile(`${fileName(title)}-${fileName(sheet.name)}.csv`, toCsvText(rows), "csv");
   };
   const importIntoBook = async () => {
-    const file = await window.elitlig.files.open([{ name: "Excel / CSV", extensions: ["xlsx", "xlsm", "csv", "tsv", "txt"] }]);
-    if (!file.ok) return;
+    const file = await pickSheetFile();
+    if (!file) return;
     try {
       const { book: incoming, warnings } = await readSheetFile(file.name, file.data);
       const names = new Set(book.sheets.map((s) => s.name.toLocaleLowerCase("tr-TR")));
@@ -1064,19 +1348,19 @@ export default function SheetEditor({ id, onClose }) {
       toast(error?.message || "Dosya okunamadı.", { tone: "error" });
     }
   };
-  const printSheet = (pdf) => {
-    const html = sheetHtml(sheet, title, displayOf, layout);
-    if (pdf) window.elitlig.pdf(html, title, { landscape: usedBounds(sheet).cols > 7 });
-    else window.elitlig.print(html, title);
+  const doPrint = (options, pdf) => {
+    try { localStorage.setItem(PRINT_KEY, JSON.stringify(options)); } catch { /* yoksay */ }
+    printHtml(bookPrintHtml(book, evaluator, si, title, options, range), title, { landscape: options.orientation === "landscape", pdf });
   };
-
-  const paneGate = useCommandGate();
-  useEffect(() => window.elitlig.onCommand((cmd) => {
-    if (!paneGate()) return;
-    if (cmd === "export") exportXlsx();
-    if (cmd === "print") { markPrintHandled(); printSheet(false); }
-    if (cmd === "find") setFindState({ mode: "find", status: "" });
-  }));
+  // Pencere kapanınca klavye yeniden ızgarada olsun (kısayollar çalışmaya devam eder).
+  const hadDialog = useRef(false);
+  useEffect(() => {
+    const open = !!dialog || shareOpen;
+    if (!open && hadDialog.current) requestAnimationFrame(() => { const a = document.activeElement; if (!a || a === document.body) gridRef.current?.focus(); });
+    hadDialog.current = open;
+  }, [dialog, shareOpen]);
+  const askPrint = () => setDialog({ kind: "print" });
+  useHostCommands({ exportXlsx, print: askPrint, find: () => setFindState({ mode: "find", status: "" }) });
 
   /* --------------------------------- klavye --------------------------------- */
   const selectAllSmart = () => {
@@ -1090,6 +1374,7 @@ export default function SheetEditor({ id, onClose }) {
   const onKeyDown = (e) => {
     if (!sheet) return;
     const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.code === "KeyS") { e.preventDefault(); if (editRef.current) finishEdit(); dirty.current = dirty.current || saveState !== "saved"; saveRef.current?.(); return; }
     if (editRef.current) {
       // Düzenleyici odağı almadan gelen tuşlar kaybolmasın (hızlı yazım).
       const ed = editRef.current;
@@ -1100,7 +1385,14 @@ export default function SheetEditor({ id, onClose }) {
     const lower = k.length === 1 ? k.toLocaleLowerCase("tr-TR") : k;
     const code = e.code;
     if (k === "Escape") { if (clip) { setClip(null); clipRef.current = null; } if (painter) setPainter(null); return; }
+    if (mod && !e.altKey && lower === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if (mod && e.altKey && code === "KeyV") { e.preventDefault(); if (!readOnly) setDialog({ kind: "pasteSpecial" }); return; }
+    if (k === "F2" && e.shiftKey) { e.preventDefault(); if (!readOnly) setDialog({ kind: "note" }); return; }
+    if ((k === "PageDown" || k === "PageUp") && mod) { e.preventDefault(); const n = si + (k === "PageDown" ? 1 : -1); if (book.sheets[n]) switchSheet(n); return; }
+    if (k === " " && !mod && !e.shiftKey && isCheckCell(active.row, active.col)) { e.preventDefault(); toggleCheck(active.row, active.col); return; }
     if (mod && !e.shiftKey && !e.altKey) {
+      if (lower === "k") { e.preventDefault(); e.stopPropagation(); if (!readOnly) setDialog({ kind: "link" }); return; }
+      if (lower === "p" && !isDesktop) { e.preventDefault(); askPrint(); return; }
       if (lower === "b") { e.preventDefault(); toggleStyle("b"); return; }
       if (lower === "i" || lower === "ı") { e.preventDefault(); toggleStyle("i"); return; }
       if (lower === "u" || lower === "ü") { e.preventDefault(); toggleStyle("u"); return; }
@@ -1115,9 +1407,8 @@ export default function SheetEditor({ id, onClose }) {
       if (lower === "g") { e.preventDefault(); setDialog({ kind: "goto" }); return; }
       if (lower === "a") { e.preventDefault(); selectAllSmart(); return; }
       if (code === "Backquote") { e.preventDefault(); setShowFormulas((v) => !v); return; }
-      if (code === "Semicolon" || k === ";" || k === ",") {
-        if (k === ";" || code === "Semicolon") { e.preventDefault(); const d = new Date(); apply((b) => writeCells(b, si, { [addr(active.col, active.row)]: { v: `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}` } })); return; }
-      }
+      // Türkçe klavyede ";" ⇧ gerektirir; fiziksel tuş da kabul edilir.
+      if (k === ";" || (code === "Semicolon" && k !== "ş")) { e.preventDefault(); stamp("date"); return; }
       if (k === "-" || code === "Minus" || code === "NumpadSubtract") { e.preventDefault(); if (!readOnly) removeSmart(); return; }
       if (k === "+" || code === "NumpadAdd") { e.preventDefault(); if (!readOnly) insertSmart(); return; }
       if (k === " " || code === "Space") { e.preventDefault(); setSel((s) => ({ a: { row: 0, col: s.a.col }, b: { row: sheet.rows - 1, col: s.b.col } })); return; }
@@ -1134,7 +1425,8 @@ export default function SheetEditor({ id, onClose }) {
       if (code === "Digit4") { e.preventDefault(); setStyle({ f: "money" }); return; }
       if (code === "Digit5") { e.preventDefault(); setStyle({ f: "percent" }); return; }
       if (code === "Equal" || k === "+" || k === "=") { e.preventDefault(); if (!readOnly) insertSmart(); return; }
-      if (code === "Semicolon" || k === ":" || k === ".") { e.preventDefault(); const d = new Date(); apply((b) => writeCells(b, si, { [addr(active.col, active.row)]: { v: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` } })); return; }
+      if (k === ";") { e.preventDefault(); stamp("date"); return; }
+      if (code === "Semicolon" || k === ":") { e.preventDefault(); stamp("time"); return; }
     }
     if (e.altKey && !mod && (code === "Equal" || k === "=")) { e.preventDefault(); autoSum(); return; }
     if (k === "F5") { e.preventDefault(); setDialog({ kind: "goto" }); return; }
@@ -1165,7 +1457,7 @@ export default function SheetEditor({ id, onClose }) {
     if (k === " " && e.shiftKey && !mod) { e.preventDefault(); setSel((s) => ({ a: { row: s.a.row, col: 0 }, b: { row: s.b.row, col: sheet.cols - 1 } })); return; }
     if (k === "F2") { e.preventDefault(); const at = anchorOf(active.row, active.col); startEdit(String(raw(at.row, at.col))); return; }
     if (k === "Delete") { e.preventDefault(); clearCmd("contents"); return; }
-    if (k === "Backspace") { e.preventDefault(); if (!readOnly) { const at = anchorOf(active.row, active.col); apply((b) => writeCells(b, si, { [addr(at.col, at.row)]: { v: "" } })); startEdit(""); } return; }
+    if (k === "Backspace") { e.preventDefault(); if (!readOnly) startEdit(""); return; }
     if (k.length === 1 && !mod && !e.altKey) {
       e.preventDefault();
       if (clip) { setClip(null); clipRef.current = clipRef.current?.cut ? null : clipRef.current; }
@@ -1176,6 +1468,8 @@ export default function SheetEditor({ id, onClose }) {
   /* --------------------------------- fare --------------------------------- */
   const onGridDown = (hit, e) => {
     setPopup(null);
+    setPicked(null);
+    setTouch(e.pointerType === "touch");
     const mod = e.ctrlKey || e.metaKey;
     if (hit.kind === "corner") {
       if (editRef.current) finishEdit();
@@ -1203,6 +1497,7 @@ export default function SheetEditor({ id, onClose }) {
       const p = { row: hit.row, col: hit.col };
       if (editRef.current && startPoint(anchorOf(p.row, p.col), "cell", { add: mod, extend: e.shiftKey })) return true;
       if (editRef.current && !finishEdit()) return false;
+      if (mod && linkAt(p.row, p.col)) { setSel({ a: p, b: p }); follow(linkAt(p.row, p.col)); return false; }
       if (e.shiftKey) setSel((s) => ({ ...s, b: p }));
       else if (mod) setSel((s) => ({ a: p, b: p, extra: [...(s.extra || []), expandToMerges(sheet, normRange(s.a, s.b))] }));
       else setSel({ a: p, b: p });
@@ -1282,9 +1577,12 @@ export default function SheetEditor({ id, onClose }) {
       { label: "Kopyala", icon: "copy", hint: keyLabel("⌘C"), onClick: () => copyNow(false) },
       { label: "Yapıştır", icon: "paste", hint: keyLabel("⌘V"), onClick: () => pasteFromClipboard("all"), disabled: readOnly },
       { label: "Değerleri yapıştır", hint: keyLabel("⇧⌘V"), onClick: () => pasteFromClipboard("values"), disabled: readOnly },
-      { label: "Biçimleri yapıştır", onClick: () => pasteFromClipboard("formats"), disabled: readOnly },
+      { label: "Özel yapıştır…", hint: keyLabel("⌥⌘V"), onClick: () => setDialog({ kind: "pasteSpecial" }), disabled: readOnly },
       "-",
     ];
+    const hereCell = hit.kind === "cell" ? sheet.cells[addr(hit.col, hit.row)] : null;
+    const hereLink = hit.kind === "cell" ? linkAt(hit.row, hit.col) : null;
+    const pivotIn = hit.kind === "cell" ? (sheet.pivots || []).find((p) => { const r = parseRange(p.out); return r && inRect(r, hit.row, hit.col); }) : null;
     let items;
     if (hit.kind === "colhead") {
       items = [...clipItems,
@@ -1324,13 +1622,13 @@ export default function SheetEditor({ id, onClose }) {
         { label: "Sütunları sil", icon: "deleteCol", onClick: () => remove("col"), disabled: readOnly },
         { label: "İçeriği temizle", icon: "eraser", hint: "Del", onClick: () => clearCmd("contents"), disabled: readOnly },
         "-",
-        { label: "A'dan Z'ye sırala", icon: "sortAsc", onClick: () => sort(true, hit.col), disabled: readOnly },
-        { label: "Z'den A'ya sırala", icon: "sortDesc", onClick: () => sort(false, hit.col), disabled: readOnly },
-        { label: sheet.filter ? "Filtreyi kaldır" : "Filtre uygula", icon: "filter", onClick: toggleFilter, disabled: readOnly },
+        hereLink && { label: "Bağlantıyı aç", icon: "external", onClick: () => follow(hereLink) },
+        { label: hereCell?.h ? "Bağlantıyı düzenle…" : "Bağlantı ekle…", icon: "link", hint: keyLabel("⌘K"), onClick: () => setDialog({ kind: "link" }), disabled: readOnly },
+        { label: hereCell?.n ? "Notu düzenle…" : "Not ekle…", icon: "note", hint: "⇧F2", onClick: () => setDialog({ kind: "note" }), disabled: readOnly },
+        pivotIn && { label: "Özet tabloyu düzenle…", icon: "pivot", onClick: () => setDialog({ kind: "pivot", pivot: pivotIn }), disabled: readOnly },
         "-",
+        { label: sheet.filter ? "Filtreyi kaldır" : "Filtre uygula", icon: "filter", onClick: toggleFilter, disabled: readOnly },
         merged ? { label: "Hücreleri ayır", icon: "merge", onClick: unmerge, disabled: readOnly } : { label: "Birleştir ve ortala", icon: "merge", onClick: () => merge("center"), disabled: readOnly || (range.r1 === range.r2 && range.c1 === range.c2) },
-        { label: "Koşullu biçimlendirme…", icon: "cond", onClick: () => setDialog({ kind: "cf", type: "gt" }), disabled: readOnly },
-        { label: "Açılır liste…", icon: "validate", onClick: () => setDialog({ kind: "dv" }), disabled: readOnly },
         { label: "Hücreleri biçimlendir…", hint: keyLabel("⌘1"), onClick: () => setDialog({ kind: "format" }), disabled: readOnly },
       ];
     } else return;
@@ -1338,7 +1636,17 @@ export default function SheetEditor({ id, onClose }) {
   };
   const onFilterButton = (col, rect) => setPopup({ kind: "filter", col, anchor: rect });
   const onDvButton = (row, col, rect) => setPopup({ kind: "list", row, col, anchor: rect });
-  const onView = () => { if (editRef.current || popup) setViewTick((n) => n + 1); };
+  const onView = () => { if (editRef.current || popup || cardAt.current) setViewTick((n) => n + 1); };
+  const cardAt = useRef(null);
+  const onHover = (hit) => {
+    clearTimeout(hoverTimer.current);
+    if (hit && (sheet.cells[addr(hit.col, hit.row)]?.n || linkAt(hit.row, hit.col) || isError(evaluator.value(si, addr(hit.col, hit.row))))) {
+      if (hover?.row === hit.row && hover?.col === hit.col) return;
+      hoverTimer.current = setTimeout(() => setHover({ row: hit.row, col: hit.col, si }), 280);
+    } else if (hover) hoverTimer.current = setTimeout(() => { if (!cardHeld.current) setHover(null); }, 200);
+  };
+  useEffect(() => { setHover(null); setPicked(null); }, [si]);
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
   /** Şerit ve menü komutlarından sonra klavye odağı ızgaraya döner (yazmaya devam edilebilsin). */
   const refocus = () => setTimeout(() => {
@@ -1348,24 +1656,66 @@ export default function SheetEditor({ id, onClose }) {
 
   /* ------------------------------ ad kutusu ------------------------------ */
   const [nameBox, setNameBox] = useState(null);
-  const goTo = (text) => {
-    const t = String(text || "").trim().toUpperCase().replace(/^=/, "");
-    const rect = parseRange(t);
-    if (!rect || rect.r2 >= sheet.rows || rect.c2 >= sheet.cols) { toast("Geçersiz başvuru.", { tone: "error" }); return false; }
+  const goTo = (text, define = false) => {
+    const t = String(text || "").trim().replace(/^[=#]/, "");
+    const named = (book.names || []).find((n) => n.name.toLocaleLowerCase("tr-TR") === t.toLocaleLowerCase("tr-TR"));
+    const src = parseSource(named ? named.ref : t.replace(/!(.*)$|^([^!]*)$/, (m) => m.toLocaleUpperCase("en-US")));
+    if (!src?.rect) {
+      // Ad kutusuna yeni bir ad yazmak seçili aralığı adlandırır (Excel gibi).
+      if (define && !readOnly && isValidName(t)) { const err = saveName({ name: t, ref: `${sheetPrefix(sheet.name)}${absRange(range)}` }, null); toast(err || `Seçili aralık “${t}” olarak adlandırıldı.`, { tone: err ? "error" : "success" }); return !err; }
+      toast("Böyle bir hücre ya da ad yok.", { tone: "error" });
+      return false;
+    }
+    const idx = src.sheet ? book.sheets.findIndex((s) => sameSheetName(s.name, src.sheet)) : si;
+    const sh = book.sheets[idx];
+    if (!sh || src.rect.r1 >= sh.rows || src.rect.c1 >= sh.cols) { toast("Bu hücre tablonun dışında.", { tone: "error" }); return false; }
+    const rect = { ...src.rect, r2: Math.min(src.rect.r2, sh.rows - 1), c2: Math.min(src.rect.c2, sh.cols - 1) };
+    if (idx !== si) setSi(idx);
     setSel({ a: { row: rect.r1, col: rect.c1 }, b: { row: rect.r2, col: rect.c2 } });
-    reveal(rect.r1, rect.c1);
     gridRef.current?.focus();
+    setTimeout(() => reveal(rect.r1, rect.c1), 0);
     return true;
   };
 
   /* -------------------------------- görünüm -------------------------------- */
-  if (loadError) return <div className="view"><button type="button" className="link-btn" onClick={onClose}>← Tablolar</button><p className="error-note">{loadError.message}</p></div>;
-  if (!book || !sheet || !layout) return <Spinner label="Tablo açılıyor…" />;
+  if (loadError) return <div className="sx sx--message"><SIcon name="alert" size={30} /><b>Tablo açılamadı</b><span>{loadError.message}</span><button type="button" className="sx-b sx-b--primary" onClick={onClose}>Tablolara dön</button></div>;
+  if (!book || !sheet || !layout) return <div className="sx sx--loading" aria-busy="true" aria-label="Tablo açılıyor"><i /><i /><i /></div>;
+  layoutRef.current = layout;
 
   const frozen = getFrozen(sheet);
+  // Özet, seçimin biçimiyle yazılır (₺ seçiliyken toplam da ₺).
+  const statStyle = ["money", "percent", "number", "date", "dateLong", "datetime", "time"].includes(activeStyle.f) ? { f: activeStyle.f, d: activeStyle.d } : {};
   const filterRect = sheet.filter ? parseRange(sheet.filter.ref) : null;
   const filterActiveCols = new Set(Object.keys(sheet.filter?.crit || {}).map(Number));
-  const activeDv = !readOnly ? validationAt(sheet, active.row, active.col) : null;
+  const activeRule = validationAt(sheet, active.row, active.col);
+  const activeDv = !readOnly && activeRule && (activeRule.type || "list") === "list" ? activeRule : null;
+  const activeKey = addr(anchorOf(active.row, active.col).col, anchorOf(active.row, active.col).row);
+  const spillAt = evaluator.spillAt(si, activeKey);
+  const spillRect = spillAt && spillAt.rows * spillAt.cols > 1 ? { r1: spillAt.r, c1: spillAt.c, r2: spillAt.r + spillAt.rows - 1, c2: spillAt.c + spillAt.cols - 1 } : null;
+  const spillText = spillRect && spillAt.key !== activeKey ? sheet.cells[spillAt.key]?.v || "" : "";
+  const nameHere = (book.names || []).find((n) => { const p = parseSource(n.ref); return p?.rect && sameSheetName(p.sheet || sheet.name, sheet.name) && rangeText(p.rect) === rangeText(range); })?.name;
+  // Not / bağlantı / hata kartı: üzerine gelinen, yoksa etkin hücre.
+  const cardCell = edit || popup || dialog || painter ? null : hover?.si === si && hover.row < sheet.rows ? hover : range.r1 === range.r2 && range.c1 === range.c2 ? active : null;
+  const card = (() => {
+    if (!cardCell) return null;
+    const key = addr(cardCell.col, cardCell.row);
+    const cell = sheet.cells[key];
+    const link = linkAt(cardCell.row, cardCell.col);
+    const v = evaluator.value(si, key);
+    const err = isError(v) ? { code: v.code, text: ERROR_HINTS[v.code] || "" } : null;
+    const rule = cardCell === active && activeRule?.msg && !readOnly ? activeRule.msg : null;
+    if (!cell?.n && !link && !err && !rule) return null;
+    const rect = gridRef.current?.rectOf(merges.at(cardCell.row, cardCell.col) || { r1: cardCell.row, r2: cardCell.row, c1: cardCell.col, c2: cardCell.col });
+    const bounds = gridRef.current?.viewport();
+    if (!rect || rect.x < 0 || rect.y < 0 || rect.x > bounds.w || rect.y > bounds.h) return null;
+    return { rect, bounds, note: cell?.n, link, err, rule, own: Boolean(cell?.h) };
+  })();
+  cardAt.current = card;
+  const objects = (viewSheet.charts || []).filter((ch) => ch.r < sheet.rows && ch.c < sheet.cols).map((ch) => ({
+    key: ch.id, r: ch.r, c: ch.c, x: layout.cols.start(ch.c) + (ch.dx || 0), y: layout.rows.start(ch.r) + (ch.dy || 0), w: ch.w, h: ch.h,
+    node: <SheetChart book={book} evaluator={evaluator} si={si} chart={ch} dark={dark} zoom={zoom} readOnly={readOnly} selected={picked === ch.id} box={chartBox?.id === ch.id ? chartBox.box : null} onBox={(box) => setChartBox(box && { id: ch.id, box })} onSelect={(on = true) => { if (on && editRef.current) finishEdit(); setPicked(on ? ch.id : null); if (!on) gridRef.current?.focus(); }}
+      onChange={(patch) => changeChart(ch, patch)} onEdit={() => setDialog({ kind: "chart", chart: ch })} onMenu={(anchor) => chartMenu(ch, anchor)} onDelete={() => deleteChart(ch)} />,
+  }));
 
   // Formül başvuruları
   const refBoxes = [];
@@ -1378,25 +1728,34 @@ export default function SheetEditor({ id, onClose }) {
     });
   }
 
-  const saveLabel = { saved: "Kaydedildi", dirty: "Kaydedilecek…", saving: "Kaydediliyor…", error: "Kaydedilemedi", offline: "Çevrimdışı — bağlantı gelince kaydedin" }[saveState];
+  const saveLabel = { saved: "Kaydedildi", dirty: "Kaydedilecek…", saving: "Kaydediliyor…", error: "Kaydedilemedi", offline: "Çevrimdışı — bağlantı gelince kaydedilecek" }[saveState];
   const editRect = edit && !edit.fromBar && edit.si === si ? (merges.at(edit.row, edit.col) || { r1: edit.row, c1: edit.col, r2: edit.row, c2: edit.col }) : null;
   const editBox = editRect ? gridRef.current?.rectOf(editRect) : null;
   const editStyle = editRect ? styleAt(sheet, edit.row, edit.col) : null;
+
+  const splitTexts = () => {
+    const out = [];
+    for (let r = range.r1; r <= Math.min(range.r2, usedBounds(sheet).rows - 1) && out.length < 50; r += 1) { const t = String(displayOf(r, range.c1)); if (t) out.push(t); }
+    return out;
+  };
 
   const ribbonApi = {
     style: activeStyle, readOnly, canUndo: history.current.undo.length > 0, canRedo: history.current.redo.length > 0,
     undo, redo, paste: (m) => pasteFromClipboard(m), cut: () => copyNow(true), copy: () => copyNow(false), painter: startPainter, painterOn: Boolean(painter),
     setStyle, toggle: toggleStyle, growFont, borders, lastBorder: lastColors.border, fillColor, textColor, lastFill: lastColors.fill, lastText: lastColors.text,
     indent, merge, unmerge, merged, thousands, decimals,
+    openPasteSpecial: () => setDialog({ kind: "pasteSpecial" }), insertChart, openPivot, hasPivots: book.sheets.some((s) => s.pivots?.length), refreshPivots: () => refreshPivots(false),
+    toggleCheckbox, hasCheckbox: isCheckCell(active.row, active.col), openLink: () => setDialog({ kind: "link" }), openNote: () => setDialog({ kind: "note" }), stamp,
+    openNames: () => setDialog({ kind: "names" }), nextError, openSplit: () => setDialog({ kind: "split" }), full, toggleFull,
     openCf: (type) => setDialog({ kind: "cf", type }), addCf: (rule) => apply((b) => ranges.reduce((acc, r) => addCfRule(acc, si, { ...rule, ref: rangeText(r) }), b)),
     clearCf: (scope) => apply((b) => (scope === "sheet" ? setSheetProps(b, si, { cf: null }) : ranges.reduce((acc, r) => removeCfRules(acc, si, { range: r }), b))),
     applyCellStyle, insert, remove, addSheet, deleteSheet: () => deleteSheet(si), canDeleteSheet: book.sheets.length > 1,
     sizeDialog: (axis) => setDialog({ kind: "size", axis }), autofit: (axis) => autofit(axis), hide,
     renameSheet: () => setRenaming(si), duplicateSheet: () => { apply((b) => duplicateSheet(b, si)); setSi(si + 1); },
-    formatDialog: () => setDialog({ kind: "format" }), autoSum, openFunctions: () => setFnOpen(true), fill: fillCmd, clear: clearCmd,
+    formatDialog: (tab) => setDialog({ kind: "format", tab }), autoSum, openFunctions: () => setFnOpen(true), fill: fillCmd, clear: clearCmd,
     sort, openSort: () => setDialog({ kind: "sort" }), toggleFilter, clearFilter, filterOn: Boolean(sheet.filter), filterActive,
     find: (mode) => setFindState({ mode, status: "" }), goTo: () => setDialog({ kind: "goto" }), insertFunction, showFormulas, toggleFormulas: () => setShowFormulas((v) => !v),
-    openValidation: () => setDialog({ kind: "dv" }), removeDuplicates, importSheets: importIntoBook,
+    openValidation: (type) => setDialog({ kind: "dv", type }), removeDuplicates: () => setDialog({ kind: "dup" }), importSheets: importIntoBook,
     freeze, freezeAtCell, frozen, noGrid: Boolean(sheet.noGrid), toggleGrid: () => apply((b) => setSheetProps(b, si, { noGrid: sheet.noGrid ? null : true })),
     zoom, setZoom, zoomStep, zoomToSelection: () => {
       const vp = gridRef.current?.viewport();
@@ -1411,40 +1770,47 @@ export default function SheetEditor({ id, onClose }) {
   };
 
   return (
-    <div className="sheet-editor sx">
-      <header className="sheet-top">
-        <button type="button" className="icon-btn" onClick={onClose} title="Tablolar"><Icon name="chevronLeft" /></button>
-        <span className="file-icon"><Icon name="grid" /></span>
-        <input className="sheet-title" value={title} readOnly={meta.access !== "owner"} onChange={(e) => setTitle(e.target.value)}
-          onBlur={async () => { if (title.trim() && title !== meta.title) { const res = await request({ method: "PATCH", path: `/api/tools/sheets/${id}`, body: { title: title.trim() }, queue: false }); if (result(res)) setMeta((m) => ({ ...m, title: title.trim() })); } }} />
-        <span className={`save-state save-state--${saveState}`}>{saveLabel}</span>
-        {readOnly && <span className="pill">Yalnız görüntüleme</span>}
-        <span className="spacer" />
-        {meta.updated_by_name && <span className="muted small">Son: {meta.updated_by_name} · {relativeTime(meta.updatedAt)}</span>}
-        <ExportButton id="sheet" title={title} formats={["pdf", "docx", "md", "json"]} print={false}
-          scopes={[{ value: "view", label: `Bu sayfa (${sheet.name})` }, ...(book.sheets.length > 1 ? [{ value: "all", label: `Tüm sayfalar (${book.sheets.length})` }] : [])]}
-          report={({ scope: sc }) => sheetReport(title, (sc === "all" ? book.sheets.map((sh, i) => [sh, i]) : [[sheet, si]]).map(([sh, i]) => {
-            const u = usedBounds(sh);
-            const rows = Array.from({ length: u.rows }, (_, r) => Array.from({ length: u.cols }, (_, c) => { const key = addr(c, r); const cell = sh.cells[key]; return !cell || cell.v === "" ? "" : String(formatValue(evaluator.value(i, key), styleAt(sh, r, c))); }));
-            return { name: sh.name, rows };
-          }))}
-          extraItems={[
-            { label: "Excel (.xlsx) — formüller ve biçimlerle", icon: "grid", onClick: exportXlsx },
-            { label: "CSV (bu sayfa)", icon: "download", onClick: exportCsv },
-            { label: "PDF — tablo görünümü", icon: "printer", onClick: () => printSheet(true) },
-            { label: "Yazdır", icon: "printer", onClick: () => printSheet(false) },
-          ]} />
-        {meta.access === "owner" && <button type="button" className="btn btn--sm" onClick={() => setShareOpen(true)}><Icon name="share" /> Paylaş{meta.shares?.length ? ` (${meta.shares.length})` : ""}</button>}
+    <div className={`sx ${touch ? "is-touch" : ""}`}>
+      <header className="sx-top">
+        <button type="button" className="sx-icon" onClick={onClose} title="Tablolar" aria-label="Tablolara dön"><SIcon name="chevronLeft" size={18} /></button>
+        <input className="sx-title" value={title} readOnly={meta.access !== "owner"} maxLength={120} onChange={(e) => setTitle(e.target.value)} aria-label="Dosya adı"
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTitle(meta.title); } }}
+          onBlur={async () => {
+            const name = title.trim();
+            if (!name) { setTitle(meta.title); return; }
+            if (name === meta.title || meta.access !== "owner") return;
+            const res = await sheetApi.save(id, { title: name });
+            if (res.ok) setMeta((m) => ({ ...m, title: name })); else { setTitle(meta.title); toast(res.error?.message || "Ad kaydedilemedi.", { tone: "error" }); }
+          }} />
+        {readOnly ? <span className="sx-pill">Yalnız görüntüleme</span> : <span className={`sx-save sx-save--${saveState}`} aria-live="polite" title={meta.updated_by_name ? `Son: ${meta.updated_by_name} · ${relativeTime(meta.updatedAt)}` : undefined}>{saveLabel}</span>}
+        <span className="sx-spacer" />
+        <ExportControl title={title} book={book} si={si} evaluator={evaluator} items={[
+          { key: "excel", label: "Excel (.xlsx)", icon: "excel", onClick: exportXlsx },
+          { key: "csv", label: "CSV (bu sayfa)", icon: "csv", onClick: exportCsv },
+          { key: "print", label: "Yazdır…", icon: "print", onClick: askPrint },
+        ]} />
+        {meta.access === "owner" && <button type="button" className="sx-b sx-b--primary sx-sharebtn" onClick={() => setShareOpen(true)} aria-label="Paylaş"><SIcon name="share" /> <span>Paylaş{meta.shares?.length ? ` (${meta.shares.length})` : ""}</span></button>}
+        <Drop icon="more" title="Diğer işlemler" caret={false} buttonClass="sx-icon" menu={[
+          { label: "Sürüm geçmişi", icon: "history", onClick: () => setDialog({ kind: "history" }) },
+          { label: "Excel / CSV'den sayfa ekle", icon: "upload", onClick: importIntoBook, disabled: readOnly },
+          { label: "Adlar", icon: "name", onClick: () => setDialog({ kind: "names" }) },
+          { label: "Klavye kısayolları", icon: "grid", onClick: () => setDialog({ kind: "keys" }) },
+          toggleFull && { label: full ? "Tam ekrandan çık" : "Tam ekran", icon: full ? "exitFull" : "full", onClick: toggleFull },
+        ]} />
       </header>
+      {notice}
+      {saveError && saveState !== "saved" && <div className="sx-bar-note is-error" role="alert"><SIcon name="alert" size={15} /><span>{saveError} Değişiklikleriniz bu cihazda duruyor.</span><button type="button" className="sx-linkish" onClick={() => { setSaveState("dirty"); saveRef.current?.(); }}>Yeniden dene</button></div>}
+      {meta.loadMismatch && <div className="sx-bar-note is-error" role="alert"><SIcon name="alert" size={15} /><span>Tablonun içeriği okunamadı. Verinizin üzerine yazılmasın diye düzenleme kapatıldı; sayfayı yenileyin.</span></div>}
 
       <SheetRibbon api={ribbonApi} />
 
-      <div className="formula-bar sx-fbar">
-        <input className="formula-bar__ref sx-namebox" value={nameBox ?? (range.r1 === range.r2 && range.c1 === range.c2 ? addr(active.col, active.row) : rangeLabel(range))}
-          onFocus={(e) => { setNameBox(e.target.value); requestAnimationFrame(() => e.target.select()); }} onChange={(e) => setNameBox(e.target.value)}
-          onBlur={() => setNameBox(null)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (goTo(nameBox)) setNameBox(null); } if (e.key === "Escape") { setNameBox(null); gridRef.current?.focus(); } }} aria-label="Ad kutusu" spellCheck={false} />
-        <button type="button" className="formula-bar__fx sx-fx" title="İşlev ekle" onClick={() => setFnOpen(true)} disabled={readOnly}>ƒx</button>
-        <div className="formula-bar__input">
+      <div className="sx-fbar">
+        <input className="sx-namebox" list="sx-names" value={nameBox ?? nameHere ?? (range.r1 === range.r2 && range.c1 === range.c2 ? addr(active.col, active.row) : rangeLabel(range))}
+          onFocus={(e) => { const box = e.target; setNameBox(box.value); requestAnimationFrame(() => { if (document.activeElement === box) box.select(); }); }} onChange={(e) => setNameBox(e.target.value)}
+          onBlur={() => setNameBox(null)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (goTo(nameBox, true)) setNameBox(null); } if (e.key === "Escape") { setNameBox(null); gridRef.current?.focus(); } }} aria-label="Ad kutusu" spellCheck={false} />
+        <datalist id="sx-names">{(book.names || []).map((n) => <option key={n.name} value={n.name} />)}</datalist>
+        <button type="button" className="sx-fx" title="İşlev ekle" onClick={() => setFnOpen(true)} disabled={readOnly}>ƒx</button>
+        <div className="sx-fbar__input">
           <input ref={barInputRef} value={edit ? edit.value.replace(/\n/g, " ⏎ ") : String(raw(anchorOf(active.row, active.col).row, anchorOf(active.row, active.col).col)).replace(/\n/g, " ⏎ ")} readOnly={readOnly}
             className={edit && editSegments && edit.fromBar ? "is-colored" : undefined}
             onFocus={() => {
@@ -1453,9 +1819,13 @@ export default function SheetEditor({ id, onClose }) {
               else if (!editRef.current.fromBar) setEdit({ ...editRef.current, fromBar: true });
             }}
             onChange={(e) => onEditChange({ target: { value: e.target.value.replace(/ ⏎ /g, "\n"), selectionStart: e.target.selectionStart } }, true)} onSelect={onEditSelect} onScroll={syncMirror} onKeyDown={onEditKey}
-            onBlur={onEditBlur} spellCheck={false} placeholder="Değer ya da =formül (örn. =TOPLA(B2:B10))" aria-label="Formül çubuğu" />
+            onBlur={onEditBlur} spellCheck={false} placeholder={spillText || "Değer ya da =formül"} aria-label="Formül çubuğu" autoCapitalize="off" autoComplete="off" />
           {edit && editSegments && edit.fromBar && <FormulaMirror className="fx-mirror--bar" segments={editSegments} inputRef={barInputRef} mirrorRef={barMirrorRef} />}
         </div>
+        {edit && (touch || edit.fromBar) && <>
+          <button type="button" className="sx-icon" aria-label="Vazgeç" onMouseDown={(e) => e.preventDefault()} onClick={cancelEdit}><SIcon name="x" /></button>
+          <button type="button" className="sx-icon is-ok" aria-label="Onayla" onMouseDown={(e) => e.preventDefault()} onClick={() => finishEdit()}><SIcon name="check" /></button>
+        </>}
       </div>
 
       <div className="sx-body">
@@ -1464,7 +1834,8 @@ export default function SheetEditor({ id, onClose }) {
           cellInfo={cellInfo} borderAt={borderAt} hasValue={hasValue}
           refBoxes={refBoxes} clip={clip} fillPreview={fillPreview} filterRect={filterRect} filterActive={filterActiveCols} filteredRows={filtered}
           dvButton={activeDv && !edit ? { row: anchorOf(active.row, active.col).row, col: anchorOf(active.row, active.col).col } : null}
-          onDown={onGridDown} onDrag={onGridDrag} onUp={onGridUp} onDoubleClick={onGridDouble} onContextMenu={onGridContext}
+          dark={dark} touch={touch} spillRect={spillRect} objects={objects} onHover={onHover} onCheck={(r, c) => { if (!ranges.some((x) => inRect(x, r, c))) setSel({ a: { row: r, col: c }, b: { row: r, col: c } }); toggleCheck(r, c); }}
+          onTouchExtend={() => {}} onDown={onGridDown} onDrag={onGridDrag} onUp={onGridUp} onDoubleClick={onGridDouble} onContextMenu={onGridContext}
           onResize={resize} onResizePreview={(axis, index, size) => setResizePreview(axis ? { axis, index, size } : null)}
           onFilterButton={onFilterButton} onDvButton={onDvButton} onZoomWheel={onZoomWheel} onView={onView}
           onKeyDown={onKeyDown} onCopy={onCopy} onCut={(e) => onCopy(e, true)} onPaste={onPaste}>
@@ -1473,6 +1844,10 @@ export default function SheetEditor({ id, onClose }) {
               onChange={(e) => onEditChange(e, false)} onSelect={onEditSelect} onKeyDown={onEditKey} onBlur={onEditBlur} onScroll={syncMirror} />
           )}
           {painter && <div className="sx-painter-note"><SIcon name="painter" size={14} /> Biçim boyacısı: biçimi uygulamak için hücre seçin{painter.sticky ? " (kilitli — Esc ile bitir)" : ""}</div>}
+          {card && <HoverCard rect={card.rect} bounds={card.bounds} note={card.note} link={card.link} linkLabel={card.link ? (card.link.startsWith("#") ? card.link.slice(1).replace(/'/g, "") : card.link.replace(/^(https?:\/\/|mailto:|tel:)/, "")) : ""} error={card.err} rule={card.rule}
+            onOpen={() => follow(card.link)} onEditLink={card.own && !readOnly ? () => { setSel({ a: { row: cardCell.row, col: cardCell.col }, b: { row: cardCell.row, col: cardCell.col } }); setDialog({ kind: "link" }); } : null}
+            onEnter={() => { cardHeld.current = true; clearTimeout(hoverTimer.current); }} onLeave={() => { cardHeld.current = false; setHover(null); }} />}
+          {pivotHere && !readOnly && !edit && <button type="button" className="sx-b sx-b--sm sx-pivotbtn" onClick={() => setDialog({ kind: "pivot", pivot: pivotHere })}><SIcon name="pivot" size={14} /> Özet tabloyu düzenle</button>}
         </SheetGrid>
         {findState && (
           <FindPanel mode={findState.mode} status={findState.status} readOnly={readOnly} onFind={doFind} onReplace={doReplace} onReplaceAll={doReplaceAll}
@@ -1480,8 +1855,8 @@ export default function SheetEditor({ id, onClose }) {
         )}
       </div>
 
-      <footer className="sheet-bottom sx-bottom">
-        <div className="sheet-tabs">
+      <footer className="sx-bottom">
+        <div className="sx-sheets">
           {book.sheets.map((s, i) => (
             <SheetTab key={s.id || i} name={s.name} color={s.tab} active={i === si} readOnly={readOnly} renaming={renaming === i}
               onMouseDown={(e) => { if (editRef.current && isFormulaText(editRef.current.value)) e.preventDefault(); }}
@@ -1490,15 +1865,15 @@ export default function SheetEditor({ id, onClose }) {
               onContext={(anchor) => tabMenu(i, anchor)}
               onDrop={(from) => { if (from !== i) { apply((b) => moveSheet(b, from, i)); setSi(i); } }} index={i} />
           ))}
-          {!readOnly && book.sheets.length < 20 && <button type="button" className="icon-btn sx-addsheet" title="Sayfa ekle" onClick={addSheet}><Icon name="plus" /></button>}
+          {!readOnly && book.sheets.length < 20 && <button type="button" className="sx-icon sx-addsheet" title="Sayfa ekle" aria-label="Sayfa ekle" onClick={addSheet}><SIcon name="plus" /></button>}
         </div>
-        <div className="sheet-stats">
+        <div className="sx-stats" aria-live="off">
           {stats.count > 0 && (stats.numbers > 0 ? <>
-            <span>Ortalama: <b>{formatValue(stats.avg, { f: "number" })}</b></span>
-            <span>Sayım: <b>{stats.count}</b></span>
-            {stats.numbers > 1 && <><span>Min: <b>{formatValue(stats.min, {})}</b></span><span>Maks: <b>{formatValue(stats.max, {})}</b></span></>}
-            <span>Toplam: <b>{formatValue(stats.sum, { f: "number" })}</b></span>
-          </> : stats.count > 1 ? <span>Sayım: <b>{stats.count}</b></span> : null)}
+            <span className="is-extra">Ortalama: <b>{formatValue(stats.avg, statStyle.f ? statStyle : { d: undefined })}</b></span>
+            <span>Sayı: <b>{stats.count}</b></span>
+            {stats.numbers > 1 && <><span className="is-extra">En küçük: <b>{formatValue(stats.min, statStyle)}</b></span><span className="is-extra">En büyük: <b>{formatValue(stats.max, statStyle)}</b></span></>}
+            {!["date", "dateLong", "datetime", "time"].includes(statStyle.f) && <span>Toplam: <b>{formatValue(stats.sum, statStyle)}</b></span>}
+          </> : stats.count > 1 ? <span>Sayı: <b>{stats.count}</b></span> : null)}
         </div>
         <div className="sx-zoom" aria-label="Yakınlaştırma">
           <button type="button" className="sx-btn" title="Uzaklaştır" onClick={() => zoomStep(-1)}><SIcon name="minus" size={12} /></button>
@@ -1527,25 +1902,25 @@ export default function SheetEditor({ id, onClose }) {
       {popup?.kind === "menu" && <Popover anchor={popup.anchor} onClose={() => setPopup(null)} className="sx-ctx"><MenuList items={popup.items} onClose={() => { setPopup(null); refocus(); }} /></Popover>}
       {popup?.kind === "tabColor" && <Popover anchor={popup.anchor} onClose={() => setPopup(null)}><ColorGrid value={book.sheets[popup.index]?.tab} noneLabel="Renk yok" onPick={(c) => apply((b) => setSheetProps(b, popup.index, { tab: c }))} onClose={() => setPopup(null)} /></Popover>}
       {popup?.kind === "filter" && filterRect && (
-        <FilterMenu anchor={popup.anchor} title={`${String(displayOf(filterRect.r1, popup.col)) || colName(popup.col)} süzgeci`}
-          values={filterValues(sheet, popup.col, valueAt)} crit={sheet.filter.crit?.[popup.col]}
+        <FilterMenu anchor={popup.anchor} title={`${String(displayOf(filterRect.r1, popup.col)) || colName(popup.col)} filtresi`}
+          values={filterValues(sheet, popup.col, valueAt)} colors={filterColors(sheet, popup.col)} crit={sheet.filter.crit?.[popup.col]}
           onApply={(crit) => apply((b) => setFilterCrit(b, si, popup.col, crit))}
           onSort={(asc) => sort(asc, popup.col, { rect: filterRect, header: true })} onClose={() => { setPopup(null); gridRef.current?.focus(); }} />
       )}
       {popup?.kind === "list" && (
-        <ListPicker anchor={popup.anchor} items={validationItems(validationAt(sheet, popup.row, popup.col), sheet, valueAt)} value={String(displayOf(popup.row, popup.col))}
+        <ListPicker anchor={popup.anchor} items={itemsOf(popup.row, popup.col)} value={String(displayOf(popup.row, popup.col))}
           onPick={(v) => apply((b) => writeCells(b, si, { [addr(popup.col, popup.row)]: { v } }))} onClose={() => { setPopup(null); gridRef.current?.focus(); }} />
       )}
 
-      {dialog?.kind === "format" && <FormatCellsDialog style={activeStyle} onApply={(patch) => setStyle(patch)} onClose={() => { setDialog(null); gridRef.current?.focus(); }} />}
+      {dialog?.kind === "format" && <FormatCellsDialog style={activeStyle} initialTab={dialog.tab || "number"} onApply={(patch) => setStyle(patch)} onClose={() => { setDialog(null); gridRef.current?.focus(); }} />}
       {dialog?.kind === "cf" && (
-        <CfDialog type={dialog.type} rangeLabel={ranges.map(rangeText).join(", ")} rules={sheet.cf || []}
+        <CfDialog type={dialog.type} rangeLabel={ranges.map(rangeText).join(", ")} firstCell={addr(range.c1, range.r1)} rules={sheet.cf || []}
           onAdd={(rule) => apply((b) => ranges.reduce((acc, r) => addCfRule(acc, si, { ...rule, ref: rangeText(r) }), b))}
           onRemove={(rid) => apply((b) => removeCfRules(b, si, { id: rid }))} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "dv" && (
-        <ValidationDialog rule={validationAt(sheet, active.row, active.col)} rangeLabel={rangeText(range)}
-          onSave={(rule) => apply((b) => setValidation(b, si, range, rule))} onRemove={() => apply((b) => setValidation(b, si, range, null))} onClose={() => setDialog(null)} />
+        <ValidationDialog rule={activeRule} type={dialog.type} rangeLabel={ranges.map(rangeText).join(", ")} firstCell={addr(range.c1, range.r1)}
+          onSave={(rule) => eachRange((b, r) => setValidation(b, si, r, rule))} onRemove={() => eachRange((b, r) => setValidation(b, si, r, null))} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "size" && (
         <SizeDialog axis={dialog.axis} value={dialog.axis === "col" ? layout.cols.size(range.c1) || 100 : layout.rows.size(range.r1) || DEF_H}
@@ -1558,8 +1933,30 @@ export default function SheetEditor({ id, onClose }) {
         return <SortDialog range={t.rect} headerGuess={t.header} headerLabels={labels} onSort={sortCustom} onClose={() => setDialog(null)} />;
       })()}
       {dialog?.kind === "goto" && <GoToDialog onGo={goTo} onClose={() => setDialog(null)} />}
-      {shareOpen && <ShareDialog sheetId={id} shares={meta.shares || []} onClose={() => setShareOpen(false)} onSaved={(shares) => { setMeta((m) => ({ ...m, shares })); setShareOpen(false); }} />}
-      {fnOpen && <FunctionHelp onClose={() => setFnOpen(false)} onPick={(fn) => { setFnOpen(false); insertFunction(fn); }} />}
+      {dialog?.kind === "pasteSpecial" && <PasteSpecialDialog onPaste={(how) => pasteFromClipboard(how)} onClose={() => { setDialog(null); refocus(); }} />}
+      {dialog?.kind === "chart" && <ChartDialog book={book} evaluator={evaluator} si={si} chart={dialog.chart} dark={dark} onSave={(ch) => patchCharts((list) => list.map((x) => (x.id === ch.id ? ch : x)))} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "pivot" && <PivotDialog book={book} evaluator={evaluator} si={si} pivot={dialog.pivot} defaultSrc={dialog.src} onSave={savePivot} onRemove={() => removePivot(dialog.pivot)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "names" && <NamesDialog names={book.names || []} readOnly={readOnly} defaultRef={`${sheetPrefix(sheet.name)}${rangeText(range)}`} onSave={saveName} onRemove={(name) => apply((b) => removeName(b, name))} onGo={(n) => { setDialog(null); goTo(n.name); }} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "link" && <LinkDialog link={sheet.cells[activeKey]?.h} text={String(displayOf(anchorOf(active.row, active.col).row, anchorOf(active.row, active.col).col))} sheets={book.sheets.map((s) => s.name)} onSave={saveLink} onRemove={() => setCellProps({ h: null })} onClose={() => { setDialog(null); refocus(); }} />}
+      {dialog?.kind === "note" && <NoteDialog note={sheet.cells[activeKey]?.n} cell={activeKey} onSave={(n) => setCellProps({ n })} onClose={() => { setDialog(null); refocus(); }} />}
+      {dialog?.kind === "split" && <SplitDialog rangeLabel={rangeText(range)} texts={splitTexts()} onClose={() => setDialog(null)}
+        onSplit={async (sep, mergeSeps) => {
+          const res = splitColumn(bookRef.current, si, { ...range, c2: range.c1 }, sep, { merge: mergeSeps, textAt: (r, c) => String(displayOf(r, c)) });
+          if (res.overwrites && !(await confirm({ title: "Üzerine yazılsın mı?", message: `Sağdaki ${res.overwrites} dolu hücrenin üzerine yazılacak.`, confirmLabel: "Üzerine yaz" }))) return;
+          commit(res.book);
+          setDialog(null);
+        }} />}
+      {dialog?.kind === "dup" && (() => {
+        const t = sortTarget();
+        const labels = {};
+        for (let c = t.rect.c1; c <= t.rect.c2; c += 1) labels[c] = String(displayOf(t.rect.r1, c));
+        return <DuplicatesDialog range={t.rect} header={t.header} labels={labels} onApply={removeDuplicates} onClose={() => setDialog(null)} />;
+      })()}
+      {dialog?.kind === "history" && <HistoryDialog sheetId={id} onRestored={(item) => { dirty.current = false; clearDraft(id); adopt(item); setSaveState("saved"); toast("Eski sürüme dönüldü.", { tone: "success" }); }} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "print" && <PrintDialog options={readPrint()} multi={book.sheets.length > 1} hasSelection={range.r1 !== range.r2 || range.c1 !== range.c2} onPrint={doPrint} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "keys" && <KeysDialog onClose={() => setDialog(null)} />}
+      {shareOpen && <ShareDialog sheetId={id} title={title} initialShares={meta.shares || []} onClose={() => setShareOpen(false)} onSaved={(shares) => { setMeta((m) => ({ ...m, shares })); setShareOpen(false); }} />}
+      {fnOpen && <FunctionDialog onClose={() => setFnOpen(false)} onPick={(fn) => { setFnOpen(false); insertFunction(fn); }} />}
     </div>
   );
 }
@@ -1575,17 +1972,6 @@ function readableColor(c, bg, dark) {
   if (dark && c && /^#[0-9a-f]{6}$/i.test(c) && luminance(c) < 0.18) return lighten(c, 0.55);
   return c;
 }
-function useDarkMode() {
-  const query = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  const [dark, setDark] = useState(Boolean(query?.matches));
-  useEffect(() => {
-    if (!query) return undefined;
-    const on = () => setDark(query.matches);
-    query.addEventListener?.("change", on);
-    return () => query.removeEventListener?.("change", on);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return dark;
-}
 const colIndexOf = (name) => { let n = 0; for (const ch of name) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
 const hexRgb = (hex) => { const n = parseInt(String(hex).slice(1), 16); return `rgb(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255})`; };
 // Ctrl+Enter ile çoklu hücreye yazılan formül her hücreye göre kaydırılır.
@@ -1595,9 +1981,9 @@ const shiftFormulaSafe = (v, dr, dc) => shiftFormula(v, dr, dc);
 function CellEditor({ box, style, zoom, value, segments, inputRef, mirrorRef, onChange, onSelect, onKeyDown, onBlur, onScroll }) {
   const sizer = useRef(null);
   const [size, setSize] = useState({ w: box.w, h: box.h });
-  const base = typeof window !== "undefined" ? getComputedStyle(document.documentElement).getPropertyValue("--font") : "system-ui";
+  const base = getComputedStyle(document.querySelector(".sx") || document.documentElement).getPropertyValue("--font").trim();
   const font = fontOf(style || {}, zoom, base || "system-ui");
-  useLayoutEffect(() => {
+  useLayoutEffect(() => { // eslint-disable-line react-hooks/exhaustive-deps
     const el = sizer.current;
     if (!el) return;
     const w = Math.max(box.w + 1, Math.min(900, el.scrollWidth + 14));
@@ -1667,12 +2053,12 @@ function SheetTab({ name, color, active, readOnly, renaming, index, onClick, onM
   const [over, setOver] = useState(false);
   useEffect(() => setValue(name), [name, renaming]);
   if (renaming) {
-    return <input className="sheet-tab sheet-tab--edit" autoFocus value={value} maxLength={40} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.target.select()}
+    return <input className="sx-stab sx-stab--edit" autoFocus value={value} maxLength={40} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.target.select()}
       onBlur={() => { onEndRename(); if (value.trim() && value.trim() !== name) onRename(value.trim().replace(/[[\]:*?/\\!']/g, "")); }}
       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setValue(name); onEndRename(); } }} />;
   }
   return (
-    <span className={`sheet-tab ${active ? "is-active" : ""} ${over ? "is-over" : ""}`} style={color ? { "--tab": color } : undefined}
+    <span className={`sx-stab ${active ? "is-active" : ""} ${over ? "is-over" : ""}`} style={color ? { "--tab": color } : undefined}
       draggable={!readOnly} onDragStart={(e) => { e.dataTransfer.setData("text/x-sheet-tab", String(index)); e.dataTransfer.effectAllowed = "move"; }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("text/x-sheet-tab")) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const from = Number(e.dataTransfer.getData("text/x-sheet-tab")); if (Number.isInteger(from)) onDrop(from); }}
@@ -1682,86 +2068,18 @@ function SheetTab({ name, color, active, readOnly, renaming, index, onClick, onM
   );
 }
 
-function ShareDialog({ sheetId, shares, onClose, onSaved }) {
-  const result = useResult();
-  const [list, setList] = useState(shares.map((s) => ({ user_id: s.user_id, role: s.role, name: s.name, city: s.city })));
-  const [q, setQ] = useState("");
-  const [candidates, setCandidates] = useState([]);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => get("/api/tools/sheets/share-candidates", { q: q || undefined }).then((res) => res.ok && setCandidates(res.data?.items || [])), 250);
-    return () => clearTimeout(t);
-  }, [q]);
-  const save = async () => {
-    setBusy(true);
-    const res = await put(`/api/tools/sheets/${sheetId}/shares`, { shares: list.map(({ user_id, role }) => ({ user_id, role })) });
-    setBusy(false);
-    if (result(res, "Paylaşım güncellendi; kişilere Yapılacaklar kartı gönderildi.")) onSaved(res.data?.item?.shares || res.data?.shares || list);
-  };
+const KEYS = [
+  ["Yazma", [["F2", "Hücreyi düzenle"], ["⌥Enter", "Hücrede yeni satır"], ["⌘Enter", "Seçili hücrelere aynısını yaz"], ["F4", "Başvuruya $ ekle"], ["⌥=", "Otomatik toplam"], ["⌘;", "Bugünün tarihi"], ["⌘D", "Aşağı doldur"]]],
+  ["Gezinme", [["⌘Ok", "Verinin ucuna git"], ["⇧⌘Ok", "Uca kadar seç"], ["⌘A", "Tabloyu seç"], ["F5", "Hücreye git"], ["⌘PgDn", "Sonraki sayfa"], ["⌘F", "Bul"], ["⌘H", "Değiştir"]]],
+  ["Biçim", [["⌘1", "Hücreleri biçimlendir"], ["⌘B", "Kalın"], ["⌘5", "Üstü çizili"], ["⇧⌘4", "Para biçimi"], ["⇧⌘5", "Yüzde biçimi"], ["⌘9", "Satırı gizle"], ["⌘0", "Sütunu gizle"]]],
+  ["Veri", [["⇧⌘L", "Filtre"], ["⇧⌘V", "Değerleri yapıştır"], ["⌥⌘V", "Özel yapıştır"], ["⌘K", "Bağlantı"], ["⇧F2", "Not"], ["⌘+ / ⌘-", "Satır, sütun ekle / sil"], ["⌘`", "Formülleri göster"]]],
+];
+function KeysDialog({ onClose }) {
   return (
-    <Modal title="Tabloyu paylaş" onClose={onClose} width={520} footer={<>
-      <button type="button" className="btn" onClick={onClose}>Vazgeç</button>
-      <button type="button" className="btn btn--primary" disabled={busy} onClick={save}>Kaydet</button>
-    </>}>
-      <p className="muted small">Yalnız yönetim paneli kullanıcılarıyla paylaşılabilir. Düzenleyiciler aynı anda çalışabilir; değişiklikler birleştirilir.</p>
-      <ul className="share-list">
-        {list.map((s) => (
-          <li key={s.user_id}>
-            <span className="avatar">{(s.name || "?")[0]}</span>
-            <span><strong>{s.name}</strong><small className="muted">{s.city}</small></span>
-            <select className="select-sm" value={s.role} onChange={(e) => setList(list.map((x) => (x.user_id === s.user_id ? { ...x, role: e.target.value } : x)))}><option value="viewer">Görüntüleyebilir</option><option value="editor">Düzenleyebilir</option></select>
-            <button type="button" className="icon-btn" onClick={() => setList(list.filter((x) => x.user_id !== s.user_id))} aria-label="Kaldır"><Icon name="x" /></button>
-          </li>
-        ))}
-        {!list.length && <li className="muted">Henüz kimseyle paylaşılmadı.</li>}
-      </ul>
-      <Field label="Kişi ekle"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ad ya da kullanıcı adı" /></Field>
-      <div className="pick-list">
-        {candidates.filter((c) => !list.some((s) => s.user_id === c.id)).slice(0, 8).map((c) => (
-          <button key={c.id} type="button" onClick={() => setList([...list, { user_id: c.id, role: "viewer", name: c.name, city: c.city }])}>{c.name}<small>{c.city}</small></button>
-        ))}
-      </div>
+    <Modal className="sx-dialog" title="Klavye kısayolları" onClose={onClose} width={680}>
+      <div className="sx-keys">{KEYS.map(([g, list]) => <section key={g}><h4>{g}</h4><dl>{list.map(([k, l]) => <div key={l}><dt>{keyLabel(k)}</dt><dd>{l}</dd></div>)}</dl></section>)}</div>
     </Modal>
   );
 }
 
-function FunctionHelp({ onClose, onPick }) {
-  const [q, setQ] = useState("");
-  const list = FUNCTION_LIST.filter((f) => !q || `${f.tr} ${f.en} ${f.hint}`.toLocaleLowerCase("tr-TR").includes(q.toLocaleLowerCase("tr-TR")));
-  return (
-    <Modal title="İşlevler" onClose={onClose} width={560}>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="İşlev ara (TOPLA, EĞER, ÇAPRAZARA…)" autoFocus />
-      <p className="muted small">Bağımsız değişkenler noktalı virgülle ayrılır: =EĞER(A1&gt;10; "Çok"; "Az"). İngilizce adlar da çalışır (SUM, IF, XLOOKUP…). Formül yazarken hücreye tıklayın ya da sürükleyin (⇧: aralık, ⌘/Ctrl: yeni başvuru), ok tuşlarıyla da seçebilirsiniz; F4 $ ekler, ⌥= otomatik toplam.</p>
-      <ul className="fn-list">{list.map((f) => <li key={f.en}><button type="button" onClick={() => onPick(f.tr)}><strong>{f.tr}</strong><small>{f.en}</small><span>{f.hint}</span></button></li>)}</ul>
-    </Modal>
-  );
-}
-
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-/** Yazdırma / PDF: birleştirmeler, sütun genişlikleri, kenarlıklar ve biçimlerle. */
-function sheetHtml(sheet, title, displayOf, layout) {
-  const u = usedBounds(sheet);
-  const idx = mergeIndex(sheet);
-  const rows = [];
-  const widths = Array.from({ length: u.cols }, (_, c) => layout.cols.size(c));
-  for (let r = 0; r < u.rows; r += 1) {
-    if (!layout.rows.size(r)) continue;
-    const tds = [];
-    for (let c = 0; c < u.cols; c += 1) {
-      if (!layout.cols.size(c)) continue;
-      const m = idx.at(r, c);
-      if (m && (m.r1 !== r || m.c1 !== c)) continue;
-      const s = styleAt(sheet, r, c);
-      const span = m ? `${m.r2 > m.r1 ? ` rowspan="${m.r2 - m.r1 + 1}"` : ""}${m.c2 > m.c1 ? ` colspan="${m.c2 - m.c1 + 1}"` : ""}` : "";
-      const text = String(displayOf(r, c));
-      const numeric = s.al ? "" : /^[-%]?[\d.,]+\s?(₺|%)?$/.test(text) ? ";text-align:right" : "";
-      tds.push(`<td${span} style="${styleCss(s)}${numeric}">${esc(text).replace(/\n/g, "<br>")}</td>`);
-    }
-    rows.push(`<tr style="height:${layout.rows.size(r)}px">${tds.join("")}</tr>`);
-  }
-  const cols = widths.map((w) => (w ? `<col style="width:${w}px">` : "")).join("");
-  return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
-    body{font:10px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;margin:18px}h1{font-size:15px;margin:0 0 8px}
-    table{border-collapse:collapse;table-layout:fixed}td{${sheet.noGrid ? "" : "outline:1px solid #e4e4e7;outline-offset:-1px;"}padding:2px 5px;overflow:hidden}
-  </style></head><body><h1>${esc(title)} — ${esc(sheet.name)}</h1><table><colgroup>${cols}</colgroup>${rows.join("")}</table></body></html>`;
-}
+const fileName = (t) => String(t || "").replace(/[\\/:*?"<>|]/g, "").trim() || "tablo";

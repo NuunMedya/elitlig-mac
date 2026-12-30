@@ -789,6 +789,27 @@ export function weekSummary(board, { primeFrom = 20, primeTo = 23 } = {}) {
   };
 }
 
+/** Doluluk görünümü: saha × gün dolu / toplam ve saat × gün boş sayısı. */
+export function occupancyData(boards = []) {
+  const days = new Map();
+  const free = new Map();
+  const venues = boards.map((board) => {
+    const grid = buildWeekGrid(board);
+    return {
+      id: board.venue.public_id, name: board.venue.name,
+      days: grid.days.map((day) => {
+        if (!days.has(day.date)) days.set(day.date, { date: day.date, label: DAY_SHORT[day.day] || day.label, sub: day.date_label });
+        const cells = grid.times.map((time) => grid.cellAt(day, time)).filter((cell) => !isPastCell(cell) && !day.is_past && day.is_bookable !== false);
+        const open = cells.filter((cell) => !(cell.covered_by && !cell.overlap) && ["open", "suggested", "pooled", "awaiting"].includes(slotState(cell)));
+        open.forEach((cell) => { if (!free.has(cell.hour)) free.set(cell.hour, {}); free.get(cell.hour)[day.date] = (free.get(cell.hour)[day.date] || 0) + 1; });
+        return { date: day.date, total: cells.length, taken: cells.length - open.length };
+      }),
+    };
+  });
+  const night = (hour) => (hour < 6 ? hour + 24 : hour);
+  return { venues, days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)), hours: [...free.entries()].map(([hour, row]) => ({ hour, free: row })).sort((a, b) => night(a.hour) - night(b.hour)) };
+}
+
 /** Çok sahalı gün görünümü: saatler (bütün sahaların birleşimi) × sahalar. */
 export function dayAcross(boards = [], date) {
   const times = new Map();

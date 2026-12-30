@@ -396,15 +396,17 @@ export function ImportDialog({ onClose, onDone }) {
 
 export function LabelDialog({ items, onClose }) {
   const [size, setSize] = useState("small");
-  const bad = items.filter((i) => !code39Text(i.asset_tag)).length;
+  const [code, setCode] = useState("qr");
+  const bad = code === "qr" ? 0 : items.filter((i) => !code39Text(i.asset_tag)).length;
   return (
     <Modal title={`Etiket yazdır · ${items.length} ekipman`} onClose={onClose} width={460} footer={<>
       <button type="button" className="btn" onClick={onClose}>Vazgeç</button>
-      <button type="button" className="btn" onClick={() => { printLabels(items, size, true); onClose(); }}><Icon name="download" size={14} /> PDF</button>
-      <button type="button" className="btn btn--primary" onClick={() => { printLabels(items, size); onClose(); }} autoFocus><Icon name="printer" size={14} /> Yazdır</button>
+      <button type="button" className="btn" onClick={() => { printLabels(items, size, true, code); onClose(); }}><Icon name="download" size={14} /> PDF</button>
+      <button type="button" className="btn btn--primary" onClick={() => { printLabels(items, size, false, code); onClose(); }} autoFocus><Icon name="printer" size={14} /> Yazdır</button>
     </>}>
       <Segmented value={size} onChange={setSize} options={[{ value: "small", label: "Küçük · A4'te 24" }, { value: "large", label: "Büyük · A4'te 10" }]} ariaLabel="Etiket boyutu" />
-      <p className="muted small" style={{ marginTop: 10 }}>Etikette büyük etiket no, ad, el tipi okuyucuların okuduğu Code 39 barkodu ve kısa bağlantı bulunur. Okutulan etiket "Etiket / barkod" kutusundan kartı açar.{bad ? ` ${bad} etiket no barkoda uygun değil; yalnız yazıyla basılır.` : ""}</p>
+      <div style={{ marginTop: 8 }}><Segmented value={code} onChange={setCode} options={[{ value: "qr", label: "QR · telefonla açılır" }, { value: "barcode", label: "Barkod · el okuyucu" }]} ariaLabel="Kod türü" /></div>
+      <p className="muted small" style={{ marginTop: 10 }}>{code === "qr" ? "Telefonla okutulan etiket ekipmanın kartını açar." : "Code 39 barkodu, \"Etiket / barkod\" kutusundan kartı açar."}{bad ? ` ${bad} etiket no barkoda uygun değil; yalnız yazıyla basılır.` : ""}</p>
     </Modal>
   );
 }

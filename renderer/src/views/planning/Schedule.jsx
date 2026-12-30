@@ -8,8 +8,9 @@ import { Field, Icon, MenuButton, useConfirm } from "../../components/ui";
 import {
   DAY_LABELS, DAY_SHORT, MINUTE_OPTIONS, POOL_SOURCE_LABELS, SLOT_MINUTE_OPTIONS, SLOT_STATES, SLOT_STATUS_LABELS, MATCH_SCREENS, addDays, buildWeekGrid, canSelectCell, cellKey, cellTitle,
   cellView, dateLabel, dayAcross, dayBulkSets, dayLabel, dayOfIso, dayStats, isPastCell, isPastWithDetail, localIso, matchStatusLabel, poolKey, scoreText, slotState, timeAgo, timeLabel,
-  weekRangeLabel, weekSummary,
+  occupancyData, weekRangeLabel, weekSummary,
 } from "../../lib/planningUtils";
+import Occupancy from "./calldesk/Occupancy";
 import { A, CallOutcome, ContactLinks, MoveTargetPicker, SidePanel, Tag, TeamPicker, openSite } from "./shared";
 
 const keyOf = (c) => cellKey(c.date, c.hour, c.minute || 0);
@@ -19,8 +20,8 @@ const keyOf = (c) => cellKey(c.date, c.hour, c.minute || 0);
 const nowParts = () => { const d = new Date(); return { date: localIso(d), hour: d.getHours(), minute: d.getMinutes() }; };
 const isNowRow = (t, now, slotMinutes = 60) => { const start = t.hour * 60 + (t.minute || 0); const cur = now.hour * 60 + now.minute; return cur >= start && cur < start + slotMinutes; };
 
-export function ProgramView({ venues, venueId, onVenueChange, boards, board, loading, busy, onWeek, onOpenCell, onBulk, onLinkMatches, onAddTeam, focused, onEditVenues }) {
-  const [mode, setMode] = useState(() => { try { return localStorage.getItem("planning:program") === "day" ? "day" : "week"; } catch { return "week"; } });
+export function ProgramView({ venues, venueId, onVenueChange, boards, board, loading, busy, onWeek, onOpenCell, onBulk, onLinkMatches, onAddTeam, focused, onEditVenues, onSuggest, onCopyWeek }) {
+  const [mode, setMode] = useState(() => { try { return ["day", "occupancy"].includes(localStorage.getItem("planning:program")) ? localStorage.getItem("planning:program") : "week"; } catch { return "week"; } });
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState(() => new Map());
   const [note, setNote] = useState("");
@@ -60,6 +61,8 @@ export function ProgramView({ venues, venueId, onVenueChange, boards, board, loa
       { label: "Bu günü tüm sahalarda gör", icon: "layers", onClick: () => { setDayDate(d.date); setModeSaved("day"); } },
     ].filter(Boolean);
   };
+  const nextWeek = wi >= 0 ? weeks[wi + 1] : null;
+  const copyToNext = async () => { if (await confirm({ title: "Dolu saatler sonraki haftaya kopyalansın mı?", message: `${venue.name}: ${weeks[wi].label} haftasında dolu yaptığınız saatler ve notları ${nextWeek.label} haftasına işlenir. Maçlar kopyalanmaz.`, confirmLabel: "Kopyala" })) onCopyWeek(weeks[wi].start, nextWeek.start); };
   const selected = [...selection.values()];
   const selClosed = selected.filter((c) => c.status === "closed");
   const selOpen = selected.filter((c) => c.status !== "closed");
@@ -101,14 +104,16 @@ export function ProgramView({ venues, venueId, onVenueChange, boards, board, loa
         <div className="seg seg--sm" role="tablist" aria-label="Program görünümü">
           <button type="button" className={mode === "week" ? "is-active" : ""} onClick={() => setModeSaved("week")}><Icon name="grid" size={13} /> Hafta panosu</button>
           <button type="button" className={mode === "day" ? "is-active" : ""} onClick={() => setModeSaved("day")}><Icon name="layers" size={13} /> Gün · tüm sahalar</button>
+          <button type="button" className={mode === "occupancy" ? "is-active" : ""} onClick={() => { stop(); setModeSaved("occupancy"); }}><Icon name="trend" size={13} /> Doluluk</button>
         </div>
         {loading && <span className="muted small">yükleniyor…</span>}
         <span className="spacer" />
+        {onCopyWeek && nextWeek && venue && mode === "week" && <button type="button" className="icon-btn" disabled={busy} title="Haftayı kopyala: dolu saatleri sonraki haftaya da işler" aria-label="Haftayı kopyala" onClick={copyToNext}><Icon name="copy" size={14} /></button>}
         {!pastWeek && venue && mode === "week" && <button type="button" className={`btn btn--sm ${selecting ? "btn--soft" : ""}`} aria-pressed={selecting} onClick={() => (selecting ? stop() : setSelecting(true))} title="Birden çok saati seçip tek seferde dolu yapın ya da açın"><Icon name="checkSquare" size={13} /> {selecting ? "Seçimi bitir" : "Saat seç"}</button>}
         {!pastWeek && venue && onAddTeam && <button type="button" className="btn btn--sm btn--primary" onClick={() => onAddTeam({ venueId })}><Icon name="plus" size={13} /> Takvime takım ekle</button>}
       </div>
 
-      {board && (
+      {board && mode !== "occupancy" && (
         <div className="pl-weeksum">
           <div className="is-green"><Icon name="ball" size={15} /><strong>{summary.matches}</strong><small>maç bu hafta</small></div>
           <div className="is-tool"><Icon name="zap" size={15} /><strong>{summary.freePrime}</strong><small>boş prime-time (20–23)</small></div>
@@ -127,7 +132,9 @@ export function ProgramView({ venues, venueId, onVenueChange, boards, board, loa
         </div>
       )}
 
-      {!venue ? <p className="muted">Saha seçin.</p> : mode === "week" ? (
+      {!venue ? <p className="muted">Saha seçin.</p> : mode === "occupancy" ? (
+        <Occupancy {...occupancyData(all.filter((x) => x.board).map((x) => ({ ...x.board, venue: { ...x.board.venue, public_id: x.venue.public_id, name: x.venue.name } })))} onPick={(id, date) => { onVenueChange(id); setDayDate(date); setModeSaved("day"); }} />
+      ) : mode === "week" ? (
         <div className="pl-board-wrap">
           <div className="pl-wboard" style={{ gridTemplateColumns: `64px repeat(${grid.days.length || 1}, minmax(112px, 1fr))` }} role="grid" aria-label={`${venue.name} haftalık program`}>
             <div className="pl-wboard__corner"><small>{venue.open_label}–{venue.close_label}</small></div>
@@ -194,7 +201,7 @@ export function ProgramView({ venues, venueId, onVenueChange, boards, board, loa
         </div>
       )}
 
-      <div className="legend pl-legend">
+      <div className="legend pl-legend" hidden={mode === "occupancy"}>
         {(pastWeek ? ["played", "past"] : ["open", "suggested", "pooled", "awaiting", "booked", "external", "stranded", "closed", "past"]).map((k) => <span key={k}><i className={`pl-dot is-${SLOT_STATES[k].tone}`} />{SLOT_STATES[k].label}</span>)}
         <span className="muted small">{pastWeek ? "Geçmiş hafta: maçlara tıklayıp ayrıntısını açın." : selecting ? "Seçmek için saatlere tıklayın." : "Bir saate tıklayıp yönetin: havuz, öneriler, eşleştirme."}</span>
       </div>
@@ -202,8 +209,9 @@ export function ProgramView({ venues, venueId, onVenueChange, boards, board, loa
       {selecting && (
         <div className="pl-selectbar" role="region" aria-label="Seçilen saatler">
           <strong>{selected.length ? `${selected.length} saat seçildi` : "Saatlere tıklayarak seçin"}</strong>
+          {onSuggest && <button type="button" className="btn btn--sm btn--primary" disabled={!selOpen.length || selOpen.length > 8} title="En çok 8 saat için takım önerir" onClick={() => { onSuggest(selOpen.map((c) => ({ venue_public_id: venueId, venue_name: venue?.name, date: c.date, hour: c.hour, minute: c.minute || 0 }))); stop(); }}><Icon name="users" size={12} /> Takım öner</button>}
           <input value={note} maxLength={255} placeholder="Dolu notu (isteğe bağlı, ör. turnuva)" onChange={(e) => setNote(e.target.value)} aria-label="Dolu notu" />
-          <button type="button" className="btn btn--sm btn--primary" disabled={busy || !selOpen.length} onClick={() => bulk(selOpen, "closed", note)}><Icon name="lock" size={12} /> Dolu yap{selOpen.length ? ` (${selOpen.length})` : ""}</button>
+          <button type="button" className="btn btn--sm" disabled={busy || !selOpen.length} onClick={() => bulk(selOpen, "closed", note)}><Icon name="lock" size={12} /> Dolu yap{selOpen.length ? ` (${selOpen.length})` : ""}</button>
           <button type="button" className="btn btn--sm" disabled={busy || !selClosed.length} onClick={() => bulk(selClosed, "open", "")}>Aç{selClosed.length ? ` (${selClosed.length})` : ""}</button>
           <button type="button" className="btn btn--sm btn--ghost" onClick={stop}>Vazgeç</button>
         </div>

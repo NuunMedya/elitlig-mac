@@ -127,7 +127,7 @@ export function socialUrl(network, value = "") {
 export function normalizeContact(c = {}) {
   const phones = Array.isArray(c.phones) && c.phones.length ? c.phones : c.phone ? [{ label: "cep", value: c.phone }] : [];
   const emails = Array.isArray(c.emails) && c.emails.length ? c.emails : c.email ? [{ label: "kişisel", value: c.email }] : [];
-  return { ...c, phones, emails, socials: Array.isArray(c.socials) ? c.socials : [], tags: Array.isArray(c.tags) ? c.tags : [], audience_ids: Array.isArray(c.audience_ids) ? c.audience_ids : [] };
+  return { ...c, phones, emails, socials: Array.isArray(c.socials) ? c.socials : [], tags: Array.isArray(c.tags) ? c.tags : [], audience_ids: Array.isArray(c.audience_ids) ? c.audience_ids : [], custom_fields: Array.isArray(c.custom_fields) ? c.custom_fields : [] };
 }
 
 /* ------------------------------- hedef kitle süzgeci ------------------------------ */
@@ -428,7 +428,60 @@ export function contactMatches(c, query = "") {
   if (!q) return true;
   const n = normalizeContact(c);
   const digits = digitsOf(q);
-  const hay = lowerTr([n.name, n.username, n.company, n.title, n.city, n.address, n.website, n.note, ...n.tags, ...n.emails.map((e) => e.value), ...n.socials.map((s) => s.value)].filter(Boolean).join(" "));
+  const hay = lowerTr([n.name, n.username, n.company, n.title, n.city, n.address, n.website, n.note, ...n.tags, ...n.emails.map((e) => e.value), ...n.socials.map((s) => s.value), ...n.custom_fields.map((x) => x.value), n.last_log?.body].filter(Boolean).join(" "));
   if (q.split(/\s+/).every((w) => hay.includes(w))) return true;
   return digits.length >= 4 && n.phones.some((p) => digitsOf(p.value).includes(digits.slice(-7)));
+}
+
+/* ------------------------------- görüşme geçmişi / takip ------------------------------- */
+
+export const LOG_KINDS = [
+  { key: "call", label: "Arama", placeholder: "Ne konuştunuz?" },
+  { key: "meeting", label: "Yüz yüze", placeholder: "Ne konuştunuz?" },
+  { key: "message", label: "Mesaj", placeholder: "Ne yazıştınız?" },
+  { key: "email", label: "E-posta", placeholder: "Ne yazıştınız?" },
+  { key: "note", label: "Not", placeholder: "Not yazın" },
+];
+export const logKindLabel = (key) => LOG_KINDS.find((k) => k.key === key)?.label || "Görüşme";
+
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+/** Tarihin bugüne gün uzaklığı (takvim günüyle; dün -1, yarın 1). */
+export const dayDistance = (iso, now = new Date()) => (iso ? Math.round((dayStart(new Date(iso)) - dayStart(now)) / 86400000) : null);
+
+/** Sonraki arama etiketi: { label, state: "late" | "today" | "later" } ya da null. */
+export function nextContactInfo(c, now = new Date()) {
+  if (!c?.next_contact_at) return null;
+  const days = dayDistance(c.next_contact_at, now);
+  if (days < 0) return { days, state: "late", label: days === -1 ? "Dün aranacaktı" : `${-days} gün gecikti` };
+  if (days === 0) return { days, state: "today", label: "Bugün aranacak" };
+  return { days, state: "later", label: days === 1 ? "Yarın aranacak" : `${days} gün sonra` };
+}
+
+/** Son görüşme etiketi: "bugün", "3 gün önce", "2 ay önce". */
+export function lastContactLabel(iso, now = new Date()) {
+  if (!iso) return "";
+  const days = -dayDistance(iso, now);
+  if (days <= 0) return "bugün";
+  if (days === 1) return "dün";
+  if (days < 30) return `${days} gün önce`;
+  if (days < 365) return `${Math.floor(days / 30)} ay önce`;
+  return `${Math.floor(days / 365)} yıl önce`;
+}
+
+/**
+ * Takip bölümü: aranacaklar (gecikmiş, bugün, sonraki günler) ve uzun süredir
+ * görüşülmeyenler. Sonraki araması olan kişi ikinci listeye girmez.
+ */
+export function followUpGroups(contacts = [], { staleDays = 30, now = new Date() } = {}) {
+  const planned = contacts.filter((c) => c.next_contact_at).sort((a, b) => Date.parse(a.next_contact_at) - Date.parse(b.next_contact_at));
+  const by = (state) => planned.filter((c) => nextContactInfo(c, now).state === state);
+  const stale = contacts
+    .filter((c) => !c.next_contact_at && c.last_contact_at && -dayDistance(c.last_contact_at, now) >= staleDays)
+    .sort((a, b) => Date.parse(a.last_contact_at) - Date.parse(b.last_contact_at));
+  return [
+    { key: "late", label: "Gecikmiş aramalar", contacts: by("late") },
+    { key: "today", label: "Bugün aranacak", contacts: by("today") },
+    { key: "later", label: "Sonraki aramalar", contacts: by("later") },
+    { key: "stale", label: `${staleDays} gündür görüşülmeyenler`, contacts: stale },
+  ].filter((g) => g.contacts.length);
 }

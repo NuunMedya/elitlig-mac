@@ -1,21 +1,25 @@
 // Tablolar: sayfa modelinin okunması (arayüzden bağımsız, testli).
 //
 // Sayfa: {
-//   name, rows, cols, cells: { A1: { v, s } }, colW: { A: px },
+//   name, rows, cols, cells: { A1: { v, s, n (not), h (köprü) } }, colW: { A: px },
 //   rowH:      { "5": px }            satır yükseklikleri (1 tabanlı satır no)
 //   merges:    ["A1:C2", …]          birleştirilmiş hücreler
 //   frozen:    { r, c }              dondurulmuş satır/sütun sayısı (eski: freeze: true → r = 1)
 //   hiddenRows / hiddenCols: [0 tabanlı indeks]
 //   colStyle:  { A: stil }, rowStyle: { "5": stil }   tüm sütun/satır biçimi
 //   cf:        [{ id, ref, type, a, b, style, colors }]  koşullu biçimlendirme
-//   dv:        [{ id, ref, list: [..] | source: "=$A$1:$A$5", strict }] veri doğrulama
-//   filter:    { ref, crit: { "<sütun indeksi>": { hide: [metin], op, a, b } } }
+//   dv:        [{ id, ref, type, list | source, op, a, b, strict, msg }] veri doğrulama
+//              type: list | checkbox | whole | number | date | length | formula
+//   filter:    { ref, crit: { "<sütun indeksi>": { hide: [metin], op, a, b, bg, fc } } }
+//   charts:    [{ id, type, ref, title, r, c, dx, dy, w, h, … }]  bkz. sheetCharts.js
+//   pivots:    [{ id, src, at, out, rows, cols, vals, filters }]  bkz. sheetPivot.js
 //   noGrid, tab (sekme rengi), id (eşzamanlı birleştirme için kalıcı kimlik)
 // }
+// Kitap: { sheets, names: [{ name, ref: "Sayfa1!$A$1:$A$9" }] }
 // Hücre stili (s): b i u st (üstü çizili) fs (pt) ff (yazı tipi) c bg al
 // (left|center|right) va (top|middle|bottom) wr (kaydır) rot (−90…90) ind
-// f (sayı biçimi) d (ondalık) ng (binlik ayracı yok) bd: { t|r|b|l: { s, c } }
-import { addr, colIndex, colName, formatValue, isError, isNumeric } from "./sheetEngine";
+// f (sayı biçimi; "custom" ise nf kodu) d (ondalık) ng (binlik ayracı yok) bd: { t|r|b|l: { s, c } }
+import { addr, colIndex, colName, createEvaluator, formatValue, isError, isNumeric, parseLiteral, shiftFormula } from "./sheetEngine";
 
 export const DEF_W = 100;
 export const DEF_H = 24;
@@ -139,8 +143,9 @@ export const CF_TYPES = [
   ["contains", "Metin içerir"], ["notContains", "Metin içermez"], ["begins", "İle başlar"], ["ends", "İle biter"],
   ["blank", "Boş"], ["notBlank", "Boş değil"], ["dup", "Yinelenen değerler"], ["unique", "Benzersiz değerler"],
   ["top", "İlk N (en büyük)"], ["bottom", "Son N (en küçük)"], ["aboveAvg", "Ortalamanın üstü"], ["belowAvg", "Ortalamanın altı"],
-  ["scale", "Renk ölçeği"], ["bar", "Veri çubuğu"],
+  ["scale", "Renk ölçeği"], ["bar", "Veri çubuğu"], ["icons", "Simge kümesi"], ["formula", "Formüle göre"],
 ];
+export const CF_ICONS = [["arrows", "Oklar"], ["lights", "Işıklar"], ["marks", "İşaretler"]];
 export const CF_PRESETS = [
   { key: "red", label: "Açık kırmızı dolgu, koyu kırmızı metin", style: { bg: "#ffc7ce", c: "#9c0006" } },
   { key: "yellow", label: "Sarı dolgu, koyu sarı metin", style: { bg: "#ffeb9c", c: "#9c5700" } },
@@ -170,8 +175,9 @@ const mix = (a, b, t) => {
  * Koşullu biçim hesaplayıcı. valueAt(r, c) hücre sonucunu verir.
  * at(r, c) → { style, bar: { ratio, color } } | null. Kural başına aralık
  * istatistikleri (yinelenen, ilk N, ortalama, ölçek) bir kez hesaplanır.
+ * evalAt(formül, r, c): "Formüle göre" kuralı için hesaplayıcı.
  */
-export function createCfEvaluator(sheet, valueAt) {
+export function createCfEvaluator(sheet, valueAt, evalAt = null) {
   const rules = (sheet?.cf || []).map((rule) => ({ rule, rect: parseRange(rule.ref) })).filter((x) => x.rect);
   if (!rules.length) return { at: () => null, empty: true };
   const stats = new Map();
@@ -207,7 +213,7 @@ export function createCfEvaluator(sheet, valueAt) {
     return out;
   };
 
-  const test = (entry, v) => {
+  const test = (entry, v, r, c) => {
     const { rule } = entry;
     const n = numOf(v);
     const t = lower(textOf(v));
@@ -236,6 +242,12 @@ export function createCfEvaluator(sheet, valueAt) {
         return rule.type === "top" ? n >= s[s.length - k] : n <= s[k - 1];
       }
       case "aboveAvg": return n != null && n > statsOf(entry).avg;
+      case "formula": {
+        if (!evalAt || !a) return false;
+        const f = String(a).startsWith("=") ? String(a) : `=${a}`;
+        const out = evalAt(shiftFormula(f, r - entry.rect.r1, c - entry.rect.c1), r, c);
+        return out === true || (typeof out === "number" && out !== 0);
+      }
       case "belowAvg": return n != null && n < statsOf(entry).avg;
       default: return false;
     }
@@ -246,17 +258,19 @@ export function createCfEvaluator(sheet, valueAt) {
     at(r, c) {
       let style = null;
       let bar = null;
+      let icon = null;
       for (const entry of rules) {
         if (!inRect(entry.rect, r, c)) continue;
         const v = valueAt(r, c);
         const { rule } = entry;
-        if (rule.type === "scale" || rule.type === "bar") {
+        if (rule.type === "scale" || rule.type === "bar" || rule.type === "icons") {
           const n = numOf(v);
           if (n == null) continue;
           const st = statsOf(entry);
           const span = st.max - st.min;
           const ratio = span ? (n - st.min) / span : 1;
-          if (rule.type === "bar") bar = { ratio: Math.max(0.04, ratio), color: rule.colors?.[0] || "#638ec6" };
+          if (rule.type === "icons") icon = { set: rule.a || "arrows", level: ratio >= 2 / 3 ? 2 : ratio >= 1 / 3 ? 1 : 0 };
+          else if (rule.type === "bar") bar = { ratio: Math.max(0.04, ratio), color: rule.colors?.[0] || "#638ec6" };
           else {
             const cols = rule.colors?.length >= 2 ? rule.colors : ["#f8696b", "#ffeb84", "#63be7b"];
             const bg = cols.length >= 3
@@ -266,9 +280,9 @@ export function createCfEvaluator(sheet, valueAt) {
           }
           continue;
         }
-        if (test(entry, v)) style = { ...(style || {}), ...(rule.style || {}) };
+        if (test(entry, v, r, c)) style = { ...(style || {}), ...(rule.style || {}) };
       }
-      return style || bar ? { style, bar } : null;
+      return style || bar || icon ? { style, bar, icon } : null;
     },
   };
 }
@@ -283,14 +297,34 @@ export function validationAt(sheet, r, c) {
   return null;
 }
 
-/** Liste doğrulamasının seçenekleri (kaynak aralık hesaplanmış değerlerle). */
-export function validationItems(rule, sheet, valueAt) {
+/** Kaynak ("=$A$1:$A$9", "=İller!A2:A30", "=iller") → { sheet: ad | null, rect } ya da { name }. */
+export function parseSource(source) {
+  const text = String(source || "").trim().replace(/^=/, "");
+  const m = /^(?:(?:'([^']+)'|([^!']+))!)?(.+)$/.exec(text);
+  if (!m) return null;
+  const rect = parseRange(m[3]);
+  if (rect) return { sheet: m[1] || m[2] || null, rect };
+  return /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(text) ? { name: text } : null;
+}
+
+/**
+ * Liste doğrulamasının seçenekleri. evalRange(kaynak) → değer listesi verilirse
+ * başka sayfa ve adlandırılmış aralık da okunur; yoksa yalnız bu sayfa.
+ */
+export function validationItems(rule, sheet, valueAt, evalRange = null) {
   if (!rule) return [];
+  if (rule.type && rule.type !== "list") return [];
   if (Array.isArray(rule.list) && rule.list.length) return rule.list.map(String);
-  const rect = parseRange(String(rule.source || "").replace(/^=/, "").replace(/^[^!]*!/, ""));
-  if (!rect) return [];
+  const src = parseSource(rule.source);
+  if (!src) return [];
   const out = [];
-  for (let r = rect.r1; r <= Math.min(rect.r2, rect.r1 + 500); r += 1) {
+  if ((src.name || src.sheet) && evalRange) {
+    for (const v of evalRange(rule.source).slice(0, 2000)) if (v != null && v !== "" && !isError(v)) out.push(formatValue(v, {}));
+    return [...new Set(out)];
+  }
+  const { rect } = src;
+  if (!rect) return [];
+  for (let r = rect.r1; r <= Math.min(rect.r2, rect.r1 + 2000); r += 1) {
     for (let c = rect.c1; c <= rect.c2; c += 1) {
       const v = valueAt(r, c);
       if (v != null && v !== "") out.push(formatValue(v, styleAt(sheet, r, c)));
@@ -299,11 +333,74 @@ export function validationItems(rule, sheet, valueAt) {
   return [...new Set(out)];
 }
 
-/** Yazılan değer listede mi? (büyük/küçük harf duyarsız) */
-export function isValidEntry(rule, sheet, valueAt, text) {
+export const DV_TYPES = [
+  ["list", "Açılır liste"], ["checkbox", "Onay kutusu"], ["number", "Sayı"], ["whole", "Tam sayı"], ["date", "Tarih"], ["length", "Metin uzunluğu"], ["formula", "Formül"],
+];
+export const DV_OPS = [["between", "arasında"], ["notBetween", "arasında değil"], ["ge", "en az"], ["le", "en çok"], ["gt", "büyük"], ["lt", "küçük"], ["eq", "eşit"], ["neq", "eşit değil"]];
+const limitOf = (x) => {
+  const v = parseLiteral(x);
+  if (typeof v === "number") return v;
+  return v && typeof v === "object" && "date" in v ? v.date : null;
+};
+
+/** Kuralın kullanıcıya gösterilecek kısa tarifi. */
+export function describeRule(rule) {
+  if (!rule) return "";
+  const type = rule.type || "list";
+  if (type === "list") return "Listeden bir değer seçin.";
+  if (type === "checkbox") return "Onay kutusu.";
+  if (type === "formula") return "Değer bu hücrenin kuralına uymuyor.";
+  const what = { number: "Sayı", whole: "Tam sayı", date: "Tarih", length: "Metin uzunluğu" }[type];
+  const op = rule.op || "between";
+  if (op === "between" || op === "notBetween") return `${what} ${rule.a} ile ${rule.b} arasında ${op === "between" ? "olmalı" : "olmamalı"}.`;
+  return `${what} ${{ ge: `en az ${rule.a}`, le: `en çok ${rule.a}`, gt: `${rule.a} değerinden büyük`, lt: `${rule.a} değerinden küçük`, eq: `${rule.a}`, neq: `${rule.a} dışında` }[op]} olmalı.`;
+}
+
+/** Yazılan değer kurala uyuyor mu? opts: { evalRange, evalAt, r, c } */
+export function isValidEntry(rule, sheet, valueAt, text, { evalRange = null, evalAt = null, r = 0, c = 0, value = undefined } = {}) {
   if (!rule || !rule.strict || text === "" || text == null) return true;
-  const items = validationItems(rule, sheet, valueAt).map(lower);
-  return items.includes(lower(text));
+  const type = rule.type || "list";
+  if (type === "list") {
+    const items = validationItems(rule, sheet, valueAt, evalRange).map(lower);
+    return items.includes(lower(value === undefined ? text : formatValue(value, {})));
+  }
+  const v = value === undefined ? parseLiteral(text) : value;
+  if (type === "checkbox") return typeof v === "boolean";
+  if (type === "formula") {
+    if (!evalAt || !rule.a) return true;
+    const rect = parseRange(rule.ref);
+    const f = String(rule.a).startsWith("=") ? String(rule.a) : `=${rule.a}`;
+    const out = evalAt(shiftFormula(f, r - rect.r1, c - rect.c1), r, c);
+    return out === true || (typeof out === "number" && out !== 0);
+  }
+  const n = type === "length" ? String(v && typeof v === "object" ? text : v).length : type === "date" ? (v && typeof v === "object" && "date" in v ? v.date : null) : typeof v === "number" ? v : null;
+  if (n == null || (type === "whole" && !Number.isInteger(n))) return false;
+  const a = limitOf(rule.a);
+  const b = limitOf(rule.b);
+  switch (rule.op || "between") {
+    case "between": return (a == null || n >= Math.min(a, b ?? a)) && (b == null || n <= Math.max(a ?? b, b));
+    case "notBetween": return n < Math.min(a, b) || n > Math.max(a, b);
+    case "ge": return a == null || n >= a;
+    case "le": return a == null || n <= a;
+    case "gt": return a == null || n > a;
+    case "lt": return a == null || n < a;
+    case "eq": return n === a;
+    default: return n !== a;
+  }
+}
+
+/** Kitabın hesaplayıcısı; ALTTOPLAM süzgeçle gizlenen satırları atlar. */
+export function createBookEvaluator(book) {
+  const ev = createEvaluator(book);
+  const cache = new Map();
+  ev.filteredRows = (si) => {
+    if (!cache.has(si)) {
+      cache.set(si, EMPTY_SET); // süzgeç sütunundaki ALTTOPLAM kendi kendini beklemesin
+      cache.set(si, filteredRows(book.sheets[si], (r, c) => ev.value(si, addr(c, r))));
+    }
+    return cache.get(si);
+  };
+  return ev;
 }
 
 /* ---------------------------------- süzgeç ---------------------------------- */
@@ -313,7 +410,8 @@ export const filterText = (v, style) => (v == null || v === "" ? "" : formatValu
 
 /**
  * Süzgeçle gizlenen satırlar (Set). Başlık satırı (ref'in ilk satırı) asla
- * gizlenmez. crit[col] = { hide: [metin…] } ya da { op, a, b }.
+ * gizlenmez. crit[col] = { hide: [metin…] }, { op, a, b } ya da renk:
+ * { bg: "#rrggbb" | "none" } / { fc: … }.
  */
 export function filteredRows(sheet, valueAt) {
   const f = sheet?.filter;
@@ -325,6 +423,8 @@ export function filteredRows(sheet, valueAt) {
     for (const [c, crit, hide] of crits) {
       const v = valueAt(r, c);
       const t = lower(filterText(v, styleAt(sheet, r, c)));
+      if (crit.bg && (styleAt(sheet, r, c).bg || "none") !== crit.bg) { out.add(r); break; }
+      if (crit.fc && (styleAt(sheet, r, c).c || "none") !== crit.fc) { out.add(r); break; }
       if (hide && hide.has(t)) { out.add(r); break; }
       if (crit.op && !matchesCondition(crit, v, t)) { out.add(r); break; }
     }
@@ -367,6 +467,16 @@ export function filterValues(sheet, col, valueAt) {
   }
   return [...counts.entries()].map(([k, count]) => ({ key: k, text: sample.get(k).text, num: sample.get(k).num, count }))
     .sort((a, b) => (a.text === "" ? 1 : b.text === "" ? -1 : a.num != null && b.num != null ? a.num - b.num : a.text.localeCompare(b.text, "tr", { numeric: true })));
+}
+
+/** Süzgeç sütunundaki dolgu ve yazı renkleri (renge göre süzmek için). */
+export function filterColors(sheet, col) {
+  const rect = parseRange(sheet?.filter?.ref);
+  const bg = new Set();
+  const fc = new Set();
+  if (rect) for (let r = rect.r1 + 1; r <= rect.r2; r += 1) { const s = styleAt(sheet, r, col); bg.add(s.bg || "none"); fc.add(s.c || "none"); }
+  const list = (set) => (set.size > 1 ? [...set].sort((a) => (a === "none" ? 1 : -1)).slice(0, 16) : []);
+  return { bg: list(bg), fc: list(fc) };
 }
 
 /* --------------------------------- istatistik --------------------------------- */

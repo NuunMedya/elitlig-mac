@@ -3,6 +3,23 @@
 // Sonuç: { label, icon, hint, route, arg? } — go(route, arg) ile açılır.
 import { includesTr, formatMoney, formatDate } from "./helpers";
 
+/** Ajanda araması: 30 gün öncesinden 180 gün sonrasına (gün başına sabit: önbellek anahtarı değişmez). */
+const eventRange = (now = new Date()) => {
+  const at = (days) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days).toISOString();
+  return { from: at(-30), to: at(180), todos: "0" };
+};
+/** Tekrarlanan etkinlikte sıradaki (yoksa son) gösterim kalır. */
+const nextOccurrences = (events, now = Date.now()) => {
+  const byId = new Map();
+  events.forEach((e) => {
+    const at = Date.parse(e.occurrence_start || e.start_at);
+    const cur = byId.get(e.id);
+    const curAt = cur ? Date.parse(cur.occurrence_start || cur.start_at) : null;
+    if (!cur || (curAt < now && at > curAt) || (at >= now && at < curAt)) byId.set(e.id, e);
+  });
+  return [...byId.values()];
+};
+
 /** Aranacak veriler (bağlantı yoksa api önbelleğinden). get: (path, query) => Promise<{ ok, data }> */
 export function loadSearchSources(get) {
   return Promise.all([
@@ -16,7 +33,8 @@ export function loadSearchSources(get) {
     get("/api/chat/conversations"),
     get("/api/chat/directory"),
     get("/api/tools/equipment/items", { page_size: 500, include_retired: "1" }),
-  ]).then(([todos, notes, contacts, sheets, ledger, projects, follow, chats, people, equipment]) => ({
+    get("/api/tools/events", eventRange()),
+  ]).then(([todos, notes, contacts, sheets, ledger, projects, follow, chats, people, equipment, events]) => ({
     todos: todos.ok ? todos.data?.items || [] : [],
     notes: notes.ok ? notes.data?.items || [] : [],
     notebooks: notes.ok ? notes.data?.notebooks || [] : [],
@@ -27,6 +45,7 @@ export function loadSearchSources(get) {
     leads: follow.ok ? follow.data?.leads || [] : [],
     chats: chats.ok ? chats.data?.conversations || [] : [],
     people: people.ok ? [...(people.data?.staff || []), ...(people.data?.managers || []), ...(people.data?.players || [])] : [],
+    events: events?.ok ? events.data?.items || [] : [],
     equipment: equipment.ok ? equipment.data?.items || [] : [],
   }));
 }
@@ -47,6 +66,7 @@ export function searchSources(s, query) {
     out.push({ label: p.name, icon: "user", hint: `Mesaj gönder · ${p.team_name && p.team_name !== p.name ? p.team_name : p.subtitle || ""}`, route: "messages", arg: { userId: p.user_id } });
   });
   s.todos.filter((t) => includesTr(`${t.title} ${t.body}`, query)).slice(0, 6).forEach((t) => out.push({ label: t.title, icon: "checkSquare", hint: t.status === "done" ? "Tamamlandı" : t.dueAt ? formatDate(t.dueAt) : "Yapılacaklar", route: `todos:${t.id}` }));
+  nextOccurrences((s.events || []).filter((e) => includesTr(`${e.title} ${e.location || ""} ${e.description || ""}`, query))).slice(0, 5).forEach((e) => { const at = e.occurrence_start || e.start_at; out.push({ label: e.title, icon: "calendar", hint: `Etkinlik · ${formatDate(at)}`, route: "agenda", arg: { date: at } }); });
   s.notes.filter((n) => includesTr(`${n.title} ${n.body} ${(n.tags || []).join(" ")} ${(n.checklist || []).map((c) => c.text).join(" ")}`, query)).slice(0, 6).forEach((n) => out.push({ label: n.title || (n.body || "Not").slice(0, 60), icon: "note", hint: "Not", route: `notes:${n.id}` }));
   (s.notebooks || []).filter((nb) => includesTr(nb.name, query)).slice(0, 4).forEach((nb) => out.push({ label: `${nb.emoji ? `${nb.emoji} ` : ""}${nb.name}`, icon: "folder", hint: "Defter", route: "notes", arg: { notebook: nb.id } }));
   s.contacts.filter((c) => includesTr(`${c.name} ${c.company} ${c.phone} ${c.email} ${c.city}`, query)).slice(0, 6).forEach((c) => out.push({ label: c.name, icon: "user", hint: c.phone || c.company || "Kişi", route: `contacts:${c.id}` }));

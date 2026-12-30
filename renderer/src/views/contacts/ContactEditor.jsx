@@ -34,7 +34,7 @@ export default function ContactEditor({ initial = {}, member, audiences = [], on
     name: src.name || member?.name || "", company: src.company || "", title: src.title || "", city: src.city || "", address: src.address || "", website: src.website || "",
     phones: src.phones.length ? src.phones : [{ label: "cep", value: "" }], emails: src.emails.length ? src.emails : [{ label: "kişisel", value: "" }],
     socials: src.socials, birthday: bd ? `${bd.year || 2000}-${pad(bd.month)}-${pad(bd.day)}` : "", noYear: Boolean(bd && !bd.year), avatar_url: src.avatar_url || "",
-    tags: (src.tags || []).join(", "), note: src.note || "", favorite: Boolean(src.favorite), audience_ids: (src.audience_ids || []).map(Number),
+    tags: (src.tags || []).join(", "), note: src.note || "", custom_fields: src.custom_fields || [], favorite: Boolean(src.favorite), audience_ids: (src.audience_ids || []).map(Number),
   });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
@@ -45,7 +45,7 @@ export default function ContactEditor({ initial = {}, member, audiences = [], on
     setBusy(true);
     const p = birthdayParts(form.birthday);
     const birthday = !form.birthday ? null : form.noYear && p ? `--${pad(p.month)}-${pad(p.day)}` : form.birthday;
-    const personal = { tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean), note: form.note, favorite: form.favorite, audience_ids: form.audience_ids, birthday, socials: form.socials.filter((s) => s.value.trim()), avatar_url: form.avatar_url || null };
+    const personal = { tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean), note: form.note, favorite: form.favorite, audience_ids: form.audience_ids, birthday, socials: form.socials.filter((s) => s.value.trim()), avatar_url: form.avatar_url || null, custom_fields: form.custom_fields.filter((f) => f.label.trim() && f.value.trim()) };
     const body = linked ? { ...personal, name: form.name, member_user_id: member.id } : { ...personal, name: form.name, company: form.company, title: form.title, city: form.city, address: form.address, website: form.website || null, phones: form.phones.filter((x) => x.value.trim()), emails: form.emails.filter((x) => x.value.trim()) };
     const res = editing ? await patch(`/api/tools/contacts/${initial.id}`, body) : await post("/api/tools/contacts", body, { tempId: tempId() });
     setBusy(false);
@@ -81,6 +81,18 @@ export default function ContactEditor({ initial = {}, member, audiences = [], on
               </div>
             ))}
             <button type="button" className="rb-add" onClick={() => setForm({ ...form, socials: [...form.socials, { network: "instagram", value: "" }] })}><Icon name="plus" size={12} /> Sosyal hesap ekle</button>
+          </div>
+        </Field>
+        <Field label="Özel alanlar" className="span2">
+          <div className="rb-entries">
+            {form.custom_fields.map((f, i) => (
+              <div key={i} className="rb-entry">
+                <input className="rb-entry__name" value={f.label} maxLength={60} placeholder="Alan adı (ör. Lisans no)" aria-label={`Özel alan ${i + 1} adı`} onChange={(e) => setForm({ ...form, custom_fields: form.custom_fields.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })} />
+                <input value={f.value} maxLength={300} placeholder="Değer" aria-label={`Özel alan ${i + 1} değeri`} onChange={(e) => setForm({ ...form, custom_fields: form.custom_fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
+                <button type="button" className="icon-btn icon-btn--xs" onClick={() => setForm({ ...form, custom_fields: form.custom_fields.filter((_, j) => j !== i) })} aria-label={`Özel alan ${i + 1} sil`}><Icon name="x" size={12} /></button>
+              </div>
+            ))}
+            {form.custom_fields.length < 20 && <button type="button" className="rb-add" onClick={() => setForm({ ...form, custom_fields: [...form.custom_fields, { label: "", value: "" }] })}><Icon name="plus" size={12} /> Alan ekle</button>}
           </div>
         </Field>
         <Field label="Hedef kitleler" className="span2">

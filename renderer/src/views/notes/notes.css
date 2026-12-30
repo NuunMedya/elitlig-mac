@@ -187,3 +187,48 @@ button.nt-person:hover { background: var(--tool-soft); }
 .nt-items { align-content: start; }
 .nt-item { box-sizing: border-box; min-width: 0; }
 .nt-items > li { min-width: 0; }
+
+/* hatırlatma, son tarih, çizim, toplu işlem, pano */
+.nt-link { border: 0; background: none; color: var(--tool); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+.nt-link:hover:not(:disabled) { background: var(--tool-soft); }
+.nt-listpane__title .nt-link { margin-left: auto; }
+.menu.is-set > .icon-btn { color: var(--tool); background: var(--tool-soft); }
+.nt-remind { color: var(--tool); }
+.nt-remind.is-past { color: var(--muted); }
+.nt-due { display: inline-block; padding: 0 7px; border-radius: 6px; font-size: .82em; font-weight: 600; white-space: nowrap; background: var(--surface-2); color: var(--muted); }
+.nt-due.is-overdue { background: var(--red-soft, rgba(220,38,38,.12)); color: var(--red); }
+.nt-due.is-today, .nt-due.is-soon { background: var(--amber-soft); color: var(--text); }
+.nt-md__acts { display: inline-flex; margin-left: auto; opacity: 0; flex: none; }
+.nt-md__task:hover .nt-md__acts, .nt-md__acts:focus-within { opacity: 1; }
+.nt-md__acts .icon-btn { width: 26px; height: 24px; }
+.nt-md__act.is-done { color: var(--green); }
+.nt-md__img { display: block; max-width: 100%; max-height: 440px; border-radius: 10px; border: 1px solid var(--border); margin: 4px 0; }
+.nt-toolbar__task { margin-left: auto; display: inline-flex; align-items: center; }
+.nt-draws h4 { margin: 0 0 6px; font-size: 11px; color: var(--muted); }
+.nt-draws__row { display: flex; gap: 8px; overflow-x: auto; }
+.nt-draw { flex: none; width: 96px; height: 126px; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: #fff; overflow: hidden; cursor: zoom-in; color: #777; }
+.nt-draw:hover { border-color: var(--tool); }
+.nt-draw img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.nt-draw__canvas { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.nt-bulk { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 5px 8px; border-radius: 10px; background: var(--tool-soft); font-size: 12px; }
+.nt-pickbox { width: 16px; height: 16px; flex: none; border: 1.5px solid var(--border); border-radius: 5px; display: inline-grid; place-items: center; background: var(--surface); }
+.nt-pickbox.is-on { background: var(--tool); border-color: var(--tool); }
+.nt-item strong .nt-pickbox svg { color: #fff; }
+.nt-side__nb.is-over, .nt-col.is-over { background: var(--tool-soft); box-shadow: inset 0 0 0 2px var(--tool); }
+.nt-listpane.is-board { width: auto; flex: 1.4; min-width: 300px; }
+.nt-board { display: flex; gap: 10px; overflow: auto; align-items: flex-start; flex: 1; min-height: 0; padding-bottom: 8px; }
+.nt-col { flex: 0 0 230px; background: var(--surface-2); border-radius: 12px; padding: 8px; }
+.nt-col header { display: flex; align-items: center; gap: 6px; padding: 0 4px 6px; }
+.nt-col header > span:first-child { color: var(--nb, var(--muted)); }
+.nt-col h3 { margin: 0; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt-col header small { color: var(--muted); margin-right: auto; }
+.nt-col__list { display: flex; flex-direction: column; gap: 6px; min-height: 50px; }
+.nt-card { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 9px 10px; text-align: left; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
+.nt-card:hover, .nt-card.is-active { border-color: var(--tool); }
+.nt-card.has-color { border-left: 4px solid var(--nt-cover); }
+.nt-card img { width: 100%; height: 80px; object-fit: cover; object-position: top; border-radius: 6px; background: #fff; }
+.nt-card strong { font-size: 13px; }
+.nt-card span { font-size: 12px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.nt-card small { font-size: 11px; color: var(--faint); }
+.nt-listpane__head .nt-searchrow { display: flex; align-items: center; gap: 4px; }
+.nt-searchrow .search-box { flex: 1; min-width: 0; width: auto; }

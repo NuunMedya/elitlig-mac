@@ -1,5 +1,6 @@
+import { TEMPLATES } from "../src/lib/sheets/sheetTemplates";
 import { createEvaluator } from "../src/lib/sheets/sheetEngine";
-import { mergeWorkbooks, TEMPLATES, blockFromText, copyBlock, fill, normRange, pasteBlock, renameSheet, shiftAxis, sortRange, styleRange, writeCells } from "../src/lib/sheets/sheetOps";
+import { mergeWorkbooks, blockFromText, copyBlock, fill, normRange, pasteBlock, renameSheet, shiftAxis, sortRange, styleRange, writeCells } from "../src/lib/sheets/sheetOps";
 
 const book = (cells, name = "Sayfa1") => ({ sheets: [{ name, rows: 20, cols: 10, cells: Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, { v }])), colW: {} }] });
 const val = (b, key, si = 0) => createEvaluator(b).value(si, key);
@@ -41,8 +42,8 @@ test("satır ekle/sil hücreleri kaydırır, formülleri ve diğer sayfaları g�
   expect(ins.sheets[1].cells.A1.v).toBe("=Sayfa1!A4");
   expect(val(ins, "A1", 1)).toBe(3);
   const del = shiftAxis(b, 0, "row", 0, -1);
-  expect(del.sheets[0].cells.A2.v).toBe("=TOPLA(#BAŞV!:A1)");
-  expect(val(del, "A2").code).toBe("#DEĞER!");
+  expect(del.sheets[0].cells.A2.v).toBe("=TOPLA(A1:A1)");
+  expect(shiftAxis(b, 0, "row", 0, -2).sheets[0].cells.A1.v).toBe("=TOPLA(#BAŞV!)");
 });
 
 test("sıralama hesaplanmış değere göre, boşlar sonda", () => {
@@ -70,7 +71,7 @@ test("şablonlar hatasız hesaplanır", () => {
     }));
   }
   const dues = TEMPLATES.find((t) => t.key === "dues").build();
-  expect(val(dues, "D10")).toBe(450);
+  expect(val(dues, "O15")).toBe("0 / 10");
   expect(val(TEMPLATES.find((t) => t.key === "standings").build(), "J2")).toBe(1);
 });
 

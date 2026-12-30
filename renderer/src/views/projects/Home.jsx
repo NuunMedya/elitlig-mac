@@ -11,7 +11,11 @@ import NewProject from "./NewProject";
 import Timeline from "./timeline/Timeline";
 import { GlobalPortfolio } from "./Portfolio";
 import { PROJECT_VIEWS, PROJECT_SORTS, sortProjects } from "../../lib/projectViews";
+import MyWork from "./MyWork";
+import { request } from "../../api";
+import { useRun } from "./common";
 import "./projHome.css";
+import "./work.css";
 
 export default function Home({ section, newProject, nonce, onSection, onOpen, go, auth }) {
   const [archived, setArchived] = useState("0");
@@ -31,7 +35,18 @@ export default function Home({ section, newProject, nonce, onSection, onOpen, go
 
   const items = useMemo(() => list.data?.items || [], [list.data]);
   const meta = list.data?.meta || {};
-  const shown = sortProjects(items.filter((p) => (!status || p.status === status) && (!q || includesTr(`${p.name} ${p.description} ${p.owner_name}`, q))), sort);
+  const run = useRun();
+  const [group, setGroup] = useState(""); // "f:klasör" | "t:etiket"
+  const folders = useMemo(() => [...new Set(items.map((p) => p.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr")), [items]);
+  const tags = useMemo(() => [...new Set(items.flatMap((p) => p.tags || []))].sort((a, b) => a.localeCompare(b, "tr")), [items]);
+  const inGroup = (p) => !group || (group.startsWith("f:") ? p.folder === group.slice(2) : (p.tags || []).includes(group.slice(2)));
+  const shown = sortProjects(items.filter((p) => (!status || p.status === status) && inGroup(p) && (!q || includesTr([p.name, p.description, p.owner_name, p.folder, ...(p.tags || [])].filter(Boolean).join(" "), q))), sort);
+  const archive = async (p) => {
+    const r = await request({ method: "PATCH", path: `${BASE}/${p.id}`, body: { archived: !p.archived }, queue: false });
+    if (run(r, p.archived ? `“${p.name}” arşivden çıkarıldı.` : `“${p.name}” arşive kaldırıldı.`)) list.reload({ quiet: true });
+  };
+  // Klasör varsa projeler klasör başlıklarıyla sıralanır.
+  const folded = folders.length > 0 && !group ? [...folders, null].map((f) => ({ name: f, items: shown.filter((p) => (p.folder || null) === f) })).filter((g) => g.items.length) : [{ name: null, items: shown }];
   const fu = useMemo(() => groupFollowups(follow.data), [follow.data]);
   const dueCount = fu.overdueLeads.length + fu.todayLeads.length + fu.overdueSteps.length;
   const totals = items.reduce((t, p) => ({ steps: t.steps + p.stats.steps.total, done: t.done + p.stats.steps.done, leads: t.leads + p.stats.leads.total, due: t.due + p.stats.leads.due }), { steps: 0, done: 0, leads: 0, due: 0 });
@@ -71,6 +86,7 @@ export default function Home({ section, newProject, nonce, onSection, onOpen, go
           <select className="select-sm" value={sort} onChange={(e) => chooseSort(e.target.value)} aria-label="Sıralama">
             {PROJECT_SORTS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
           </select>
+          {(folders.length > 0 || tags.length > 0) && <select className="select-sm" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Klasör ve etiket"><option value="">Tüm klasörler</option>{folders.length > 0 && <optgroup label="Klasör">{folders.map((f) => <option key={f} value={`f:${f}`}>{f}</option>)}</optgroup>}{tags.length > 0 && <optgroup label="Etiket">{tags.map((t) => <option key={t} value={`t:${t}`}>{t}</option>)}</optgroup>}</select>}
           <span className="spacer" />
           <div className="proj-views" role="radiogroup" aria-label="Görünüm">
             {PROJECT_VIEWS.map((v) => (
@@ -91,13 +107,13 @@ export default function Home({ section, newProject, nonce, onSection, onOpen, go
           (view === "list" || view === "table") ? (
             <>
               {view === "list"
-                ? <div className="proj-list">{shown.map((p) => <ProjectRow key={p.id} p={p} meta={meta} onOpen={(extra) => onOpen(p.id, extra)} onOpenStep={(stepId) => onOpen(p.id, { tab: "process", step: stepId })} />)}</div>
+                ? <div className="proj-list">{folded.map((g) => <React.Fragment key={g.name || "-"}>{folded.length > 1 && <FolderTitle g={g} />}{g.items.map((p) => <ProjectRow key={p.id} p={p} onArchive={() => archive(p)} meta={meta} onOpen={(extra) => onOpen(p.id, extra)} onOpenStep={(stepId) => onOpen(p.id, { tab: "process", step: stepId })} />)}</React.Fragment>)}</div>
                 : <ProjectTable items={shown} meta={meta} onOpen={(id, extra) => onOpen(id, extra)} />}
               {!shown.length && <Empty icon="layers" title={archived === "1" ? "Arşivde proje yok" : q || status ? "Eşleşen proje yok" : "Henüz proje yok"} text={q || status ? "Süzgeçleri değiştirip yeniden deneyin." : "Yeni proje ile başlayın."} action={archived === "0" && !q && !status ? <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}><Icon name="plus" /> Yeni proje</button> : null} />}
             </>
           ) : (
           <div className={`proj-grid proj-grid--${view}`}>
-            {shown.map((p) => <ProjectCard key={p.id} p={p} meta={meta} compact={view === "compact"} onOpen={(extra) => onOpen(p.id, extra)} onOpenStep={(stepId) => onOpen(p.id, { tab: "process", step: stepId })} onOpenLeads={() => onOpen(p.id, { tab: "leads", kind: "customer", leadFilter: { due: "due" } })} />)}
+            {folded.map((g) => <React.Fragment key={g.name || "-"}>{folded.length > 1 && <FolderTitle g={g} />}{g.items.map((p) => <ProjectCard key={p.id} p={p} onArchive={() => archive(p)} meta={meta} compact={view === "compact"} onOpen={(extra) => onOpen(p.id, extra)} onOpenStep={(stepId) => onOpen(p.id, { tab: "process", step: stepId })} onOpenLeads={() => onOpen(p.id, { tab: "leads", kind: "customer", leadFilter: { due: "due" } })} />)}</React.Fragment>)}
             {archived === "0" && !q && !status && (
               <button type="button" className="proj-card proj-card--new" onClick={() => setCreating(true)}>
                 <span className="proj-card__plus"><Icon name="plus" size={22} /></span>
@@ -112,7 +128,7 @@ export default function Home({ section, newProject, nonce, onSection, onOpen, go
       </>)}
 
       {section === "timeline" && <Timeline onOpenProject={(id) => onOpen(id, { tab: "timeline" })} />}
-      {section === "followups" && <Followups res={follow} fu={fu} onOpen={onOpen} />}
+      {section === "followups" && <Followups res={follow} fu={fu} onOpen={onOpen} statuses={meta.step_statuses} />}
       {section === "portfolio" && <GlobalPortfolio projects={items} onOpenProject={(id) => onOpen(id, { tab: "portfolio" })} />}
 
       {creating && <NewProject meta={meta} onClose={() => setCreating(false)} onCreated={(item) => { setCreating(false); list.reload({ quiet: true }); onOpen(item.id); }} />}
@@ -121,7 +137,8 @@ export default function Home({ section, newProject, nonce, onSection, onOpen, go
 }
 
 const endLabel = (p) => (p.end_date ? new Date(`${p.end_date}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "numeric" }) : null);
-const PROJECT_MENU = (onOpen) => [
+const FolderTitle = ({ g }) => <h3 className="pw-folder" style={{ gridColumn: "1 / -1" }}><Icon name="folder" size={14} /> {g.name || "Klasörsüz"} <small>{g.items.length}</small></h3>;
+const PROJECT_MENU = (onOpen, p, onArchive) => [
   { label: "Süreç", icon: "list", onClick: () => onOpen({ tab: "process" }) },
   { label: "Müşteri görüşmeleri", icon: "users", onClick: () => onOpen({ tab: "leads", kind: "customer" }) },
   { label: "Tedarik görüşmeleri", icon: "handshake", onClick: () => onOpen({ tab: "leads", kind: "supplier" }) },
@@ -129,9 +146,10 @@ const PROJECT_MENU = (onOpen) => [
   { label: "Portföy", icon: "briefcase", onClick: () => onOpen({ tab: "portfolio" }) },
   "-",
   { label: "Ayarlar", icon: "sliders", onClick: () => onOpen({ tab: "settings" }) },
+  p.access?.can_edit && { label: p.archived ? "Arşivden çıkar" : "Arşive kaldır", icon: "archive", onClick: onArchive },
 ];
 
-function ProjectCard({ p, meta, compact = false, onOpen, onOpenStep, onOpenLeads }) {
+function ProjectCard({ p, onArchive, meta, compact = false, onOpen, onOpenStep, onOpenLeads }) {
   const s = p.stats;
   const tone = PROJECT_STATUS_TONE[p.status];
   return (
@@ -142,8 +160,9 @@ function ProjectCard({ p, meta, compact = false, onOpen, onOpenStep, onOpenLeads
           <strong title={p.name}>{p.name}</strong>
           <small><span className={`pill pill--xs ${tone ? `pill--${tone}` : ""}`}>{label(meta.project_statuses, p.status)}</span>{endLabel(p) ? <> · bitiş {endLabel(p)}</> : null}</small>
         </div>
-        <MenuButton label="Proje kısayolları" items={PROJECT_MENU(onOpen)} />
+        <MenuButton label="Proje kısayolları" items={PROJECT_MENU(onOpen, p, onArchive)} />
       </header>
+      {p.tags?.length > 0 && !compact && <div className="pw-tags">{p.tags.map((t) => <span key={t} className="pill pill--xs">{t}</span>)}</div>}
       {p.description && !compact && <p className="proj-card__desc">{p.description}</p>}
       <div className="proj-card__progress">
         <div><strong>%{s.steps.progress}</strong><span>{s.steps.done}/{s.steps.total - s.steps.skipped} adım tamamlandı</span></div>
@@ -172,7 +191,7 @@ function ProjectCard({ p, meta, compact = false, onOpen, onOpenStep, onOpenLeads
   );
 }
 
-function ProjectRow({ p, meta, onOpen, onOpenStep }) {
+function ProjectRow({ p, onArchive, meta, onOpen, onOpenStep }) {
   const s = p.stats;
   const tone = PROJECT_STATUS_TONE[p.status];
   return (
@@ -192,22 +211,22 @@ function ProjectRow({ p, meta, onOpen, onOpenStep }) {
         {s.leads.due > 0 && <span className="is-warn"><Icon name="phone" size={12} /> {s.leads.due} aranacak</span>}
         {s.next_due && <button type="button" className={s.next_due.overdue ? "is-alert" : ""} onClick={(e) => { e.stopPropagation(); onOpenStep(s.next_due.id); }} title={s.next_due.title}><Icon name="flag" size={12} /> {dueLabel(s.next_due.due_date)}</button>}
       </div>
-      <span onClick={(e) => e.stopPropagation()} role="presentation"><MenuButton label="Proje kısayolları" items={PROJECT_MENU(onOpen)} /></span>
+      <span onClick={(e) => e.stopPropagation()} role="presentation"><MenuButton label="Proje kısayolları" items={PROJECT_MENU(onOpen, p, onArchive)} /></span>
     </div>
   );
 }
 
 const TABLE_COLS = [
-  ["name", "Proje"], ["status", "Durum"], ["progress", "İlerleme"], ["overdue", "Geciken"], ["questions", "Soru"], ["due", "Aranacak"], ["portfolio", "Portföy"], ["budget", "Tahmini net"], ["end", "Bitiş"], ["owner", "Sahip"],
+  ["name", "Proje"], ["status", "Durum"], ["progress", "İlerleme"], ["overdue", "Geciken"], ["next", "Sıradaki"], ["questions", "Soru"], ["due", "Aranacak"], ["portfolio", "Portföy"], ["spend", "Gider (ödenen / plan)"], ["budget", "Tahmini net"], ["end", "Bitiş"], ["owner", "Sahip"],
 ];
 function ProjectTable({ items, meta, onOpen }) {
   const [order, setOrder] = useState({ key: null, dir: 1 });
   const rows = useMemo(() => {
     if (!order.key) return items;
-    const val = (p) => ({ name: p.name, status: label(meta.project_statuses, p.status), progress: p.stats.steps.progress, overdue: p.stats.steps.overdue, questions: p.stats.open_questions, due: p.stats.leads.due, portfolio: p.stats.portfolio, budget: p.stats.finance?.estimate_net ?? 0, end: p.end_date || "9999", owner: p.owner_name || "" }[order.key]);
+    const val = (p) => ({ name: p.name, status: label(meta.project_statuses, p.status), progress: p.stats.steps.progress, overdue: p.stats.steps.overdue, next: p.stats.next_due?.due_date || "9999", spend: p.stats.finance?.paid_expense ?? 0, questions: p.stats.open_questions, due: p.stats.leads.due, portfolio: p.stats.portfolio, budget: p.stats.finance?.estimate_net ?? 0, end: p.end_date || "9999", owner: p.owner_name || "" }[order.key]);
     return [...items].sort((a, b) => { const x = val(a); const y = val(b); return (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "tr")) * order.dir; });
   }, [items, order, meta]);
-  const head = (k, t) => <th key={k} className={["progress", "overdue", "questions", "due", "portfolio", "budget"].includes(k) ? "num" : ""}><button type="button" className="proj-table__sort" onClick={() => setOrder((o) => ({ key: k, dir: o.key === k ? -o.dir : 1 }))}>{t}{order.key === k ? (order.dir > 0 ? " ▲" : " ▼") : ""}</button></th>;
+  const head = (k, t) => <th key={k} className={["progress", "overdue", "questions", "due", "portfolio", "spend", "budget"].includes(k) ? "num" : ""}><button type="button" className="proj-table__sort" onClick={() => setOrder((o) => ({ key: k, dir: o.key === k ? -o.dir : 1 }))}>{t}{order.key === k ? (order.dir > 0 ? " ▲" : " ▼") : ""}</button></th>;
   if (!items.length) return null;
   return (
     <div className="table-wrap proj-table">
@@ -222,9 +241,11 @@ function ProjectTable({ items, meta, onOpen }) {
                 <td><span className={`pill pill--xs ${PROJECT_STATUS_TONE[p.status] ? `pill--${PROJECT_STATUS_TONE[p.status]}` : ""}`}>{label(meta.project_statuses, p.status)}</span></td>
                 <td className="num"><span className="proj-table__prog"><Progress value={s.steps.progress} color={p.color} /> %{s.steps.progress}</span></td>
                 <td className={`num ${s.steps.overdue ? "text-red" : ""}`}>{s.steps.overdue}</td>
+                <td>{s.next_due ? <button type="button" className="pw-next" title={s.next_due.title} onClick={(e) => { e.stopPropagation(); onOpen(p.id, { tab: "process", step: s.next_due.id }); }}><b className={s.next_due.overdue ? "text-red" : ""}>{dueLabel(s.next_due.due_date)}</b> {s.next_due.title}</button> : "—"}</td>
                 <td className="num">{s.open_questions}</td>
                 <td className="num">{s.leads.due}</td>
                 <td className="num">{s.portfolio}</td>
+                <td className={`num ${s.finance?.estimate_expense > 0 && s.finance.paid_expense > s.finance.estimate_expense ? "text-red" : ""}`}>{s.finance?.paid_expense || s.finance?.estimate_expense ? <>{money(s.finance.paid_expense || 0)} <small className="muted">/ {money(s.finance.estimate_expense || 0)}</small></> : "—"}</td>
                 <td className={`num ${(s.finance?.estimate_net || 0) < 0 ? "text-red" : ""}`}>{s.finance && (s.finance.estimate_income || s.finance.estimate_expense) ? money(s.finance.estimate_net) : "—"}</td>
                 <td>{endLabel(p) || "—"}</td>
                 <td>{p.owner_name || "—"}</td>
@@ -237,11 +258,10 @@ function ProjectTable({ items, meta, onOpen }) {
   );
 }
 
-function Followups({ res, fu, onOpen }) {
+function Followups({ res, fu, onOpen, statuses }) {
   if (res.loading && !res.data) return <Spinner />;
   if (res.error && !res.data) return <ErrorNote error={res.error} onRetry={res.reload} />;
   const leads = [...fu.overdueLeads, ...fu.todayLeads, ...fu.upcomingLeads];
-  const steps = [...fu.overdueSteps, ...fu.steps];
   return (
     <div className="follow-grid">
       <section className={`card ${fu.overdueLeads.length ? "due-col--alert" : ""}`}>
@@ -257,16 +277,7 @@ function Followups({ res, fu, onOpen }) {
           );
         }) : <Empty icon="phone" title="Aranacak kimse yok" text="Görüşme sonucu girdiğinizde sonraki arama tarihi kendiliğinden buraya düşer." />}
       </section>
-      <section className="card">
-        <header className="card__head"><h2 className="card__title"><Icon name="checkSquare" /> Adımlarım ve yaklaşanlar</h2><span className="muted small">{steps.length}</span></header>
-        {steps.length ? steps.slice(0, 60).map((s) => (
-          <button key={`s${s.id}`} type="button" className="fu-row" onClick={() => onOpen(s.project_id, { tab: "process", step: s.id })}>
-            <span className="fu-row__bar" style={{ background: s.project_color }} />
-            <span className="fu-row__main"><strong>{s.title}</strong><small>{s.project_name}{s.responsible?.length ? ` · ${s.responsible.join(", ")}` : ""}</small></span>
-            <span className={`fu-row__when ${fu.overdueSteps.includes(s) ? "text-red" : ""}`}>{s.due_date ? dueLabel(s.due_date) : "Tarihsiz"}</span>
-          </button>
-        )) : <Empty icon="checkSquare" title="Bekleyen adım yok" text="Size atanan ya da 7 gün içinde biten adımlar burada görünür." />}
-      </section>
+      <MyWork statuses={statuses} onOpen={onOpen} onChanged={() => res.reload({ quiet: true })} />
       <section className="card">
         <header className="card__head"><h2 className="card__title"><Icon name="help" /> Açık sorular</h2><span className="muted small">{fu.questions.length}</span></header>
         {fu.questions.length ? fu.questions.slice(0, 60).map((q) => (

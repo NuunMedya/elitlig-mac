@@ -28,6 +28,7 @@ export const memberRow = (m, card) => {
 };
 
 export const compareRows = (sort) => (a, b) => {
+  if (sort === "contact") return (Date.parse(b.card?.last_contact_at || 0) || 0) - (Date.parse(a.card?.last_contact_at || 0) || 0) || compareNames(a.name, b.name);
   if (sort === "name" || sort === "name_desc") { const cmp = compareNames(a.name, b.name); return sort === "name" ? cmp : -cmp; }
   const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
   const tb = b.createdAt ? Date.parse(b.createdAt) : 0;

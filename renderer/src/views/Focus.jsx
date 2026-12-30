@@ -1,12 +1,64 @@
 // Odak Sayacı: pomodoro, geri sayım ve kronometre. Sayaç ana süreçte çalışır;
 // pencere kapalıyken de menü çubuğunda kalan süre görünür, bitince bildirim gelir.
-import React, { useEffect, useState } from "react";
-import { Field, Icon, Segmented, ViewHeader, isMac } from "../components/ui";
-import { formatClock, formatTime } from "../lib/helpers";
+// Konu Yapılacaklar'dan seçilebilir; biten turlar sunucuya da yazılır ve
+// istatistik bütün cihazların turlarını gösterir (lib/focusSync.js).
+import React, { useEffect, useMemo, useState } from "react";
+import { Field, Icon, Modal, Segmented, Spinner, ViewHeader, isMac, useResult } from "../components/ui";
+import { formatClock, formatDate, formatTime, includesTr } from "../lib/helpers";
+import { get, patch, useResource } from "../api";
+import { lastDays, minutesText, weeklyTotals } from "../lib/focusStats";
+import "./focus.css";
 
 const PHASES = [{ value: "focus", label: "Odak" }, { value: "short", label: "Kısa mola" }, { value: "long", label: "Uzun mola" }];
 
+/** Yapılacaklar'dan iş seçme penceresi. */
+function TaskPicker({ onPick, onClose }) {
+  const [tasks, setTasks] = useState(null);
+  const [q, setQ] = useState("");
+  useEffect(() => { get("/api/todos", { view: "mine" }).then((r) => setTasks(r.ok ? (r.data?.items || []).filter((t) => t.status !== "done" && !(t.project?.held && !t.dueAt)) : [])); }, []);
+  const shown = (tasks || []).filter((t) => !q.trim() || includesTr(`${t.title} ${t.project?.name || ""}`, q)).sort((a, b) => (Date.parse(a.dueAt) || Infinity) - (Date.parse(b.dueAt) || Infinity) || 0).slice(0, 50);
+  return (
+    <Modal title="Hangi işe odaklanacaksınız?" width={440} onClose={onClose}>
+      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="İş ara" aria-label="İş ara" onKeyDown={(e) => { if (e.key === "Enter" && shown[0]) onPick(shown[0]); }} />
+      <div className="fc-pick">
+        {tasks === null ? <Spinner /> : !shown.length ? <p className="muted">{q ? "Eşleşen iş yok." : "Açık iş yok."}</p> : shown.map((t) => (
+          <button key={t.id} type="button" onClick={() => onPick(t)}><strong>{t.title}</strong><small>{[t.project?.name, t.dueAt ? formatDate(t.dueAt, { day: "numeric", month: "short" }) : null].filter(Boolean).join(" · ")}</small></button>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+function Stats() {
+  const [mode, setMode] = useState("day");
+  const res = useResource("/api/tools/focus?days=84");
+  useEffect(() => {
+    const again = () => res.reload({ quiet: true });
+    window.addEventListener("elitlig:focus-saved", again);
+    return () => window.removeEventListener("elitlig:focus-saved", again);
+  }, [res.reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  const data = res.data;
+  const bars = useMemo(() => (!data ? [] : mode === "week" ? weeklyTotals(data.daily, 12) : lastDays(data.daily, 7)), [data, mode]);
+  if (!data) return res.loading ? <section className="card"><Spinner /></section> : null;
+  const max = Math.max(1, ...bars.map((b) => b.minutes));
+  return (
+    <section className="card">
+      <div className="fc-head"><h3 className="card__title">İstatistik</h3><Segmented value={mode} onChange={setMode} size="sm" options={[{ value: "day", label: "7 gün" }, { value: "week", label: "12 hafta" }]} /></div>
+      <div className="focus-mini">
+        <div><strong>{minutesText(data.totals.week)}</strong><span>bu hafta</span></div>
+        <div><strong>{data.totals.streak}</strong><span>gün üst üste</span></div>
+      </div>
+      <ol className="fc-bars" aria-label={mode === "week" ? "Haftalık odak dakikaları" : "Günlük odak dakikaları"}>
+        {bars.map((b, i) => <li key={b.day} title={`${b.label}: ${minutesText(b.minutes)}`} className={i === bars.length - 1 ? "is-now" : ""}><span style={{ height: `${(b.minutes / max) * 100}%` }} />{(mode === "day" || i % 3 === 2) && <small>{b.short}</small>}</li>)}
+      </ol>
+      {data.top.length > 0 && <ul className="focus-history">{data.top.slice(0, 5).map((t) => <li key={t.label}><span className="fc-label">{t.label}</span><strong>{minutesText(t.minutes)}</strong></li>)}</ul>}
+    </section>
+  );
+}
+
 export default function Focus() {
+  const result = useResult();
+  const [picking, setPicking] = useState(false);
   const [s, setS] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
@@ -50,7 +102,11 @@ export default function Focus() {
             <span>{s.mode === "pomodoro" ? `${PHASES.find((p) => p.value === s.phase)?.label} · ${s.round}. tur` : stopwatch ? "Kronometre" : "Geri sayım"}</span>
             {s.running && s.endsAt && <small>Bitiş {formatTime(s.endsAt)}</small>}
           </div>
-          <input className="focus-label" value={s.label} onChange={(e) => cmd("label", { label: e.target.value })} placeholder="Ne üzerinde çalışıyorsunuz?" />
+          <div className="fc-task">
+            <input className="focus-label" value={s.label} onChange={(e) => cmd("label", { label: e.target.value })} placeholder="Ne üzerinde çalışıyorsunuz?" aria-label="Odak konusu" />
+            {s.todoId && <button type="button" className="icon-btn" title="İşi tamamla" aria-label="İşi tamamla" onClick={async () => { if (result(await patch(`/api/todos/${s.todoId}`, { status: "done" }), "İş tamamlandı.")) { cmd("label", { label: "" }); window.dispatchEvent(new Event("elitlig:todos-changed")); } }}><Icon name="check" /></button>}
+            <button type="button" className={`icon-btn${s.todoId ? " is-on" : ""}`} title="Yapılacaklardan iş seç" aria-label="Yapılacaklardan iş seç" onClick={() => setPicking(true)}><Icon name="list" /></button>
+          </div>
           <div className="focus-controls">
             <button type="button" className="icon-btn icon-btn--lg" title="Sıfırla" onClick={() => cmd("reset")}><Icon name="rotate" size={20} /></button>
             <button type="button" className="focus-play" onClick={() => cmd("toggle")} aria-label={s.running ? "Duraklat" : "Başlat"}><Icon name={s.running ? "pause" : "play"} size={30} /></button>
@@ -86,6 +142,7 @@ export default function Focus() {
               <ul className="focus-history">{todayHistory.map((h, i) => <li key={i}><span>{formatTime(h.at)}</span><span>{h.label || "Odak"}</span><strong>{h.minutes} dk</strong></li>)}</ul>
             )}
           </section>
+          <Stats />
           <section className="card">
             <h3 className="card__title">Maç süresi</h3>
             <p className="muted small">Halı saha maçı için hızlı geri sayım:</p>
@@ -95,6 +152,7 @@ export default function Focus() {
           </section>
         </aside>
       </div>
+      {picking && <TaskPicker onClose={() => setPicking(false)} onPick={(t) => { cmd("label", { label: t.title, todoId: t.id }); setPicking(false); }} />}
     </div>
   );
 }

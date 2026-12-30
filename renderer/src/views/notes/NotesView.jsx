@@ -9,11 +9,12 @@ import { Empty, ErrorNote, Icon, MenuButton, OfflineNote, Segmented, Spinner, ke
 import { del, get, patch, post, tempId, useCommand, useResource } from "../../api";
 import { formatDate, relativeTime } from "../../lib/helpers";
 import {
-  SMART_LISTS, SORTS, fileSafe, filterNotes, findByTitle, fromTemplate, highlight, noteText, noteToMarkdown, notebookPath,
+  SMART_LISTS, SORTS, dueDate, fileSafe, filterNotes, findByTitle, findDaily, moveNotebook, parseSearch, fromTemplate, highlight, noteText, noteToMarkdown, notebookPath,
   notebookTree, notesToMarkdown, previewOf, renameLinks, searchNotes, sortNotes, taskStats,
 } from "../../lib/noteCore";
 import NoteEditor from "./NoteEditor";
 import MarkdownView from "./MarkdownView";
+import { BulkBar, NoteBoard, SearchFilters } from "./extras";
 import { EventDialog, LinksDialog, NotebookDialog, ShareDialog, TaskDialog, TemplatePicker, VersionsDialog } from "./dialogs";
 import "./notes.css";
 import ExportButton, { useExportDone } from "../../components/ExportButton";
@@ -45,6 +46,10 @@ export default function NotesView({ arg, argSeq, go }) {
   const exportDone = useExportDone();
   const [projects, setProjects] = useState([]);
   const [contacts, setContacts] = useState([]);
+  const [picked, setPicked] = useState(null); // Set: seçim kipi açık
+  const [dropNb, setDropNb] = useState(null);
+  const drawingsRes = useResource("/api/tools/notes/drawings/previews");
+  const drawings = useMemo(() => new Map((drawingsRes.data?.items || []).map((d) => [Number(d.note_id), d])), [drawingsRes.data]);
   const searchRef = useRef(null);
 
   const notes = useMemo(() => notesRes.data?.items || [], [notesRes.data]);
@@ -63,7 +68,8 @@ export default function NotesView({ arg, argSeq, go }) {
 
   const source = scope.list === "trash" ? trash || [] : notes;
   const scoped = useMemo(() => filterNotes(source, { ...scope, notebooks }), [source, scope, notebooks]);
-  const results = useMemo(() => (query.trim() ? searchNotes(scoped, query) : sortNotes(scoped, sort, { pinnedFirst: scope.list !== "trash" }).map((note) => ({ note, snippet: null }))), [scoped, query, sort, scope.list]);
+  const results = useMemo(() => (query.trim() ? searchNotes(scoped, query, { notebooks, drawings }) : sortNotes(scoped, sort, { pinnedFirst: scope.list !== "trash" }).map((note) => ({ note, snippet: null }))), [scoped, query, sort, scope.list, notebooks, drawings]);
+  const freeText = useMemo(() => parseSearch(query).text, [query]);
   const current = notes.find((n) => String(n.id) === String(selected)) || (trash || []).find((n) => String(n.id) === String(selected)) || null;
   const counts = useMemo(() => Object.fromEntries(SMART_LISTS.map((l) => [l.key, l.key === "trash" ? trashCount : filterNotes(notes, { list: l.key }).length])), [notes, trashCount]);
   const tree = useMemo(() => notebookTree(notebooks), [notebooks]);
@@ -129,6 +135,32 @@ export default function NotesView({ arg, argSeq, go }) {
     }
   }, [notes, replace, toast]);
 
+  const openDaily = async () => { const today = findDaily(notes); if (today) { setSelected(today.id); return; } await create("daily"); };
+  const pickNote = (n) => setPicked((s) => { const next = new Set(s); if (next.has(n.id)) next.delete(n.id); else next.add(n.id); return next; });
+  const bulk = async (kind, value) => {
+    const ids = [...picked];
+    if (!ids.length) return;
+    let action = kind;
+    if (kind === "archive" && scope.list === "archived") action = "unarchive";
+    if (kind === "pin" && notes.filter((n) => picked.has(n.id)).every((n) => n.pinned)) action = "unpin";
+    const res = await post("/api/tools/notes/bulk", { ids, action, value });
+    if (!res.ok) { result(res); return; }
+    const done = res.data?.items || [];
+    if (action === "trash" || action === "restore") { setSelected(null); notesRes.reload({ quiet: true }); if (scope.list === "trash") loadTrash(); else setTrash(null); } else done.forEach(replace);
+    setPicked(null);
+    const text = { move: "taşındı", tag: "etiketlendi", archive: "arşivlendi", unarchive: "arşivden çıkarıldı", pin: "sabitlendi", unpin: "sabitlemesi kaldırıldı", trash: "çöp kutusuna taşındı", restore: "geri alındı" }[action];
+    toast(`${done.length} not ${text}.${res.data?.failed ? ` ${res.data.failed} not sizin olmadığı için atlandı.` : ""}`, { tone: "success", ...(action === "trash" ? { action: { label: "Geri al", run: async () => { await post("/api/tools/notes/bulk", { ids: done.map((n) => n.id), action: "restore" }); notesRes.reload({ quiet: true }); } } } : {}) });
+  };
+  const moveTo = (noteId, notebookId) => {
+    const note = notes.find((n) => String(n.id) === String(noteId));
+    if (note && (note.notebook_id ?? null) !== notebookId) savePatch(note, { notebook_id: notebookId }, notebookId == null ? "Not defterden çıkarıldı." : `Not "${notebooks.find((nb) => nb.id === notebookId)?.name}" defterine taşındı.`);
+  };
+  const orderNotebook = async (nb, step) => {
+    const changes = moveNotebook(notebooks, nb.id, step);
+    setNotebooks((list) => list.map((x) => ({ ...x, ...(changes.find((c) => c.id === x.id) || {}) })));
+    for (const c of changes) { const res = await patch(`/api/tools/notes/notebooks/${c.id}`, { sort_order: c.sort_order }); if (!res.ok) { result(res); break; } }
+  };
+
   const openTitle = useCallback(async (title, id) => {
     const target = id ? notes.find((n) => n.id === id) : findByTitle(notes, title);
     if (target) { setSelected(target.id); return; }
@@ -177,6 +209,11 @@ export default function NotesView({ arg, argSeq, go }) {
     if (kind === "restore") return restore(note);
     if (kind === "archive") return savePatch(note, { archived: !note.archived }, note.archived ? "Not arşivden çıkarıldı." : "Not arşivlendi.");
     if (kind === "duplicate") { await create("blank", { kind: note.kind, title: note.title ? `${note.title} (kopya)` : "", body: note.body || "", checklist: note.checklist || [], tags: note.tags || [], color: note.color, emoji: note.emoji, notebook_id: note.notebook_id ?? null }); return undefined; }
+    if (kind === "sendTask") {
+      const due = extra.due ? dueDate(extra.due) : null;
+      const res = await post("/api/todos", { kind: due ? "reminder" : "task", title: extra.text.slice(0, 200), body: `Not Defteri: ${note.title || "Başlıksız not"}`, due_at: due ? due.toISOString() : null, project_id: note.project_id || undefined }, { tempId: tempId() });
+      return result(res, "Yapılacaklar'a eklendi.");
+    }
     if (kind === "copy") { await navigator.clipboard.writeText(noteText(note)); toast("Not panoya kopyalandı.", { tone: "success" }); return undefined; }
     if (kind === "markdown") return saveText(`${fileSafe(note.title)}.md`, noteToMarkdown(note, { notebooks }), "md", "Markdown");
     if (kind === "print") return window.elitlig.print(await noteHtml(note), note.title || "Not");
@@ -198,7 +235,7 @@ export default function NotesView({ arg, argSeq, go }) {
   };
 
   const scopeTitle = scope.notebookId != null ? notebookPath(notebooks, scope.notebookId) : scope.tag ? `#${scope.tag}` : SMART_LISTS.find((l) => l.key === scope.list)?.label;
-  const pick = (next) => { setScope(next); setSelected(null); };
+  const pick = (next) => { setScope(next); setSelected(null); setPicked(null); };
 
   return (
     <div className={`view view--nt${focus && current ? " is-focus" : ""}`}>
@@ -207,6 +244,7 @@ export default function NotesView({ arg, argSeq, go }) {
           <h1>Notlar</h1>
           <MenuButton icon="plus" label="Yeni" items={[
             { label: "Boş not", icon: "note", onClick: () => create() },
+            { label: "Bugünün notu", icon: "calendar", onClick: openDaily },
             { label: "Şablondan…", icon: "layers", onClick: () => setDialog({ kind: "templates" }) },
             "-",
             { label: "Yeni defter", icon: "folder", onClick: () => setDialog({ kind: "notebook", initial: { parent_id: scope.notebookId } }) },
@@ -223,12 +261,19 @@ export default function NotesView({ arg, argSeq, go }) {
         <nav className="nt-side__group" aria-label="Defterler">
           {!tree.length && <p className="nt-side__empty">Notları defterlere ayırın: Toplantılar, Sahalar, Lig 2026…</p>}
           {tree.map((nb) => (
-            <div key={nb.id} className={`nt-side__item nt-side__nb${scope.notebookId === nb.id ? " is-active" : ""}`} style={{ paddingLeft: 8 + nb.depth * 14 }}>
+            <div key={nb.id} className={`nt-side__item nt-side__nb${scope.notebookId === nb.id ? " is-active" : ""}${dropNb === nb.id ? " is-over" : ""}`} style={{ paddingLeft: 8 + nb.depth * 14 }}
+              onDragOver={(e) => { if (e.dataTransfer.types.includes("text/nt-note")) { e.preventDefault(); setDropNb(nb.id); } }} onDragLeave={() => setDropNb(null)}
+              onDrop={(e) => { e.preventDefault(); setDropNb(null); moveTo(e.dataTransfer.getData("text/nt-note"), nb.id); }}>
               <button type="button" className="nt-side__nbbtn" onClick={() => pick({ list: "all", notebookId: nb.id, tag: "" })} style={nb.color ? { "--nb": nb.color } : undefined}>
                 <span className="nt-side__nbicon">{nb.emoji || <Icon name="folder" size={13} />}</span><span>{nb.name}</span>
               </button>
               {nbCount.get(Number(nb.id)) > 0 && <b>{nbCount.get(Number(nb.id))}</b>}
-              <button type="button" className="icon-btn icon-btn--xs nt-side__edit" onClick={() => setDialog({ kind: "notebook", initial: nb })} aria-label={`${nb.name} defterini düzenle`}><Icon name="pencil" size={12} /></button>
+              <MenuButton className="nt-side__edit" size={13} label={`${nb.name} defteri işlemleri`} items={[
+                { label: "Düzenle…", icon: "pencil", onClick: () => setDialog({ kind: "notebook", initial: nb }) },
+                nb.depth < 2 && { label: "Alt defter ekle…", icon: "plus", onClick: () => setDialog({ kind: "notebook", initial: { parent_id: nb.id } }) },
+                { label: "Yukarı taşı", icon: "chevronUp", disabled: !moveNotebook(notebooks, nb.id, -1).length, onClick: () => orderNotebook(nb, -1) },
+                { label: "Aşağı taşı", icon: "chevronDown", disabled: !moveNotebook(notebooks, nb.id, 1).length, onClick: () => orderNotebook(nb, 1) },
+              ]} />
             </div>
           ))}
         </nav>
@@ -238,36 +283,41 @@ export default function NotesView({ arg, argSeq, go }) {
         </>}
       </aside>
 
-      <section className="nt-listpane" aria-label="Notlar">
+      <section className={`nt-listpane${layout === "board" ? " is-board" : ""}`} aria-label="Notlar">
         <div className="nt-listpane__head">
-          <div className="nt-listpane__title"><h2>{scopeTitle}</h2><span className="muted small">{results.length} not</span>{scope.list === "trash" && trashCount > 0 && <button type="button" className="btn btn--sm" onClick={emptyTrash}>Boşalt</button>}</div>
-          <div className="search-box search-box--full"><Icon name="search" size={14} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={keyLabel("Notlarda ara (⌘F)")} aria-label="Notlarda ara" onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); if (e.key === "Enter" && results[0]) setSelected(results[0].note.id); }} /></div>
+          <div className="nt-listpane__title"><h2>{scopeTitle}</h2><span className="muted small">{results.length} not</span>{layout !== "board" && results.length > 0 && picked == null && <button type="button" className="nt-link" onClick={() => setPicked(new Set())}>Seç</button>}{scope.list === "trash" && trashCount > 0 && <button type="button" className="btn btn--sm" onClick={emptyTrash}>Boşalt</button>}</div>
+          <div className="nt-searchrow"><div className="search-box search-box--full"><Icon name="search" size={14} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={keyLabel("Notlarda ara (⌘F)")} aria-label="Notlarda ara" onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); if (e.key === "Enter" && results[0]) setSelected(results[0].note.id); }} /></div><SearchFilters tags={tags.map(([t]) => t)} notebooks={tree} onAdd={(op) => { setQuery((q) => `${q.trim()} ${op} `.trimStart()); searchRef.current?.focus(); }} /></div>
           <div className="row-gap">
             <select className="select-sm" value={sort} onChange={(e) => { setSort(e.target.value); writeLocal("notes:sort", e.target.value); }} aria-label="Sıralama" disabled={Boolean(query.trim())}>{SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
-            <Segmented value={layout} onChange={(v) => { setLayout(v); writeLocal("notes:layout", v); }} size="sm" ariaLabel="Görünüm" options={[{ value: "list", icon: "list", label: "", title: "Liste" }, { value: "grid", icon: "grid", label: "", title: "Izgara" }]} />
+            <Segmented value={layout} onChange={(v) => { setLayout(v); writeLocal("notes:layout", v); }} size="sm" ariaLabel="Görünüm" options={[{ value: "list", icon: "list", label: "", title: "Liste" }, { value: "grid", icon: "grid", label: "", title: "Izgara" }, { value: "board", icon: "board", label: "", title: "Pano" }]} />
             <ExportButton id="notes" title="Not Defteri" text="" print={false} formats={["pdf", "docx", "md", "xlsx", "csv"]}
               extraItems={[{ label: "Listedekileri Markdown olarak kaydet (eski)", icon: "download", onClick: exportAll }]}
               scopes={[{ value: "view", label: `Listedekiler (${results.length})` }, { value: "all", label: `Tüm notlar (${notes.filter((n) => !n.archived).length})` }]}
               report={({ scope: sc }) => notesReport(sc === "all" ? notes.filter((n) => !n.archived) : results.map((r) => r.note), { title: `Not Defteri — ${sc === "all" ? "Tüm notlar" : scopeTitle}`, filters: query.trim() && sc !== "all" ? [`"${query.trim()}"`] : [], notebookOf: (n) => (n.notebook_id != null ? notebookPath(notebooks, n.notebook_id) : "") })} />
           </div>
         </div>
+        {picked != null && <BulkBar count={picked.size} total={results.length} notebooks={notebooks} trash={scope.list === "trash"} onAll={() => setPicked(picked.size === results.length ? new Set() : new Set(results.map((r) => r.note.id)))} onAction={bulk} onClose={() => setPicked(null)} />}
         <OfflineNote offline={notesRes.offline} savedAt={notesRes.savedAt} />
         <ErrorNote error={notesRes.error && !notesRes.data ? notesRes.error : null} onRetry={notesRes.reload} />
         {(notesRes.loading && !notesRes.data) || (scope.list === "trash" && trash == null) ? <Spinner /> : results.length === 0 ? (
           <Empty icon={scope.list === "trash" ? "trash" : "note"} title={query ? "Aramaya uyan not yok" : scope.list === "trash" ? "Çöp kutusu boş" : scope.list === "archived" ? "Arşiv boş" : "Burada not yok"} text={query ? "Tüm kelimeler notta geçmelidir." : scope.list === "trash" ? "Silinen notlar 30 gün burada kalır." : "⌘N ile yeni not oluşturun ya da bir şablon seçin."} />
+        ) : layout === "board" && scope.list !== "trash" ? (
+          <NoteBoard notes={results.map((r) => r.note)} notebooks={notebooks} activeId={selected} previews={drawings} onOpen={(n) => setSelected(n.id)} onMove={moveTo} onAdd={(id) => create("blank", { notebook_id: id })} />
         ) : (
-          <ul className={`nt-items nt-items--${layout}`}>
+          <ul className={`nt-items nt-items--${layout === "board" ? "grid" : layout}`}>
             {results.map(({ note: n, snippet }) => {
               const t = taskStats(n);
               return (
                 <li key={n.id}>
-                  <button type="button" className={`nt-item${String(selected) === String(n.id) ? " is-active" : ""}`} style={n.color ? { "--nt-cover": n.color } : undefined} onClick={() => setSelected(n.id)} aria-label={n.title || "Başlıksız not"}>
-                    <strong>{n.emoji && <span className="nt-item__emoji">{n.emoji}</span>}<Highlighted text={n.title || "Başlıksız not"} query={query} />{n.pinned && <Icon name="pin" size={11} />}</strong>
-                    <span className="nt-item__body"><Highlighted text={snippet || previewOf(n, layout === "grid" ? 200 : 110)} query={query} /></span>
+                  <button type="button" className={`nt-item${String(selected) === String(n.id) ? " is-active" : ""}`} style={n.color ? { "--nt-cover": n.color } : undefined} onClick={() => (picked == null ? setSelected(n.id) : pickNote(n))} aria-pressed={picked == null ? undefined : picked.has(n.id)} draggable={picked == null && (n.access || "owner") === "owner" && !n.deleted_at} onDragStart={(e) => { e.dataTransfer.setData("text/nt-note", String(n.id)); e.dataTransfer.effectAllowed = "move"; }} aria-label={n.title || "Başlıksız not"}>
+                    <strong>{picked != null && <span className={`nt-pickbox${picked.has(n.id) ? " is-on" : ""}`}>{picked.has(n.id) && <Icon name="check" size={11} />}</span>}{n.emoji && <span className="nt-item__emoji">{n.emoji}</span>}<Highlighted text={n.title || "Başlıksız not"} query={freeText} />{n.pinned && <Icon name="pin" size={11} />}</strong>
+                    <span className="nt-item__body"><Highlighted text={snippet || previewOf(n, layout === "grid" ? 200 : 110)} query={freeText} /></span>
                     <small>
                       {relativeTime(n.updatedAt)}
                       {n.notebook_id != null && ` · ${notebookPath(notebooks, n.notebook_id).split(" › ").pop()}`}
                       {t.total > 0 && ` · ☑ ${t.done}/${t.total}`}
+                      {n.remind_at && new Date(n.remind_at) > new Date() && ` · ⏰ ${formatDate(n.remind_at, { day: "numeric", month: "short" })}`}
+                      {drawings.has(Number(n.id)) && ` · ✎ ${drawings.get(Number(n.id)).count}`}
                       {n.access && n.access !== "owner" && ` · ${n.owner?.name || "paylaşılan"}`}
                       {n.share_count > 0 && ` · ${n.share_count} kişiyle`}
                       {(n.tags || []).length > 0 && ` · ${n.tags.slice(0, 3).map((x) => `#${x}`).join(" ")}`}
@@ -286,7 +336,7 @@ export default function NotesView({ arg, argSeq, go }) {
       <section className="nt-editpane">
         {current ? (
           <NoteEditor key={current.id} note={current} notes={notes} notebooks={notebooks} projects={projects} contacts={contacts} tagSuggestions={tags.map(([t]) => t)}
-            onSaved={onSaved} onOpenTitle={openTitle} onAction={onAction} go={go} focus={focus} onToggleFocus={() => setFocus((v) => !v)} autoFocus={justCreated === current.id} />
+            onSaved={onSaved} onOpenTitle={openTitle} onAction={onAction} go={go} focus={focus} onToggleFocus={() => setFocus((v) => !v)} autoFocus={justCreated === current.id} drawingCount={drawings.get(Number(current.id))?.count || 0} />
         ) : (
           <Empty icon="note" title="Bir not seçin" text="Ya da yeni bir not oluşturun." action={<div className="row-gap"><button type="button" className="btn btn--primary" onClick={() => create()}><Icon name="plus" /> Yeni not</button><button type="button" className="btn" onClick={() => setDialog({ kind: "templates" })}>Şablonlar</button></div>} />
         )}

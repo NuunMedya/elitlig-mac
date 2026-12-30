@@ -1,8 +1,8 @@
-// Genel bakışın "Operasyon" bölümü: ilerleme, durum dağılımı, aşamalar, kişi hunisi, yaklaşan ve geciken
-// adımlar, bugünkü takipler ve son hareketler.
+// Genel bakışın "Operasyon" bölümü: ilerleme, durum dağılımı, aşamalar, kişi hunisi, 
+// bugünkü takipler ve son hareketler.
 import React, { useMemo } from "react";
 import { Empty, Icon } from "../../components/ui";
-import { dayKey, dueLabel, formatWhen, groupStepsByPhase, isStepOverdue, leadDueState, outcomeOf, stageOfLead } from "../../lib/projectUtils";
+import { formatWhen, groupStepsByPhase, leadDueState, outcomeOf, stageOfLead } from "../../lib/projectUtils";
 import { relativeTime } from "../../lib/helpers";
 import { ACTIVITY_ICONS, Avatar, Progress, StagePill, label, money } from "./common";
 import { AllocatedCard } from "../equipment/links";
@@ -13,9 +13,7 @@ export default function OverviewOps({ ctx }) {
   const { project, steps, phases, leads, activities, settings, meta, people } = ctx;
   const st = ctx.stats.steps;
   const ls = ctx.stats.leads;
-  const today = dayKey();
   const groups = useMemo(() => groupStepsByPhase(phases, steps, { keepEmpty: false }), [phases, steps]);
-  const upcoming = useMemo(() => steps.filter((s) => s.due_date && !["done", "skipped"].includes(s.status)).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 8), [steps]);
   const dueLeads = useMemo(() => leads.filter((l) => ["overdue", "today"].includes(leadDueState(l))).sort((a, b) => new Date(a.next_action_at) - new Date(b.next_action_at)), [leads]);
   const recent = activities.slice(0, 9);
   const maxStage = Math.max(1, ...settings.lead_stages.map((s) => ls.by_stage?.[s.key] || 0));
@@ -84,17 +82,6 @@ export default function OverviewOps({ ctx }) {
             )) : <p className="muted small">Bugün aranacak kimse yok.</p>}
           </section>
         </div>
-
-        <section className="card">
-          <header className="card__head"><h2 className="card__title"><Icon name="clock" /> Yaklaşan ve geciken adımlar</h2></header>
-          {upcoming.length ? upcoming.map((s) => (
-            <button key={s.id} type="button" className="fu-row" onClick={() => { ctx.setTab("process"); ctx.openStep(s.id); }}>
-              <span className="fu-row__bar" style={{ background: phases.find((p) => p.id === s.phase_id)?.color || "#94a3b8" }} />
-              <span className="fu-row__main"><strong>{s.title}</strong><small>{[label(meta.step_statuses, s.status), s.responsible.join(", "), s.assignee_id ? people[s.assignee_id]?.name : null].filter(Boolean).join(" · ")}</small></span>
-              <span className={`fu-row__when ${isStepOverdue(s, today) ? "text-red" : ""}`}>{dueLabel(s.due_date)}</span>
-            </button>
-          )) : <p className="muted small">Son tarihli açık adım yok. Adımlara son tarih verdikçe burada sıralanır.</p>}
-        </section>
 
         <section className="card">
           <header className="card__head"><h2 className="card__title"><Icon name="activity" /> Son hareketler</h2><button type="button" className="link-btn" onClick={() => ctx.setTab("activity")}>İletişim →</button></header>

@@ -11,10 +11,11 @@ import { Empty, ErrorNote, Icon, OfflineNote, Spinner, ViewHeader, useConfirm, u
 import { del, get, patch, post, request, tempId, useCommand, useDebounced, useResource } from "../../api";
 import {
   ALPHABET, ELITLIG_CATEGORIES, SYSTEM_AUDIENCE, contactMatches, contactsToCsv, contactsToVcf, contactToVcf, digitsOf, findDuplicates,
-  groupByAudience, matchesAudiences, prettyPhone, rowAudiences, sectionsByLetter, upcomingBirthdays,
+  followUpGroups, groupByAudience, lastContactLabel, matchesAudiences, prettyPhone, rowAudiences, sectionsByLetter, upcomingBirthdays,
 } from "../../lib/contactCore";
 import { compareRows, manualRow, memberRow, mergeRows, rowContact, rowSubtitle, CAT_LABEL } from "../../lib/contactRows";
 import ContactPanel from "./ContactPanel";
+import { BulkEditDialog, ContactTable, LastTalk } from "./ContactExtras";
 import ContactEditor from "./ContactEditor";
 import { AudienceDialog, BulkAudienceDialog, DuplicatesDialog, ImportDialog, audienceIcon } from "./RehberDialogs";
 import { Avatar } from "./Avatar";
@@ -27,11 +28,12 @@ const PAGE = 60;
 const SMART = [
   { key: "all", label: "Tüm kişiler", icon: "users" },
   { key: "favorites", label: "Favoriler", icon: "star" },
+  { key: "follow", label: "Takip", icon: "bell" },
   { key: "recent", label: "Son bakılanlar", icon: "clock" },
   { key: "birthdays", label: "Doğum günleri", icon: "sparkles" },
   { key: "manual", label: "Kişilerim", icon: "user" },
 ];
-const SORTS = [["name", "A → Z"], ["name_desc", "Z → A"], ["newest", "En yeni"], ["oldest", "En eski"]];
+const SORTS = [["name", "A → Z"], ["name_desc", "Z → A"], ["newest", "En yeni"], ["oldest", "En eski"], ["contact", "Son görüşme"]];
 const readJson = (key, fallback) => { try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v ?? fallback; } catch { return fallback; } };
 const writeJson = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* yoksay */ } };
 
@@ -54,6 +56,7 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
   const [category, setCategory] = useState("");
   const [sort, setSort] = useState("name");
   const [group, setGroup] = useState("letter");
+  const [layout, setLayout] = useState(() => readJson("contacts:layout", "list"));
   const [q, setQ] = useState("");
   const [onlyPhone, setOnlyPhone] = useState(false);
   const [city, setCity] = useState("");
@@ -80,7 +83,7 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
 
   const loadMembers = async (page = 1) => {
     setMembers((s) => ({ ...s, loading: true }));
-    const res = await get("/api/tools/contacts/directory", { q: query || undefined, category: (elitligSelected && category) || undefined, city: city || undefined, has_phone: onlyPhone ? 1 : undefined, sort, page, page_size: PAGE });
+    const res = await get("/api/tools/contacts/directory", { q: query || undefined, category: (elitligSelected && category) || undefined, city: city || undefined, has_phone: onlyPhone ? 1 : undefined, sort: sort === "contact" ? "name" : sort, page, page_size: PAGE });
     setMembers((s) => {
       if (!res.ok) return { ...s, loading: false, error: res.error, items: page === 1 ? [] : s.items };
       const d = res.data;
@@ -132,8 +135,12 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
     && (!onlyPhone || digitsOf(r.phone).length > 0) && (!city || r.city === city), [query, onlyPhone, city]);
   const birthdays = useMemo(() => upcomingBirthdays(cards, { days: 60 }), [cards]);
 
+  const follow = useMemo(() => followUpGroups(cards), [cards]);
+  const dueCount = follow.filter((g) => g.key === "late" || g.key === "today").reduce((n, g) => n + g.contacts.length, 0);
+
   const rows = useMemo(() => {
     const cmp = compareRows(sort);
+    if (smart === "follow") return follow.flatMap((g) => g.contacts.map((c) => cardRow(c))).filter(localOk);
     if (smart === "favorites") return [...manualRows.filter((r) => r.favorite), ...cards.filter((c) => c.member_user_id && c.favorite).map((c) => cardRow(c, favMembers[c.member_user_id]))].filter(localOk).sort(cmp);
     if (smart === "birthdays") return birthdays.map((b) => ({ ...cardRow(b.contact), birthday: b })).filter(localOk);
     if (smart === "recent") {
@@ -141,6 +148,12 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
       return recents.map((r) => known.get(r.key) || (r.member ? memberRow(r.member, cardByMember.get(Number(r.id))) : null)).filter(Boolean).filter(localOk);
     }
     if (smart === "manual") return [...manualRows, ...cards.filter((c) => c.member_user_id).map((c) => cardRow(c))].filter(localOk).sort(cmp);
+    if (!selectedAuds.length && memberAccess && sort === "contact") {
+      // Üyeler ada göre sayfalanır; görüşülmüş üyeler yüklenmemiş sayfada olsa da başta görünür.
+      const loaded = new Set(memberRows.map((r) => r.key));
+      const talked = cards.filter((c) => c.member_user_id && c.last_contact_at).map((c) => cardRow(c)).filter((r) => !loaded.has(r.key) && localOk(r));
+      return [...memberRows, ...talked, ...manualRows.filter(localOk)].sort(cmp);
+    }
     if (!selectedAuds.length) return memberAccess ? mergeRows(memberRows, manualRows.filter(localOk), sort, members.hasMore) : manualRows.filter(localOk).sort(cmp);
     if (wantsMembers) return manualSelected.length ? mergeRows(memberRows, manualRows.filter((r) => matchesAudiences(r, manualSelected, "or", memberAudiences)).filter(localOk), sort, members.hasMore) : memberRows;
     const cand = new Map(manualRows.map((r) => [r.key, r]));
@@ -149,9 +162,13 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
       cand.set(`u${it.member_user_id}`, memberRow(members.items.find((m) => Number(m.id) === Number(it.member_user_id)) || refMember(it), cardByMember.get(Number(it.member_user_id))));
     }));
     return [...cand.values()].filter((r) => matchesAudiences(r, selectedAuds, audMode, memberAudiences)).filter(localOk).sort(cmp);
-  }, [smart, sort, cards, manualRows, memberRows, members.items, members.hasMore, favMembers, birthdays, recents, cardByMember, selectedAuds, manualSelected, wantsMembers, memberAccess, memberAudiences, audRefs, audMode, localOk]);
+  }, [smart, sort, cards, manualRows, memberRows, members.items, members.hasMore, favMembers, birthdays, follow, recents, cardByMember, selectedAuds, manualSelected, wantsMembers, memberAccess, memberAudiences, audRefs, audMode, localOk]);
 
   const groups = useMemo(() => {
+    if (smart === "follow") {
+      const byCard = new Map(rows.map((r) => [r.card?.id, r]));
+      return follow.map((g) => ({ label: g.label, tone: g.key, count: true, rows: g.contacts.map((c) => byCard.get(c.id)).filter(Boolean) })).filter((g) => g.rows.length);
+    }
     if (smart === "birthdays") return [{ label: "Önümüzdeki 60 gün", rows }];
     if (smart === "recent") return [{ label: "Son bakılanlar", rows }];
     if (group === "team") {
@@ -162,9 +179,10 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
     if (group === "audience") return groupByAudience(rows, audiences, memberAudiences).map((g) => ({ label: g.audience.name, audience: g.audience, rows: g.rows, count: true }));
     if (sort.startsWith("name")) { const s = sectionsByLetter(rows); return (sort === "name_desc" ? s.reverse().map((x) => ({ ...x, rows: [...x.rows].reverse() })) : s).map((x) => ({ label: x.letter, letter: true, rows: x.rows })); }
     const map = new Map();
+    if (sort === "contact") return [{ label: "Görüşülenler", rows: rows.filter((r) => r.card?.last_contact_at) }, { label: "Henüz görüşülmeyenler", rows: rows.filter((r) => !r.card?.last_contact_at) }].filter((g) => g.rows.length);
     rows.forEach((r) => { const k = r.createdAt ? new Date(r.createdAt).toLocaleDateString("tr-TR", { month: "long", year: "numeric" }) : "Tarihsiz"; map.set(k, [...(map.get(k) || []), r]); });
     return [...map.entries()].map(([label, list]) => ({ label, rows: list }));
-  }, [rows, smart, group, sort, audiences, memberAudiences]);
+  }, [rows, follow, smart, group, sort, audiences, memberAudiences]);
   const letters = new Set(groups.filter((g) => g.letter).map((g) => g.label));
   const known = useMemo(() => new Map([...(pinnedRow ? [pinnedRow] : []), ...rows, ...manualRows, ...memberRows].map((r) => [r.key, r])), [rows, manualRows, memberRows, pinnedRow]);
   const current = known.get(selected) || null;
@@ -176,7 +194,7 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
   const elitlig = audiences.find((a) => a.system);
   const manualAuds = audiences.filter((a) => !a.system);
   const favorites = [...manualRows.filter((r) => r.favorite), ...cards.filter((c) => c.member_user_id && c.favorite).map((c) => cardRow(c, members.items.find((m) => Number(m.id) === Number(c.member_user_id))))].slice(0, 14);
-  const counts = { all: (elitlig?.count ?? members.counts?.all ?? 0) + manualRows.length, favorites: cards.filter((c) => c.favorite).length, recent: recents.length, birthdays: birthdays.length, manual: cards.length };
+  const counts = { all: (elitlig?.count ?? members.counts?.all ?? 0) + manualRows.length, favorites: cards.filter((c) => c.favorite).length, recent: recents.length, birthdays: birthdays.length, follow: dueCount, manual: cards.length };
   const pickedRows = [...picked.values()];
 
   /* --------------------------------- işlemler --------------------------------- */
@@ -201,7 +219,7 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
   const saveFile = async (name, text, ext, label) => { const res = await window.elitlig.files.save(name, text, [{ name: label, extensions: [ext] }]); if (res.ok) window.elitlig.files.reveal(res.path); };
   const collectAll = async () => {
     if (!wantsMembers || !members.hasMore) return rows;
-    const res = await request({ path: "/api/tools/contacts/directory", query: { q: query || undefined, category: (elitligSelected && category) || undefined, city: city || undefined, has_phone: onlyPhone ? 1 : undefined, sort, export: 1 }, cache: false });
+    const res = await request({ path: "/api/tools/contacts/directory", query: { q: query || undefined, category: (elitligSelected && category) || undefined, city: city || undefined, has_phone: onlyPhone ? 1 : undefined, sort: sort === "contact" ? "name" : sort, export: 1 }, cache: false });
     return res.ok ? mergeRows(res.data.items.map((m) => memberRow(m, cardByMember.get(Number(m.id)))), rows.filter((r) => r.source === "manual"), sort, false) : rows;
   };
   const exportAs = async (kind, source) => {
@@ -235,7 +253,7 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
       <OfflineNote offline={manualRes.offline || members.offline} savedAt={manualRes.savedAt} />
       {members.error && members.error.status !== 403 && <ErrorNote error={members.error} onRetry={() => loadMembers(1)} />}
 
-      <div className="rb">
+      <div className={`rb${layout === "table" ? " rb--table" : ""}${current ? " has-detail" : ""}`}>
         <aside className="rb-side" aria-label="Rehber listeleri">
           {SMART.map((s) => (
             <button key={s.key} type="button" className={`rb-side__item${smart === s.key && !selectedAuds.length ? " is-active" : ""}`} onClick={() => { setSmart(s.key); setSelectedAuds([]); setSelected(null); }}>
@@ -285,7 +303,12 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
         <section className="rb-list" aria-label="Kişiler">
           <div className="rb-list__head">
             <div className="rb-list__title"><h2>{scopeTitle}</h2><span className="muted small">{wantsMembers ? members.total + rows.filter((r) => r.source === "manual").length : rows.length}</span></div>
-            <div className="search-box search-box--full"><Icon name="search" size={14} /><input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ad, telefon, e-posta, kurum… (⌘F)" aria-label="Rehberde ara" /></div>
+            <div className="rb-searchrow">
+              <div className="search-box search-box--full"><Icon name="search" size={14} /><input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ad, telefon, e-posta, kurum… (⌘F)" aria-label="Rehberde ara" /></div>
+              <div className="seg seg--sm" role="radiogroup" aria-label="Görünüm">
+                {[["list", "list", "Liste"], ["table", "grid", "Tablo"]].map(([k, icon, l]) => <button key={k} type="button" role="radio" aria-checked={layout === k} aria-label={l} title={l} className={layout === k ? "is-active" : ""} onClick={() => { setLayout(k); writeJson("contacts:layout", k); }}><Icon name={icon} size={14} /></button>)}
+              </div>
+            </div>
             <div className="rb-chips">
               <select className="select-sm" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sıralama">{SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <button type="button" className={`rb-chip${group === "team" ? " is-on" : ""}`} aria-pressed={group === "team"} onClick={() => setGroup((g) => (g === "team" ? "letter" : "team"))}><Icon name="team" size={12} /> Takım</button>
@@ -300,6 +323,7 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
             <div className="rb-bulk">
               <strong>{picked.size} seçili</strong>
               <button type="button" className="btn btn--sm btn--primary" onClick={() => setDialog({ kind: "bulk" })}>Hedef kitle…</button>
+              <button type="button" className="btn btn--sm" onClick={() => setDialog({ kind: "edit" })}>Düzenle…</button>
               <button type="button" className="btn btn--sm" onClick={() => exportAs("vcf", pickedRows)}>vCard</button>
               <button type="button" className="btn btn--sm" onClick={() => exportAs("csv", pickedRows)}>CSV</button>
               <button type="button" className="btn btn--sm" onClick={() => setPicked(new Map(rows.map((r) => [r.key, r])))}>Tümü</button>
@@ -314,10 +338,12 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
           <div className="rb-list__body">
             <div className="rb-list__scroll" ref={listRef}>
               {(manualRes.loading && !manualRes.data) || (wantsMembers && members.loading && !members.items.length) ? <Spinner /> : !rows.length ? (
-                <Empty icon="users" title={selectedAuds.length ? "Bu kitlede kişi yok" : q ? "Kayıt bulunamadı" : smart === "birthdays" ? "Yaklaşan doğum günü yok" : "Kişi yok"} text={selectedAuds.length ? "“Seç” ile kişileri işaretleyip kitleye ekleyin." : q ? "Aramayı değiştirin." : "Kişi ekleyin ya da içe aktarın."} />
+                <Empty icon="users" title={selectedAuds.length ? "Bu kitlede kişi yok" : q ? "Kayıt bulunamadı" : smart === "follow" ? "Aranacak kimse yok" : smart === "birthdays" ? "Yaklaşan doğum günü yok" : "Kişi yok"} text={selectedAuds.length ? "“Seç” ile kişileri işaretleyip kitleye ekleyin." : q ? "Aramayı değiştirin." : smart === "follow" ? "Kişi kartında “Sonraki arama” seçtiğinizde kişi burada görünür." : "Kişi ekleyin ya da içe aktarın."} />
+              ) : layout === "table" ? (
+                <ContactTable groups={groups} sort={sort} onSort={["all", "manual", "favorites"].includes(smart) ? setSort : null} picking={picking} picked={picked} onPick={togglePick} selectedKey={selected} onOpen={setSelected} showGroups={smart === "follow" || group !== "letter"} />
               ) : groups.map((g) => (
                 <section key={g.label} data-letter={g.letter ? g.label : undefined}>
-                  <h4 className="rb-letter" style={g.audience ? { "--aud": g.audience.color || "#64748b" } : undefined}>{g.audience && <span className="rb-dot" />}{g.label}{g.count && <span>{g.rows.length}</span>}</h4>
+                  <h4 className={`rb-letter${g.tone === "late" ? " is-late" : ""}`} style={g.audience ? { "--aud": g.audience.color || "#64748b" } : undefined}>{g.audience && <span className="rb-dot" />}{g.label}{g.count && <span>{g.rows.length}</span>}</h4>
                   {g.rows.map((r) => (
                     <div key={`${g.label}-${r.key}`} className={`rb-row${selected === r.key ? " is-active" : ""}`}>
                       {picking && <input type="checkbox" checked={picked.has(r.key)} onChange={() => togglePick(r)} aria-label={`${r.name} seç`} />}
@@ -327,8 +353,9 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
                           <strong>{r.name} {r.favorite && <Icon name="star" size={11} />}</strong>
                           {r.team && group !== "team" && <span className="team-badge">{r.team.name}{r.team.captain ? " · Başkan" : ""}</span>}
                           <small>{r.source === "member" ? r.categories.map((c) => CAT_LABEL[c] || c).join(" · ") : rowSubtitle(r)}{r.city ? ` · ${r.city}` : ""}</small>
+                          <LastTalk card={r.card} />
                         </span>
-                        {r.birthday ? <span className="rb-row__bday">{r.birthday.inDays === 0 ? "Bugün" : `${r.birthday.inDays} gün`}</span> : audOf(r).filter((id) => id !== SYSTEM_AUDIENCE).slice(0, 2).map((id) => <span key={id} className="rb-mini" style={{ "--aud": audById.get(id).color || "#64748b" }} title={audById.get(id).name} />)}
+                        {r.birthday ? <span className="rb-row__bday">{r.birthday.inDays === 0 ? "Bugün" : `${r.birthday.inDays} gün`}</span> : r.card?.last_contact_at ? <span className="rb-row__when">{lastContactLabel(r.card.last_contact_at)}</span> : audOf(r).filter((id) => id !== SYSTEM_AUDIENCE).slice(0, 2).map((id) => <span key={id} className="rb-mini" style={{ "--aud": audById.get(id).color || "#64748b" }} title={audById.get(id).name} />)}
                       </button>
                     </div>
                   ))}
@@ -336,16 +363,17 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
               ))}
               {wantsMembers && members.hasMore && <button type="button" className="btn btn--block btn--soft" disabled={members.loading} onClick={() => loadMembers(members.page + 1)}>{members.loading ? "Yükleniyor…" : `Daha fazla (${members.items.length} / ${members.total})`}</button>}
             </div>
-            {group === "letter" && sort.startsWith("name") && rows.length > 12 && (
+            {layout === "list" && group === "letter" && smart !== "follow" && sort.startsWith("name") && rows.length > 12 && (
               <nav className="rb-az" aria-label="Harfe atla">{ALPHABET.map((l) => <button key={l} type="button" disabled={!letters.has(l)} onClick={() => listRef.current?.querySelector(`[data-letter="${l}"]`)?.scrollIntoView({ block: "start" })}>{l}</button>)}</nav>
             )}
           </div>
         </section>
 
         <section className="rb-detail" aria-label="Kişi ayrıntısı">
+          {current && layout === "table" && <button type="button" className="icon-btn rb-detail__close" onClick={() => setSelected(null)} aria-label="Kişi kartını kapat" title="Kapat"><Icon name="x" size={15} /></button>}
           {current ? (
             <ContactPanel key={current.key} row={current} audiences={audiences} rowAudienceIds={audOf(current)} go={go} onTeam={onTeam}
-              onEdit={() => editRow(current)} onFav={() => toggleFav(current)} onSaveMember={() => saveMember(current)} onDelete={() => current.card && removeCard(current.card)}
+              onChanged={() => manualRes.reload({ quiet: true })} onEdit={() => editRow(current)} onFav={() => toggleFav(current)} onSaveMember={() => saveMember(current)} onDelete={() => current.card && removeCard(current.card)}
               onAudience={() => { setPicked(new Map([[current.key, current]])); setDialog({ kind: "bulk" }); }}
               onVcard={() => saveFile(`${current.name}.vcf`, contactToVcf(rowContact(current, audNames(current))), "vcf", "vCard")} />
           ) : <Empty icon="user" title="Bir kişi seçin" text="Arayın, WhatsApp'tan yazın, kitleye ekleyin." />}
@@ -355,6 +383,7 @@ export default function People({ arg, argSeq, go, tabs, onTeam }) {
       {editing && <ContactEditor initial={editing.initial} member={editing.member} audiences={audiences} onClose={() => setEditing(null)} onDelete={removeCard} onSaved={(item) => { setEditing(null); reload(); if (item?.id && !item.member_user_id) setSelected(`m${item.id}`); }} />}
       {dialog?.kind === "audience" && <AudienceDialog initial={dialog.initial} audiences={audiences} onClose={() => setDialog(null)} onDone={(change) => { setDialog(null); if (change?.removed) setSelectedAuds((l) => l.filter((x) => x !== String(change.removed))); if (change?.into) setSelectedAuds([String(change.into)]); reload(); }} />}
       {dialog?.kind === "bulk" && <BulkAudienceDialog rows={pickedRows} audiences={audiences} memberAccess={memberAccess} onClose={() => setDialog(null)} onDone={() => { setDialog(null); setPicked(new Map()); reload(); }} />}
+      {dialog?.kind === "edit" && <BulkEditDialog rows={pickedRows} tags={[...new Set(cards.flatMap((c) => c.tags || []))].sort((a, b) => a.localeCompare(b, "tr"))} onClose={() => setDialog(null)} onDone={(n) => { setDialog(null); setPicked(new Map()); toast(`${n} kişi güncellendi.`, { tone: "success" }); reload(); }} />}
       {dialog?.kind === "import" && <ImportDialog audiences={audiences} onClose={() => setDialog(null)} onDone={reload} />}
       {dialog?.kind === "dupes" && <DuplicatesDialog groups={dialog.groups} onClose={() => setDialog(null)} onMerged={reload} />}
     </div>

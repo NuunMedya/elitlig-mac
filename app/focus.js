@@ -30,6 +30,7 @@ function createFocus({ dataDir, now = () => Date.now() }) {
     elapsedMs: 0,
     round: 1,
     label: "",
+    todoId: null, // Yapılacaklar'dan seçilen iş
     settings: { ...DEFAULTS, ...(saved.settings || {}) },
     stats: saved.stats?.day === todayKey() ? saved.stats : { day: todayKey(), sessions: 0, minutes: 0 },
     history: Array.isArray(saved.history) ? saved.history.slice(-200) : [],
@@ -91,7 +92,7 @@ function createFocus({ dataDir, now = () => Date.now() }) {
     if (state.mode === "pomodoro" && finished === "focus") {
       state.stats.sessions += 1;
       state.stats.minutes += minutes;
-      state.history.push({ at: new Date(now()).toISOString(), minutes, label: state.label || null });
+      state.history.push({ at: new Date(now()).toISOString(), minutes, label: state.label || null, todoId: state.todoId });
       state.history = state.history.slice(-200);
       persist();
       const next = state.round % state.settings.longEvery === 0 ? "long" : "short";
@@ -131,7 +132,7 @@ function createFocus({ dataDir, now = () => Date.now() }) {
         if (["pomodoro", "timer", "stopwatch"].includes(args.mode)) { state.mode = args.mode; state.round = 1; reset(args.mode === "pomodoro" ? "focus" : "focus"); }
         break;
       case "phase": if (state.mode === "pomodoro" && ["focus", "short", "long"].includes(args.phase)) reset(args.phase); break;
-      case "label": state.label = String(args.label || "").slice(0, 80); emit(); break;
+      case "label": state.label = String(args.label || "").slice(0, 200); state.todoId = Number(args.todoId) || null; emit(); break;
       case "settings": {
         const next = { ...state.settings };
         for (const key of Object.keys(DEFAULTS)) {

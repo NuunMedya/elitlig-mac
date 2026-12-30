@@ -720,6 +720,14 @@ function registerIpc() {
     if (bytes.length > 25 * 1024 * 1024) return { ok: false, error: { message: "Dosya 25 MB'tan büyük olamaz." } };
     return api.upload(`/api/chat/uploads/${field}`, buildMultipart(field, name || (field === "audio" ? "ses.webm" : "dosya"), mime || mimeOf(name), bytes));
   });
+  // Not Defteri: yapıştırılan / bırakılan görsel (nota yalnız adresi yazılır).
+  ipcMain.handle("notes:uploadImage", async (_e, { name, mime, data } = {}) => {
+    if (!authState().signedIn) return { ok: false, error: { message: "Oturum açık değil." } };
+    const bytes = Buffer.from(data || []);
+    if (!bytes.length) return { ok: false, error: { message: "Görsel boş." } };
+    if (bytes.length > 15 * 1024 * 1024) return { ok: false, error: { message: "Görsel 15 MB'tan büyük olamaz." } };
+    return api.upload("/api/tools/notes/image", buildMultipart("image", name || "gorsel.png", mime || mimeOf(name), bytes));
+  });
   ipcMain.handle("chat:pick", async (event, { images = false } = {}) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     const { canceled, filePaths } = await dialog.showOpenDialog(win, {

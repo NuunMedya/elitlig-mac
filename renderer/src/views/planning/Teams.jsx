@@ -40,7 +40,7 @@ function teamsReport(rows, teams, { title, filters }) {
 
 const PAGE = 60;
 
-export function TeamsView({ refreshKey, leagues, seasons, onOpenTeam, onNewCard, notify }) {
+export function TeamsView({ refreshKey, leagues, seasons, onOpenTeam, onNewCard, notify, onMakeList }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [list, setList] = useState(() => { try { return localStorage.getItem("planning:teamlist") || "all"; } catch { return "all"; } });
@@ -90,6 +90,7 @@ export function TeamsView({ refreshKey, leagues, seasons, onOpenTeam, onNewCard,
         {list === "by_day" && <span className="pl-fl pl-fl--days">{[1, 2, 3, 4, 5, 6, 7].map((d) => <button key={d} type="button" className={day === d ? "is-on" : ""} title={DAY_LABELS[d]} onClick={() => setDay(d)}>{DAY_SHORT[d]} <small>{(lists.by_day?.[d] || []).length}</small></button>)}</span>}
         <span className="spacer" />
         <small className="muted">{meta.hint}</small>
+        {onMakeList && visible.length > 0 && <button type="button" className="btn btn--sm" onClick={() => onMakeList(visible.slice(0, 500).map((r) => ({ team_id: r.team_id, team_name: r.team_name, last_contact_at: r.last_contact_at })), meta.label)}><Icon name="phone" size={12} /> Arama listesi oluştur</button>}
         {data && <ExportButton id="planning-teams" title={`Takımlar — ${meta.label}`} text=""
           scopes={[{ value: "view", label: `Bu liste, süzülmüş (${visible.length})` }, { value: "all", label: `Tüm takımlar (${(lists.all || []).length})` }]}
           report={({ scope: sc }) => teamsReport(sc === "all" ? lists.all || [] : visible, data?.teams, { title: sc === "all" ? "Takımlar" : `Takımlar — ${meta.label}`, filters: sc === "all" ? [] : [city, q && `“${q}”`].filter(Boolean) })} />}

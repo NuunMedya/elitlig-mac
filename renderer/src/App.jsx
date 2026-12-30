@@ -1,4 +1,5 @@
 // Uygulama kabuğu: giriş kontrolü, kenar çubuğu, görünümler, komut paleti.
+import { startFocusSync } from "./lib/focusSync";
 import React, { lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmProvider, Icon, Kbd, Modal, Spinner, isMac, keyLabel, useToast } from "./components/ui";
 import Palette from "./components/Palette";
@@ -167,7 +168,10 @@ function Shell({ auth }) {
   }, [toast, go]);
   useEffect(() => {
     window.elitlig.focus.state().then(setFocusState);
-    return window.elitlig.focus.onState(setFocusState);
+    // Biten odak turları sunucuya da yazılır (site ve masaüstü ortak istatistik).
+    const stopSync = startFocusSync(auth.user?.id);
+    const off = window.elitlig.focus.onState(setFocusState);
+    return () => { stopSync(); off?.(); };
   }, []);
   useEffect(() => {
     const onKey = (e) => {
