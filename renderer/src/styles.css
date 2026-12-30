@@ -1938,7 +1938,7 @@ button.team-badge--lg:not(:disabled):hover { background: color-mix(in srgb, var(
 .bud-free > span { display: flex; flex-direction: column; min-width: 0; }
 .bud-free small { font-size: 11px; }
 /* Onay pencereleri her zaman en üstte: düzenleyici / önizleme katmanlarının (z 70–80) arkasında kalmasın. */
-.modal-backdrop:has(> .modal--confirm) { z-index: 120 !important; }
+.modal-backdrop:has(> .modal--confirm) { z-index: 1200 !important; }
 
 /* 2.36.0 · Yayın Stüdyosu girişi (Elitlig Araçlar → Elitlig Stüdyo) */
 .studio-gate { position: relative; height: 100%; display: grid; place-items: center; padding: 48px 16px; background: var(--bg); overflow: auto; }

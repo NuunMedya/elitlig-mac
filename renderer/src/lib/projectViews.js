@@ -13,6 +13,7 @@ export const PROJECT_SORTS = [
   { key: "progress", label: "İlerleme (azdan çoğa)" },
   { key: "end", label: "Bitiş tarihi (yakın önce)" },
   { key: "overdue", label: "Geciken adım (çok önce)" },
+  { key: "next", label: "Sıradaki tarih (yakın önce)" },
 ];
 
 const time = (v) => (v ? new Date(v).getTime() || 0 : 0);
@@ -25,6 +26,7 @@ export function sortProjects(items = [], key = "updated") {
     case "name": return list.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "tr"));
     case "progress": return list.sort((a, b) => (st(a).steps.progress || 0) - (st(b).steps.progress || 0));
     case "end": return list.sort((a, b) => String(a.end_date || "9999-12-31").localeCompare(String(b.end_date || "9999-12-31")));
+    case "next": return list.sort((a, b) => String(st(a).next_due?.due_date || "9999-12-31").localeCompare(String(st(b).next_due?.due_date || "9999-12-31")));
     case "overdue": return list.sort((a, b) => (st(b).steps.overdue || 0) - (st(a).steps.overdue || 0));
     case "updated": return list.sort((a, b) => time(b.updatedAt || b.updated_at) - time(a.updatedAt || a.updated_at));
     default: return list;

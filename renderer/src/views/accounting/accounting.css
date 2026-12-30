@@ -1,0 +1,13 @@
+/* Muhasebe (masaüstü): kompakt bölüm çubuğu ve deftere eklenen parçalar. */
+.acc-nav { display: flex; gap: 3px; padding: 4px; overflow-x: auto; scrollbar-width: none; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-sm); }
+.acc-nav button { border: 0; background: none; display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 10px; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.acc-nav button:hover { color: var(--text); background: var(--surface-2); }
+.acc-nav button.is-active { color: #fff; background: linear-gradient(135deg, var(--tool), var(--tool-2)); }
+.acc-section .ac-quick, .acc-section .ac-bulk { margin: 0; }
+.acc-section .acc-check { width: 32px; padding-right: 0; }
+.acc-section .acc-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--tool); }
+.acc-section .table .ac-marks { margin-top: 3px; }
+/* books/ içinde etiketsiz duran alanlar da uygulamanın giriş alanı gibi görünür. */
+.ac :is(.ac-lines__row, .ac-bar, .ac-range, .ac-table, .ac-join, .ac-rule, .ac-doc) :is(input:not([type="checkbox"]), select) { height: 36px; min-width: 0; width: 100%; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 10px; background-color: var(--surface); color: var(--text); }
+.ac .ac-search input, .ac.ac-quick input { padding: 0 !important; border: 0 !important; outline: 0 !important; background: none !important; box-shadow: none !important; }
+.acc-section > .kpis { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); }

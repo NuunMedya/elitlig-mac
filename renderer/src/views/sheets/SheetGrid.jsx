@@ -11,10 +11,13 @@
 // kayan bölüm): kâğıt → kılavuz çizgileri → dolgu → birleştirmeler → metin
 // (taşma, kaydırma, döndürme) → kenarlıklar → seçim, başvuru çerçeveleri,
 // kopyalama çerçevesi, doldurma tutamacı → başlıklar.
+//
+// Grafik gibi nesneler (objects) tuvalin üstünde, bağlandıkları hücrenin
+// bölmesine kırpılan katmanlarda durur; kaydırırken yalnız katman kayar.
+// Dokunmatikte: dokunma seçer, seçili hücreye ikinci dokunma düzenler, uzun
+// basma menüyü açar, köşedeki tutamaç seçimi büyütür; parmakla kaydırma doğaldır.
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
-import { colName } from "../../lib/sheets/sheetEngine";
-import { DEF_FONT_PT, borderWidth, mergeIndex } from "../../lib/sheets/sheetModel";
-import { colAtX, rowAtY, screenX, screenY, scrollToReveal, visibleSpan } from "../../lib/sheets/sheetLayout";
+import { DEF_FONT_PT, borderWidth, colAtX, colName, mergeIndex, rowAtY, screenX, screenY, scrollToReveal, visibleSpan } from "./lib";
 
 export const HEAD_H = 22;
 export const headWidth = (rows) => (rows >= 10000 ? 54 : rows >= 1000 ? 46 : 40);
@@ -84,6 +87,8 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
   const frame = useRef(0);
   const dragRef = useRef(null);
   const antsRef = useRef(0);
+  const layersRef = useRef({});
+  const tapRef = useRef(null);
 
   const zoom = props.zoom;
   const { sheet, layout } = props;
@@ -185,6 +190,9 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
           const x = X(c);
           if (info.bg) { ctx.fillStyle = info.bg; ctx.fillRect(snap(x) - px, snap(y) - px, snap(w) + px, snap(h) + px); }
           if (info.bar) drawBar(ctx, info.bar, x, y, w, h, z);
+          if (info.icon) drawIcon(ctx, info.icon, x, y, h, z);
+          if (info.note) drawNoteMark(ctx, x, y, w, z);
+          if (info.check != null) { drawCheck(ctx, info, x, y, w, h, z, T); continue; }
           if (info.text !== "" || info.border) cellsToText.push({ r, c, x, y, w, h, info });
         }
       }
@@ -198,6 +206,9 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
         ctx.fillStyle = info.bg || T["sg-paper"] || T.surface;
         ctx.fillRect(snap(x), snap(y), snap(w) - px, snap(h) - px);
         if (info.bar) drawBar(ctx, info.bar, x, y, w, h, z);
+        if (info.icon) drawIcon(ctx, info.icon, x, y, h, z);
+        if (info.note) drawNoteMark(ctx, x, y, w, z);
+        if (info.check != null) { drawCheck(ctx, info, x, y, w, h, z, T); continue; }
         cellsToText.push({ r: m.r1, c: m.c1, x, y, w, h, info, merge: m });
       }
       // Metin
@@ -259,9 +270,18 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
       }
     }
 
+    // Nesne katmanları (grafikler) kaydırmayı izler.
+    for (const [key, el] of Object.entries(layersRef.current)) {
+      if (!el) continue;
+      const frow = key[0] === "1";
+      const fcol = key[1] === "1";
+      Object.assign(el.style, { left: `${fcol ? HW : fx}px`, top: `${frow ? HH : fy}px`, width: `${Math.max(0, fcol ? fx - HW : W - fx)}px`, height: `${Math.max(0, frow ? fy - HH : H - fy)}px` });
+      if (el.firstChild) el.firstChild.style.transform = `translate(${fcol ? 0 : -V.scrollLeft}px, ${frow ? 0 : -V.scrollTop}px)`;
+    }
+
     // Başlıklar
     drawHeaders(ctx, p, L, V, T, z, W, H, { sr1, sr2, sc1, sc2 }, snap, px);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const requestDraw = useCallback(() => {
     if (!frame.current) frame.current = requestAnimationFrame(draw);
@@ -284,11 +304,12 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
     ro.observe(scrollerRef.current);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onTheme = () => { themeRef.current = null; requestDraw(); };
+    document.fonts?.ready?.then(() => { widthCache.clear(); requestDraw(); });
     mq.addEventListener?.("change", onTheme);
     let dpr = window.devicePixelRatio;
     const t = setInterval(() => { if (window.devicePixelRatio !== dpr) { dpr = window.devicePixelRatio; requestDraw(); } }, 1000);
     return () => { ro.disconnect(); mq.removeEventListener?.("change", onTheme); clearInterval(t); cancelAnimationFrame(frame.current); };
-  }, [draw, requestDraw]);
+  }, [draw, requestDraw]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onScroll = () => {
     const el = scrollerRef.current;
@@ -298,6 +319,9 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
     propsRef.current.onView?.(view());
   };
 
+  // Tema (açık / koyu) değişince renkler yeniden okunur.
+  useEffect(() => { themeRef.current = null; requestDraw(); }, [props.dark, requestDraw]);
+
   // Ctrl/⌘ + tekerlek: yakınlaştırma (pasif olmayan dinleyici gerekir).
   useEffect(() => {
     const el = scrollerRef.current;
@@ -306,8 +330,11 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
       e.preventDefault();
       propsRef.current.onZoomWheel?.(e.deltaY);
     };
+    // Parmakla tutamaç sürüklenirken sayfa kaymasın.
+    const onTouchMove = (e) => { if (dragRef.current) e.preventDefault(); };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => { el.removeEventListener("wheel", onWheel); el.removeEventListener("touchmove", onTouchMove); };
   }, []);
 
   /* ------------------------------ isabet testi ------------------------------ */
@@ -316,7 +343,7 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   /** Noktadaki öğe: { kind: corner|colhead|rowhead|cell|fill|filter|dv|resize-col|resize-row, row, col } */
-  const hitTest = (x, y) => {
+  const hitTest = (x, y, touch = false) => {
     const p = propsRef.current;
     const L = p.layout;
     const V = view();
@@ -351,7 +378,8 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
       const m = sel.main;
       const hx = screenX(L, V, m.c2) + L.cols.size(m.c2) * z;
       const hy = screenY(L, V, m.r2) + L.rows.size(m.r2) * z;
-      if (Math.abs(x - hx) <= 5 && Math.abs(y - hy) <= 5) return { kind: "fill", row, col };
+      const near = touch ? 16 : 5;
+      if (Math.abs(x - hx) <= near && Math.abs(y - hy) <= near) return { kind: "fill", row, col };
     }
     if (p.filterRect && row === p.filterRect.r1 && col >= p.filterRect.c1 && col <= p.filterRect.c2) {
       const b = filterButtonRect(screenX(L, V, col), screenY(L, V, row), L.cols.size(col) * z, L.rows.size(row) * z, z);
@@ -360,6 +388,12 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
     if (p.dvButton && p.dvButton.row === row) {
       const b = dvButtonRect(p, L, V, z);
       if (b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { kind: "dv", row: p.dvButton.row, col: p.dvButton.col, rect: b };
+    }
+    const info = p.cellInfo(row, col);
+    if (info?.check != null && !p.readOnly) {
+      const x0 = screenX(L, V, col) + (L.cols.size(col) * z) / 2;
+      const y0 = screenY(L, V, row) + (L.rows.size(row) * z) / 2;
+      if (Math.abs(x - x0) <= 10 * z && Math.abs(y - y0) <= 10 * z) return { kind: "check", row, col };
     }
     return { kind: "cell", row, col };
   };
@@ -396,10 +430,27 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
     if (e.button === 2) return; // sağ tık: bağlam menüsü
     if (e.button !== 0) return;
     const { x, y } = local(e);
-    const hit = hitTest(x, y);
+    const touch = e.pointerType === "touch";
+    const hit = hitTest(x, y, touch);
     if (hit.kind === "none") return;
     const p = propsRef.current;
+    p.onHover?.(null);
+    if (touch && hit.kind === "fill" && !p.editing) {
+      // Köşe tutamacı parmakla seçimi büyütür (doldurma menüdedir).
+      dragRef.current = { kind: "cell", start: { kind: "cell" }, extend: true };
+      p.onTouchExtend?.();
+      scrollerRef.current.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (touch && ["cell", "colhead", "rowhead", "corner", "check"].includes(hit.kind)) {
+      const cx = e.clientX;
+      const cy = e.clientY;
+      clearTimeout(tapRef.current?.timer);
+      tapRef.current = { x: cx, y: cy, hit, timer: setTimeout(() => { tapRef.current = null; p.onContextMenu?.(hit, { x: cx, y: cy }); }, 550) };
+      return;
+    }
     scrollerRef.current.focus({ preventScroll: true });
+    if (hit.kind === "check") { e.preventDefault(); p.onCheck?.(hit.row, hit.col); return; }
     if (hit.kind === "filter") { e.preventDefault(); p.onFilterButton?.(hit.col, clientRect(hit.rect)); return; }
     if (hit.kind === "dv") { e.preventDefault(); p.onDvButton?.(hit.row, hit.col, clientRect(hit.rect)); return; }
     if (hit.kind === "resize-col" || hit.kind === "resize-row") {
@@ -416,12 +467,19 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
     dragRef.current = { kind: hit.kind === "corner" ? "corner" : hit.kind, start: hit, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey };
     scrollerRef.current.setPointerCapture(e.pointerId);
   };
+  const p0 = () => propsRef.current;
   const onPointerMove = (e) => {
     const { x, y } = local(e);
+    if (e.pointerType === "touch" && !dragRef.current) {
+      const t = tapRef.current;
+      if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8) { clearTimeout(t.timer); tapRef.current = null; }
+      return;
+    }
     if (!dragRef.current) {
       const hit = hitTest(x, y);
+      p0().onHover?.(hit.kind === "cell" ? hit : null);
       const cursor = hit.kind === "resize-col" ? "col-resize" : hit.kind === "resize-row" ? "row-resize" : hit.kind === "fill" ? "crosshair"
-        : hit.kind === "colhead" ? "s-resize" : hit.kind === "rowhead" ? "e-resize" : hit.kind === "filter" || hit.kind === "dv" ? "pointer" : hit.kind === "corner" ? "se-resize" : "cell";
+        : hit.kind === "colhead" ? "s-resize" : hit.kind === "rowhead" ? "e-resize" : ["filter", "dv", "check"].includes(hit.kind) ? "pointer" : hit.kind === "corner" ? "se-resize" : "cell";
       if (scrollerRef.current.style.cursor !== cursor) scrollerRef.current.style.cursor = cursor;
       return;
     }
@@ -453,6 +511,19 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
   };
   const onPointerUp = (e) => {
     stopAutoScroll();
+    const tap = tapRef.current;
+    if (tap) {
+      clearTimeout(tap.timer);
+      tapRef.current = null;
+      if (e.type === "pointercancel") return;
+      const p = propsRef.current;
+      if (tap.hit.kind === "check") { p.onCheck?.(tap.hit.row, tap.hit.col); return; }
+      const again = tap.hit.kind === "cell" && !p.editing && p.selection?.active?.row === tap.hit.row && p.selection?.active?.col === tap.hit.col;
+      if (again) { p.onDoubleClick?.(tap.hit, e); return; }
+      if (!p.editing) scrollerRef.current.focus({ preventScroll: true });
+      if (p.onDown?.(tap.hit, e) !== false) p.onUp?.(tap.hit.kind, { kind: tap.hit.kind, start: tap.hit }, e);
+      return;
+    }
     const d = dragRef.current;
     dragRef.current = null;
     try { scrollerRef.current.releasePointerCapture(e.pointerId); } catch { /* yoksay */ }
@@ -472,6 +543,7 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
   };
   const onContextMenu = (e) => {
     e.preventDefault();
+    if (window.matchMedia?.("(pointer: coarse)").matches && e.nativeEvent?.pointerType !== "mouse") return; // uzun basma kendi zamanlayıcısıyla açar
     const { x, y } = local(e);
     const hit = hitTest(x, y);
     propsRef.current.onContextMenu?.(hit, { x: e.clientX, y: e.clientY });
@@ -522,17 +594,45 @@ const SheetGrid = forwardRef(function SheetGrid(props, ref) {
   const spacerW = headW + layout.cols.total * zoom;
   const spacerH = headH + layout.rows.total * zoom;
 
+  // Nesneler, bağlandıkları hücrenin bölmesine göre katmanlara ayrılır. Dondurma
+  // çizgisini aşan nesne, taştığı bölmede de çizilir (her bölme kendi payını kırpar).
+  const layers = {};
+  for (const o of props.objects || []) {
+    const inRow = o.r < layout.fr;
+    const inCol = o.c < layout.fc;
+    const rowKeys = !inRow ? [0] : o.y + o.h > layout.frozenH ? [1, 0] : [1];
+    const colKeys = !inCol ? [0] : o.x + o.w > layout.frozenW ? [1, 0] : [1];
+    for (const r of rowKeys) for (const c of colKeys) {
+      (layers[`${r}${c}`] = layers[`${r}${c}`] || []).push({ ...o, copy: r !== rowKeys[0] || c !== colKeys[0] });
+    }
+  }
+  const onLayerWheel = (e) => {
+    const el = scrollerRef.current;
+    if (!el || e.ctrlKey || e.metaKey) return;
+    el.scrollTop += e.deltaY;
+    el.scrollLeft += e.deltaX;
+  };
+
   return (
     <div className="sg" ref={wrapRef}>
       <div className="sg__scroll" ref={scrollerRef} tabIndex={0} role="grid" aria-label="Tablo ızgarası"
         aria-rowcount={sheet.rows} aria-colcount={sheet.cols}
         onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-        onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}
+        onPointerLeave={() => propsRef.current.onHover?.(null)} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}
         onKeyDown={props.onKeyDown} onCopy={props.onCopy} onCut={props.onCut} onPaste={props.onPaste}>
         <div className="sg__spacer" style={{ width: spacerW, height: spacerH }}>
           <canvas ref={canvasRef} className="sg__canvas" />
         </div>
       </div>
+      {Object.entries(layers).map(([key, list]) => (
+        <div key={key} className="sg__layer" ref={(el) => { layersRef.current[key] = el; }} onWheel={onLayerWheel}>
+          <div className="sg__layer-in">
+            {list.map((o) => (
+              <div key={o.key} className="sg__obj" aria-hidden={o.copy || undefined} style={{ left: (o.x - (key[1] === "1" ? 0 : layout.frozenW)) * zoom, top: (o.y - (key[0] === "1" ? 0 : layout.frozenH)) * zoom, width: o.w, height: o.h, transform: `scale(${zoom})` }}>{o.node}</div>
+            ))}
+          </div>
+        </div>
+      ))}
       {props.children}
     </div>
   );
@@ -551,12 +651,82 @@ function drawBar(ctx, bar, x, y, w, h, z) {
   ctx.fillRect(x + pad, y + pad, bw, h - pad * 2);
 }
 
+/** Not işareti: hücrenin sağ üst köşesinde küçük kırmızı üçgen. */
+function drawNoteMark(ctx, x, y, w, z) {
+  const k = 7 * z;
+  ctx.fillStyle = "#e11d48";
+  ctx.beginPath();
+  ctx.moveTo(x + w - k - 1, y);
+  ctx.lineTo(x + w - 1, y);
+  ctx.lineTo(x + w - 1, y + k);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Onay kutusu (veri doğrulama): değer DOĞRU ise işaretli. */
+function drawCheck(ctx, info, x, y, w, h, z, T) {
+  const k = Math.min(15 * z, h - 4);
+  const bx = x + (w - k) / 2;
+  const by = y + (h - k) / 2;
+  roundRect(ctx, bx, by, k, k, 3.5 * z);
+  if (info.check) {
+    ctx.fillStyle = T.tool;
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2 * z;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(bx + k * 0.25, by + k * 0.52);
+    ctx.lineTo(bx + k * 0.43, by + k * 0.7);
+    ctx.lineTo(bx + k * 0.76, by + k * 0.32);
+    ctx.stroke();
+    ctx.lineCap = "butt";
+  } else {
+    ctx.strokeStyle = info.color || T.faint;
+    ctx.lineWidth = 1.3 * z;
+    ctx.stroke();
+  }
+}
+
+/** Koşullu biçim simgeleri (oklar, ışıklar, işaretler; düzey 0 kötü … 2 iyi). */
+export const ICON_COLORS = ["#dc2626", "#d97706", "#16a34a"];
+function drawIcon(ctx, icon, x, y, h, z) {
+  const s = Math.min(13 * z, h - 6);
+  const cx = x + 4 * z + s / 2;
+  const cy = y + h / 2;
+  const k = s / 2;
+  ctx.fillStyle = ICON_COLORS[icon.level];
+  ctx.strokeStyle = ICON_COLORS[icon.level];
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (icon.set === "lights") { ctx.beginPath(); ctx.arc(cx, cy, k * 0.85, 0, Math.PI * 2); ctx.fill(); }
+  else if (icon.set === "marks") {
+    ctx.lineWidth = 2.2 * z;
+    ctx.beginPath();
+    if (icon.level === 2) { ctx.moveTo(cx - k * 0.7, cy); ctx.lineTo(cx - k * 0.15, cy + k * 0.6); ctx.lineTo(cx + k * 0.75, cy - k * 0.6); }
+    else if (icon.level === 1) { ctx.moveTo(cx, cy - k * 0.75); ctx.lineTo(cx, cy + k * 0.15); ctx.moveTo(cx, cy + k * 0.7); ctx.lineTo(cx, cy + k * 0.72); }
+    else { ctx.moveTo(cx - k * 0.55, cy - k * 0.55); ctx.lineTo(cx + k * 0.55, cy + k * 0.55); ctx.moveTo(cx + k * 0.55, cy - k * 0.55); ctx.lineTo(cx - k * 0.55, cy + k * 0.55); }
+    ctx.stroke();
+  } else {
+    ctx.lineWidth = 2.2 * z;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(icon.level === 2 ? 0 : icon.level === 1 ? Math.PI / 2 : Math.PI);
+    ctx.beginPath();
+    ctx.moveTo(0, k * 0.75); ctx.lineTo(0, -k * 0.7);
+    ctx.moveTo(-k * 0.55, -k * 0.15); ctx.lineTo(0, -k * 0.75); ctx.lineTo(k * 0.55, -k * 0.15);
+    ctx.stroke();
+    ctx.restore(); ctx.__font = null;
+  }
+  ctx.lineCap = "butt";
+}
+
 function drawText(ctx, it, p, T, z, c1, c2, X, cw, merges) {
   const { info } = it;
   const s = info.s || {};
   const font = fontOf(s, z, T.font);
   setFont(ctx, font.css);
-  const pad = PAD * z + (s.ind ? s.ind * 9 * z : 0);
+  const pad = PAD * z + (s.ind ? s.ind * 9 * z : 0) + (info.icon && info.align === "left" ? 16 * z : 0);
   let { x, w } = it;
   const { y, h } = it;
   const color = info.color || (info.error ? T.red : T.text);
@@ -796,8 +966,11 @@ function drawSelection(ctx, p, sel, pane, L, V, T, z, snap, merges) {
         const info = p.cellInfo(m.r1, m.c1);
         ctx.fillStyle = info?.bg || T["sg-paper"] || T.surface;
         ctx.fillRect(b.x, b.y, b.w - 1 / (window.devicePixelRatio || 1), b.h - 1 / (window.devicePixelRatio || 1));
+        if (info?.icon) drawIcon(ctx, info.icon, b.x, b.y, b.h, z);
+        if (info?.note) drawNoteMark(ctx, b.x, b.y, b.w, z);
+        if (info?.check != null) drawCheck(ctx, info, b.x, b.y, b.w, b.h, z, T);
         // metni yeniden çiz (gölge altında kaldıysa)
-        if (info && info.text !== "" && !(p.editing && p.editing.row === m.r1 && p.editing.col === m.c1)) {
+        if (info && info.check == null && info.text !== "" && !(p.editing && p.editing.row === m.r1 && p.editing.col === m.c1)) {
           ctx.save();
           ctx.beginPath();
           ctx.rect(b.x, b.y, b.w, b.h);
@@ -819,9 +992,15 @@ function drawSelection(ctx, p, sel, pane, L, V, T, z, snap, merges) {
         strokeEdges(ctx, { x: snap(b.x), y: snap(b.y), w: snap(b.w), h: snap(b.h) }, cr.edge, 2);
         if (cr.edge.b && cr.edge.r && !p.readOnly && !p.editing) {
           ctx.fillStyle = T["sg-paper"] || "#fff";
-          ctx.fillRect(b.x + b.w - 4, b.y + b.h - 4, 8, 8);
-          ctx.fillStyle = accent;
-          ctx.fillRect(b.x + b.w - 3, b.y + b.h - 3, 6, 6);
+          if (p.touch) {
+            ctx.beginPath(); ctx.arc(b.x + b.w, b.y + b.h, 8, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = accent;
+            ctx.beginPath(); ctx.arc(b.x + b.w, b.y + b.h, 6, 0, Math.PI * 2); ctx.fill();
+          } else {
+            ctx.fillRect(b.x + b.w - 4, b.y + b.h - 4, 8, 8);
+            ctx.fillStyle = accent;
+            ctx.fillRect(b.x + b.w - 3, b.y + b.h - 3, 6, 6);
+          }
         }
       }
     }
@@ -833,6 +1012,11 @@ function drawSelection(ctx, p, sel, pane, L, V, T, z, snap, merges) {
       ctx.fillStyle = alpha(accent, 0.6);
       strokeEdges(ctx, b, cr.edge, 1);
     }
+  }
+  // Taşan formülün kapladığı alan (etkin hücre içindeyse).
+  if (p.spillRect) {
+    const cr = clipToPane(p.spillRect, pane);
+    if (cr) { ctx.fillStyle = alpha(T.tool, 0.55); strokeEdges(ctx, paneScreen(pane, L, z, cr), cr.edge, 1); }
   }
   // Doldurma önizlemesi
   if (p.fillPreview) {

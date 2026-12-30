@@ -1,0 +1,20 @@
+/* Tablolar: masaüstü renkleri. Genel değişkenler (--surface, --text …) styles.css'ten gelir. */
+.sx { padding-top: max(var(--drag-h), 6px); z-index: 1; }
+.sx, .sx-dialog {
+  --sg-paper: #ffffff;
+  --sg-grid: #e2e3e8;
+  --sg-head: #f5f5f8;
+  --sg-head-sel: color-mix(in srgb, var(--tool) 16%, #f5f5f8);
+  --sg-head-text: #5f5b72;
+  --sg-frozen: #b9b8c6;
+}
+@media (prefers-color-scheme: dark) {
+  .sx, .sx-dialog {
+    --sg-paper: #1b1925;
+    --sg-grid: #302d3d;
+    --sg-head: #22202d;
+    --sg-head-sel: color-mix(in srgb, var(--tool) 26%, #22202d);
+    --sg-head-text: #aaa5bd;
+    --sg-frozen: #57536a;
+  }
+}

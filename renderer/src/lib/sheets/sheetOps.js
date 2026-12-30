@@ -1,6 +1,6 @@
 // Tablolar: çalışma kitabı üzerinde değişmez (immutable) işlemler.
 // Her işlem yeni bir çalışma kitabı döner; geri al / yinele bu sayede basittir.
-import { addr, adjustFormula, colIndex, colName, formatValue, isError, parseAddr, parseLiteral, shiftFormula } from "./sheetEngine";
+import { addr, adjustFormula, colIndex, colName, formatValue, isError, parseAddr, parseLiteral, renameNameInFormula, shiftFormula } from "./sheetEngine";
 import { contains, expandToMerges, getFrozen, intersects, mergeIndex, parseRange, rangeText, styleAt } from "./sheetModel";
 
 export const MAX_ROWS = 20000;
@@ -29,7 +29,10 @@ const patchSheet = (book, si, patch) => withSheet(book, si, (s) => {
   return next;
 });
 
-/** Hücrelerin değerini/biçimini yazar. updates: { A1: { v?, s? } }; v === "" ve biçim yoksa hücre silinir. */
+/**
+ * Hücrelerin değerini/biçimini yazar. updates: { A1: { v?, s?, n?, h? } };
+ * n: not, h: köprü adresi (null → kaldır). Hiçbiri kalmayan hücre silinir.
+ */
 export function writeCells(book, si, updates) {
   return withSheet(book, si, (sheet) => {
     const cells = { ...sheet.cells };
@@ -38,8 +41,8 @@ export function writeCells(book, si, updates) {
       const next = { ...current, ...patch };
       if (patch.s !== undefined) next.s = patch.s && Object.keys(patch.s).length ? patch.s : undefined;
       if (!next.s) delete next.s;
-      if ((next.v == null || next.v === "") && !next.s) delete cells[key];
-      else cells[key] = { v: next.v ?? "", ...(next.s ? { s: next.s } : {}) };
+      if ((next.v == null || next.v === "") && !next.s && !next.n && !next.h) delete cells[key];
+      else cells[key] = { v: next.v ?? "", ...(next.s ? { s: next.s } : {}), ...(next.n ? { n: next.n } : {}), ...(next.h ? { h: next.h } : {}) };
     }
     return { ...sheet, cells };
   });
@@ -98,17 +101,18 @@ export function mapStyles(book, si, range, fn) {
   return writeCells(book, si, updates);
 }
 
-export function clearRange(book, si, range, { values = true, styles = false } = {}) {
+export function clearRange(book, si, range, { values = true, styles = false, notes = false, links = values } = {}) {
   const sheet = book.sheets[si];
   const updates = {};
+  const wipe = { ...(values ? { v: "" } : {}), ...(styles ? { s: null } : {}), ...(notes ? { n: null } : {}), ...(links ? { h: null } : {}) };
   const lim = { ...range, r2: Math.min(range.r2, sheet.rows - 1), c2: Math.min(range.c2, sheet.cols - 1) };
   if (rectArea(lim) > 50000) {
     // Büyük aralık: yalnız dolu hücreler gezilir.
     for (const key of Object.keys(sheet.cells)) {
       const p = parseAddr(key);
-      if (p && p.row >= lim.r1 && p.row <= lim.r2 && p.col >= lim.c1 && p.col <= lim.c2) updates[key] = { ...(values ? { v: "" } : {}), ...(styles ? { s: null } : {}) };
+      if (p && p.row >= lim.r1 && p.row <= lim.r2 && p.col >= lim.c1 && p.col <= lim.c2) updates[key] = wipe;
     }
-  } else eachCell(lim, (key) => { updates[key] = { ...(values ? { v: "" } : {}), ...(styles ? { s: null } : {}) }; });
+  } else eachCell(lim, (key) => { updates[key] = wipe; });
   let out = writeCells(book, si, updates);
   if (styles) {
     const s = out.sheets[si];
@@ -135,6 +139,8 @@ export function copyBlock(sheet, range, valueAt = null) {
       const s = styleAt(sheet, r, c);
       const out = { v: cell?.v ?? "" };
       if (Object.keys(s).length) out.s = { ...s };
+      if (cell?.n) out.n = cell.n;
+      if (cell?.h) out.h = cell.h;
       if (valueAt && typeof out.v === "string" && out.v.startsWith("=")) out.val = literalText(valueAt(r, c));
       row.push(out);
     }
@@ -157,10 +163,12 @@ export function literalText(v) {
 
 /**
  * Bloğu hedefe yapıştırır; formüller hedefe göre kaydırılır. Hedef aralık
- * bloğun katıysa blok tekrarlanır. mode: "all" | "values" | "formats" | "formulas";
- * transpose: satır/sütun çevrilir.
+ * bloğun katıysa blok tekrarlanır. mode: "all" | "noBorders" | "values" |
+ * "valuesFormats" | "formats" | "formulas"; transpose: satır/sütun çevrilir;
+ * skipBlanks: boş kaynak hücreler hedefi silmez; op: "add" | "sub" | "mul" |
+ * "div" — hedefteki sayıyla işlem yapar.
  */
-export function pasteBlock(book, si, target, block, { valuesOnly = false, mode = valuesOnly ? "values" : "all", transpose = false } = {}) {
+export function pasteBlock(book, si, target, block, { valuesOnly = false, mode = valuesOnly ? "values" : "all", transpose = false, skipBlanks = false, op = null } = {}) {
   let rowsIn = block.rows;
   if (transpose && rowsIn.length) rowsIn = rowsIn[0].map((_, j) => rowsIn.map((row) => row[j]));
   const h = rowsIn.length;
@@ -172,6 +180,7 @@ export function pasteBlock(book, si, target, block, { valuesOnly = false, mode =
   const sheet = book.sheets[si];
   const updates = {};
   const newMerges = [];
+  const carries = !op && !skipBlanks && (mode === "all" || mode === "formats" || mode === "noBorders" || mode === "valuesFormats");
   for (let rr = 0; rr < reps.r; rr += 1) {
     for (let cc = 0; cc < reps.c; cc += 1) {
       const top = target.r1 + rr * h;
@@ -181,15 +190,20 @@ export function pasteBlock(book, si, target, block, { valuesOnly = false, mode =
         const c = left + j;
         if (r >= sheet.rows || c >= sheet.cols) return;
         const key = addr(c, r);
+        if (skipBlanks && (cell.v ?? "") === "") return;
         let v = cell.v ?? "";
         const src = transpose ? { row: (block.origin?.row ?? 0) + j, col: (block.origin?.col ?? 0) + i } : { row: (block.origin?.row ?? 0) + i, col: (block.origin?.col ?? 0) + j };
-        if (mode === "values") v = cell.val ?? v;
+        const byValue = mode === "values" || mode === "valuesFormats" || op;
+        if (byValue) v = cell.val ?? v;
         else if (block.origin) v = shiftFormula(v, r - src.row, c - src.col);
+        if (op) v = combine(op, sheet.cells[key]?.v ?? "", v);
         if (mode === "formats") updates[key] = { s: cell.s || null };
-        else if (mode === "values" || mode === "formulas") updates[key] = { v };
-        else updates[key] = { v, s: cell.s || null };
+        else if (mode === "values" || mode === "formulas" || op) updates[key] = { v };
+        else if (mode === "noBorders") updates[key] = { v, s: withoutBorders(cell.s), n: cell.n || null, h: cell.h || null };
+        else if (mode === "valuesFormats") updates[key] = { v, s: cell.s || null };
+        else updates[key] = { v, s: cell.s || null, n: cell.n || null, h: cell.h || null };
       }));
-      if (mode === "all" || mode === "formats") {
+      if (carries) {
         for (const m of block.merges || []) {
           const mm = transpose ? { r1: m.c1, r2: m.c2, c1: m.r1, c2: m.r2 } : m;
           if (top + mm.r2 < sheet.rows && left + mm.c2 < sheet.cols) newMerges.push(rangeText({ r1: top + mm.r1, r2: top + mm.r2, c1: left + mm.c1, c2: left + mm.c2 }));
@@ -198,7 +212,7 @@ export function pasteBlock(book, si, target, block, { valuesOnly = false, mode =
     }
   }
   let out = writeCells(book, si, updates);
-  if (mode === "all" || mode === "formats") {
+  if (carries) {
     const area = { r1: target.r1, c1: target.c1, r2: Math.min(sheet.rows - 1, target.r1 + h * reps.r - 1), c2: Math.min(sheet.cols - 1, target.c1 + w * reps.c - 1) };
     const kept = (sheet.merges || []).filter((m) => { const rect = parseRange(m); return rect && !intersects(rect, area); });
     if (kept.length !== (sheet.merges || []).length || newMerges.length) out = patchSheet(out, si, { merges: [...kept, ...newMerges] });
@@ -206,28 +220,67 @@ export function pasteBlock(book, si, target, block, { valuesOnly = false, mode =
   return out;
 }
 
-/** Panodan gelen düz metni (sekme/satır ayraçlı, tırnaklı alanlar dahil) bloğa çevirir. */
-export function blockFromText(text) {
+const withoutBorders = (st) => { if (!st) return null; const next = { ...st }; delete next.bd; return Object.keys(next).length ? next : null; };
+/** Özel yapıştır işlemi: hedefteki sayıyla kaynak sayıyı birleştirir; formül varsa formüle eklenir. */
+function combine(op, target, source) {
+  const n = source === "" ? 0 : parseLiteral(source);
+  if (typeof n !== "number") return target;
+  const sign = { add: "+", sub: "-", mul: "*", div: "/" }[op];
+  if (typeof target === "string" && target.startsWith("=")) return `=(${target.slice(1)})${sign}${n < 0 ? `(${numText(n)})` : numText(n)}`;
+  const t = target === "" ? 0 : parseLiteral(target);
+  const base = typeof t === "number" ? t : t && typeof t === "object" && "date" in t ? t.date : null;
+  if (base == null) return target;
+  const out = op === "add" ? base + n : op === "sub" ? base - n : op === "mul" ? base * n : base / n;
+  if (!Number.isFinite(out)) return "=1/0";
+  return t && typeof t === "object" && (op === "add" || op === "sub") ? serialText(Math.round(out)) : numText(out);
+}
+
+/**
+ * Sekme ayraçlı metni satırlara böler. Excel ve Google E-Tablolar, içinde satır
+ * sonu, sekme ya da tırnak olan hücreyi "…" içinde verir; önceden bu hücreler
+ * birden çok satıra bölünüp tırnaklarıyla yapıştırılıyordu.
+ */
+export function splitTsv(text) {
   const src = String(text ?? "").replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  if (!src.includes('"')) return src.split("\n").map((line) => line.split("\t"));
   const rows = [];
   let row = [];
   let cell = "";
-  let quoted = false;
-  for (let i = 0; i < src.length; i += 1) {
+  let i = 0;
+  let fieldStart = true;
+  while (i < src.length) {
     const ch = src[i];
-    if (quoted) {
-      if (ch === '"' && src[i + 1] === '"') { cell += '"'; i += 1; }
-      else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"' && cell === "") quoted = true;
-    else if (ch === "\t") { row.push({ v: cell }); cell = ""; }
-    else if (ch === "\n") { row.push({ v: cell }); rows.push(row); row = []; cell = ""; }
+    if (fieldStart && ch === '"') {
+      // Tırnaklı alan: kapanış tırnağı ardından sekme / satır sonu / metin sonu gelmeli.
+      let j = i + 1;
+      let value = "";
+      let closed = false;
+      while (j < src.length) {
+        if (src[j] === '"' && src[j + 1] === '"') { value += '"'; j += 2; continue; }
+        if (src[j] === '"') { closed = true; break; }
+        value += src[j];
+        j += 1;
+      }
+      const after = src[j + 1];
+      if (closed && (after === undefined || after === "\t" || after === "\n")) {
+        cell = value;
+        i = j + 1;
+        fieldStart = false;
+        continue;
+      }
+    }
+    fieldStart = false;
+    if (ch === "\t") { row.push(cell); cell = ""; fieldStart = true; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; fieldStart = true; }
     else cell += ch;
+    i += 1;
   }
-  row.push({ v: cell });
+  row.push(cell);
   rows.push(row);
-  return { rows, origin: null };
+  return rows;
 }
+/** Panodan gelen düz metni (sekme/satır ayraçlı) bloğa çevirir. */
+export const blockFromText = (text) => ({ rows: splitTsv(text).map((line) => line.map((v) => ({ v }))), origin: null });
 export const blockToText = (block) => block.rows.map((row) => row.map((c) => {
   const t = String(c.v ?? "");
   return /[\t\n"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
@@ -443,8 +496,22 @@ export function shiftAxis(book, si, axis, at, count) {
         return out && (out.r2 > out.r1 || out.c2 > out.c1) ? rangeText(out) : null;
       }).filter(Boolean);
     }
-    if (sheet.cf) next.cf = shiftRefList(sheet.cf, axis, at, count);
-    if (sheet.dv) next.dv = shiftRefList(sheet.dv, axis, at, count);
+    const own = { sameSheet: true, sheetName: target.name };
+    if (sheet.cf) next.cf = shiftRefList(sheet.cf, axis, at, count).map((x) => (x.type === "formula" ? { ...x, a: adjustFormula(x.a, axis, at, count, own) } : x));
+    if (sheet.dv) next.dv = shiftRefList(sheet.dv, axis, at, count).map((x) => ({ ...x, ...Object.fromEntries(["source", "a", "b"].filter((k) => typeof x[k] === "string" && x[k].startsWith("=")).map((k) => [k, adjustFormula(x[k], axis, at, count, own)])) }));
+    if (sheet.charts) {
+      next.charts = sheet.charts.map((ch) => {
+        const i = shiftIndex(isRow ? ch.r : ch.c, at, count);
+        return { ...ch, [isRow ? "r" : "c"]: i == null ? at : i };
+      });
+    }
+    if (sheet.pivots) {
+      next.pivots = sheet.pivots.map((pv) => {
+        const rect = parseRange(pv.out || pv.at);
+        const moved = rect && adjustRect(rect, axis, at, count);
+        return moved ? { ...pv, at: addr(moved.c1, moved.r1), ...(pv.out ? { out: rangeText(moved) } : {}) } : null;
+      }).filter(Boolean);
+    }
     if (sheet.filter) {
       const rect = parseRange(sheet.filter.ref);
       const moved = rect && adjustRect(rect, axis, at, count);
@@ -454,13 +521,25 @@ export function shiftAxis(book, si, axis, at, count) {
         next.filter = { ...sheet.filter, ref: rangeText(moved), ...(crit ? { crit } : {}) };
       }
     }
-    for (const k of ["rowH", "rowStyle", "colStyle", "merges", "cf", "dv", "hiddenRows", "hiddenCols"]) {
+    for (const k of ["rowH", "rowStyle", "colStyle", "merges", "cf", "dv", "hiddenRows", "hiddenCols", "charts", "pivots"]) {
       if (next[k] && (Array.isArray(next[k]) ? !next[k].length : !Object.keys(next[k]).length)) delete next[k];
     }
     return next;
   });
-  return { ...book, sheets };
+  // Grafik ve özet tablo kaynakları ile adlar da kayan hücreleri izler.
+  const moveRef = (ref, index) => adjustFormula(`=${ref}`, axis, at, count, { sameSheet: index === si, sheetName: target.name }).slice(1);
+  const linked = sheets.map((sheet, index) => {
+    if (!sheet.charts && !sheet.pivots) return sheet;
+    return {
+      ...sheet,
+      ...(sheet.charts ? { charts: sheet.charts.map((ch) => ({ ...ch, ref: moveRef(ch.ref, index) })) } : {}),
+      ...(sheet.pivots ? { pivots: sheet.pivots.map((pv) => ({ ...pv, src: moveRef(pv.src, index) })) } : {}),
+    };
+  });
+  return { ...book, sheets: linked, ...(book.names ? { names: book.names.map((n) => ({ ...n, ref: moveRef(n.ref, -1) })) } : {}) };
 }
+
+const EMPTY_CELL = { v: "", s: null, n: null, h: null };
 
 /**
  * Aralığı sütun(lar)a göre sıralar (değerler hesaplanmış sonuçlara göre).
@@ -498,7 +577,7 @@ export function sortRange(book, si, range, byCol, ascending, valueOf, { header =
     const r = body.r1 + i;
     row.cells.forEach((cell, j) => {
       const c = body.c1 + j;
-      updates[addr(c, r)] = cell ? { v: shiftFormula(cell.v, r - row.r, 0), s: cell.s || null } : { v: "", s: null };
+      updates[addr(c, r)] = cell ? { v: shiftFormula(cell.v, r - row.r, 0), s: cell.s || null, n: cell.n || null, h: cell.h || null } : EMPTY_CELL;
     });
   });
   return writeCells(book, si, updates);
@@ -528,10 +607,10 @@ export function removeDuplicateRows(book, si, range, valueOf, { header = false, 
     const r = body.r1 + i;
     for (let c = body.c1; c <= body.c2; c += 1) {
       const cell = sheet.cells[addr(c, src)];
-      updates[addr(c, r)] = cell ? { v: shiftFormula(cell.v, r - src, 0), s: cell.s || null } : { v: "", s: null };
+      updates[addr(c, r)] = cell ? { v: shiftFormula(cell.v, r - src, 0), s: cell.s || null, n: cell.n || null, h: cell.h || null } : EMPTY_CELL;
     }
   });
-  for (let r = body.r1 + keep.length; r <= body.r2; r += 1) for (let c = body.c1; c <= body.c2; c += 1) updates[addr(c, r)] = { v: "", s: null };
+  for (let r = body.r1 + keep.length; r <= body.r2; r += 1) for (let c = body.c1; c <= body.c2; c += 1) updates[addr(c, r)] = EMPTY_CELL;
   return { book: writeCells(book, si, updates), removed, kept: keep.length };
 }
 
@@ -591,7 +670,8 @@ export function jumpEdge(sheet, row, col, dr, dc, isHidden = () => false) {
 
 export function uniqueSheetName(book, base = "Sayfa") {
   const names = new Set(book.sheets.map((s) => s.name.toLocaleLowerCase("tr-TR")));
-  let i = book.sheets.length + 1;
+  if (base !== "Sayfa" && !names.has(base.toLocaleLowerCase("tr-TR"))) return base;
+  let i = base === "Sayfa" ? book.sheets.length + 1 : 2;
   while (names.has(`${base}${i}`.toLocaleLowerCase("tr-TR"))) i += 1;
   return `${base}${i}`;
 }
@@ -609,8 +689,15 @@ export function renameSheet(book, si, nextName) {
       for (const [k, cell] of Object.entries(sheet.cells)) {
         cells[k] = typeof cell.v === "string" && cell.v.startsWith("=") ? { ...cell, v: cell.v.replace(re, (m, pre) => `${pre}${quoted}!`) } : cell;
       }
-      return { ...sheet, cells, ...(i === si ? { name: nextName } : {}) };
+      const link = (t) => (typeof t === "string" ? t.replace(re, (m, pre) => `${pre}${quoted}!`) : t);
+      return {
+        ...sheet, cells, ...(i === si ? { name: nextName } : {}),
+        ...(sheet.charts ? { charts: sheet.charts.map((ch) => ({ ...ch, ref: link(ch.ref) })) } : {}),
+        ...(sheet.pivots ? { pivots: sheet.pivots.map((pv) => ({ ...pv, src: link(pv.src) })) } : {}),
+        ...(sheet.dv ? { dv: sheet.dv.map((x) => (x.source ? { ...x, source: link(x.source) } : x)) } : {}),
+      };
     }),
+    ...(book.names ? { names: book.names.map((n) => ({ ...n, ref: n.ref.replace(re, (m, pre) => `${pre}${quoted}!`) })) } : {}),
   };
 }
 
@@ -795,20 +882,41 @@ export function addCfRule(book, si, rule) {
   const sheet = book.sheets[si];
   return patchSheet(book, si, { cf: [...(sheet.cf || []), { id: ruleId(), ...rule }] });
 }
+/** rect'ten cut çıkarılınca kalan dikdörtgenler (en çok 4). */
+export function subtractRect(rect, cut) {
+  if (!intersects(rect, cut)) return [rect];
+  const out = [];
+  const r1 = Math.max(rect.r1, cut.r1);
+  const r2 = Math.min(rect.r2, cut.r2);
+  if (cut.r1 > rect.r1) out.push({ ...rect, r2: cut.r1 - 1 });
+  if (cut.r2 < rect.r2) out.push({ ...rect, r1: cut.r2 + 1 });
+  if (cut.c1 > rect.c1) out.push({ r1, r2, c1: rect.c1, c2: cut.c1 - 1 });
+  if (cut.c2 < rect.c2) out.push({ r1, r2, c1: cut.c2 + 1, c2: rect.c2 });
+  return out;
+}
+/** Kuralları aralıktan söker; kalan parçalar kendi kuralını (kaydırılmış formülüyle) korur. */
+function carveRules(rules, range) {
+  const out = [];
+  for (const rule of rules || []) {
+    const rect = parseRange(rule.ref);
+    if (!rect || !intersects(rect, range)) { out.push(rule); continue; }
+    subtractRect(rect, range).forEach((part, i) => {
+      const moved = rule.type === "formula" && rule.a && (part.r1 !== rect.r1 || part.c1 !== rect.c1);
+      const f = moved ? shiftFormula(String(rule.a).startsWith("=") ? String(rule.a) : `=${rule.a}`, part.r1 - rect.r1, part.c1 - rect.c1) : rule.a;
+      out.push({ ...rule, ...(moved ? { a: f } : {}), id: i ? ruleId() : rule.id, ref: rangeText(part) });
+    });
+  }
+  return out;
+}
 export function removeCfRules(book, si, { id = null, range = null } = {}) {
   const sheet = book.sheets[si];
-  const cf = (sheet.cf || []).filter((rule) => {
-    if (id) return rule.id !== id;
-    if (range) { const rect = parseRange(rule.ref); return !(rect && intersects(rect, range)); }
-    return false;
-  });
+  const cf = id ? (sheet.cf || []).filter((rule) => rule.id !== id) : range ? carveRules(sheet.cf, range) : [];
   return patchSheet(book, si, { cf });
 }
 
-/** Aralığa liste doğrulaması koyar (rule null → kaldırır). */
+/** Aralığa doğrulama kuralı koyar (rule null → kaldırır); komşu hücrelerin kuralı kalır. */
 export function setValidation(book, si, range, rule) {
-  const sheet = book.sheets[si];
-  const dv = (sheet.dv || []).filter((x) => { const rect = parseRange(x.ref); return !(rect && intersects(rect, range)); });
+  const dv = carveRules(book.sheets[si].dv, range);
   if (rule) dv.push({ id: ruleId(), ...rule, ref: rangeText(range) });
   return patchSheet(book, si, { dv });
 }
@@ -822,8 +930,94 @@ export function setFilterCrit(book, si, col, crit) {
   const sheet = book.sheets[si];
   if (!sheet.filter) return book;
   const next = { ...(sheet.filter.crit || {}) };
-  if (crit && (crit.hide?.length || crit.op)) next[col] = crit; else delete next[col];
+  if (crit && (crit.hide?.length || crit.op || crit.bg || crit.fc)) next[col] = crit; else delete next[col];
   return patchSheet(book, si, { filter: { ...sheet.filter, crit: next } });
+}
+
+/* ------------------------------ adlandırılmış aralıklar ------------------------------ */
+
+/** Sayfa adını formülde yazılacak biçime getirir: Ekim → Ekim!, Aylık Bütçe → 'Aylık Bütçe'!. */
+export const sheetPrefix = (name) => `${/^[A-Za-zÇĞİÖŞÜçğıöşü_][\wÇĞİÖŞÜçğıöşü]*$/.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name) ? name : `'${name}'`}!`;
+export const absRange = ({ r1, c1, r2, c2 }) => { const one = (c, r) => `$${colName(c)}$${r + 1}`; return r1 === r2 && c1 === c2 ? one(c1, r1) : `${one(c1, r1)}:${one(c2, r2)}`; };
+
+/** Ad ekler ya da değiştirir (from verilirse eski adın kullanıldığı formüller de güncellenir). */
+export function setName(book, { name, ref }, from = null) {
+  const key = (t) => String(t).toLocaleLowerCase("tr-TR");
+  let next = book;
+  if (from && from !== name) {
+    next = { ...book, sheets: book.sheets.map((sheet) => {
+      let changed = false;
+      const cells = {};
+      for (const [k, cell] of Object.entries(sheet.cells)) {
+        const v = renameNameInFormula(cell.v, from, name);
+        if (v !== cell.v) changed = true;
+        cells[k] = v === cell.v ? cell : { ...cell, v };
+      }
+      return changed ? { ...sheet, cells } : sheet;
+    }) };
+  }
+  const rest = (book.names || []).filter((n) => key(n.name) !== key(from || name) && key(n.name) !== key(name));
+  return { ...next, names: [...rest, { name, ref }].sort((a, b) => a.name.localeCompare(b.name, "tr")) };
+}
+export function removeName(book, name) {
+  const names = (book.names || []).filter((n) => n.name !== name);
+  const next = { ...book, names };
+  if (!names.length) delete next.names;
+  return next;
+}
+
+/* ------------------------------- metni sütunlara böl ------------------------------- */
+
+/** Ayraç tahmini: ilk satırlarda en tutarlı görünen. */
+export function guessSeparator(texts) {
+  let best = ";";
+  let score = 0;
+  for (const sep of [";", "\t", ",", "|", "-", "/", " "]) {
+    const n = texts.filter((t) => String(t).includes(sep)).length * (sep === " " || sep === "-" ? 0.5 : 1);
+    if (n > score) { score = n; best = sep; }
+  }
+  return best;
+}
+/** Metni ayraca göre böler; tırnak içindeki ayraç bölmez. */
+export function splitText(text, sep, { merge = false } = {}) {
+  const out = [];
+  let cur = "";
+  let quoted = false;
+  const src = String(text ?? "");
+  for (let i = 0; i < src.length; i += 1) {
+    if (src[i] === '"') { quoted = !quoted; continue; }
+    if (!quoted && src.startsWith(sep, i)) { out.push(cur); cur = ""; i += sep.length - 1; continue; }
+    cur += src[i];
+  }
+  out.push(cur);
+  const parts = out.map((t) => t.trim());
+  return merge ? parts.filter((t, i) => t !== "" || i === 0) : parts;
+}
+/** Seçili sütundaki metinleri sağdaki sütunlara böler. Dönüş: { book, cols, overwrites } */
+export function splitColumn(book, si, range, sep, { merge = false, textAt = null } = {}) {
+  const sheet = book.sheets[si];
+  const r2 = Math.min(range.r2, Math.max(range.r1, usedBounds(sheet).rows - 1));
+  const updates = {};
+  let cols = 1;
+  let overwrites = 0;
+  for (let r = range.r1; r <= r2; r += 1) {
+    const cell = sheet.cells[addr(range.c1, r)];
+    if (!cell || (cell.v ?? "") === "") continue;
+    const parts = splitText(textAt ? textAt(r, range.c1) : cell.v, sep, { merge });
+    if (parts.length < 2) continue;
+    cols = Math.max(cols, parts.length);
+    parts.forEach((t, i) => { // eslint-disable-line no-loop-func
+      const c = range.c1 + i;
+      if (c >= MAX_COLS) return;
+      const key = addr(c, r);
+      if (i && (sheet.cells[key]?.v ?? "") !== "") overwrites += 1;
+      updates[key] = { v: t.startsWith("=") ? `'${t}` : t, ...(i && cell.s && !sheet.cells[key]?.s ? { s: cell.s } : {}) };
+    });
+  }
+  if (cols === 1) return { book, cols, overwrites };
+  const need = range.c1 + cols;
+  const grown = need > sheet.cols ? patchSheet(book, si, { cols: Math.min(MAX_COLS, need) }) : book;
+  return { book: writeCells(grown, si, updates), cols, overwrites };
 }
 
 /* ------------------------------- bul ve değiştir ------------------------------- */
@@ -865,103 +1059,13 @@ export function replaceCells(book, si, positions, query, replacement, { matchCas
   return { book: count ? writeCells(book, si, updates) : book, count };
 }
 
-/* --------------------------------- şablonlar --------------------------------- */
-
-const H = { b: true, bg: "#ede9fe", al: "center" };
-const cellsOf = (rows, styles = {}) => {
-  const cells = {};
-  rows.forEach((row, r) => row.forEach((v, c) => {
-    if (v === "" || v == null) return;
-    const key = addr(c, r);
-    cells[key] = { v: String(v), ...(styles[key] ? { s: styles[key] } : {}) };
-  }));
-  for (const [key, s] of Object.entries(styles)) if (!cells[key]) cells[key] = { v: "", s };
-  return cells;
-};
-const headerStyles = (cols, row = 0, s = H) => Object.fromEntries(Array.from({ length: cols }, (_, c) => [addr(c, row), s]));
-const columnStyle = (col, r1, r2, s) => Object.fromEntries(Array.from({ length: r2 - r1 + 1 }, (_, i) => [addr(col, r1 + i), s]));
-
-export const TEMPLATES = [
-  { key: "blank", name: "Boş tablo", icon: "fa-regular fa-file", description: "Sıfırdan başlayın.", build: () => blankWorkbook() },
-  {
-    key: "dues", name: "Aidat takibi", icon: "fa-solid fa-people-group", description: "Oyuncu başı aidat, ödenen ve kalan.",
-    build: () => {
-      const players = ["Ali Yılmaz", "Mehmet Kaya", "Can Demir", "Burak Şahin", "Emre Aydın", "Okan Çelik", "Serkan Arslan", "Kerem Öz"];
-      const rows = [["Oyuncu", "Aidat", "Ödenen", "Kalan", "Durum"]];
-      players.forEach((p, i) => {
-        const r = i + 2;
-        rows.push([p, "300", i % 3 === 0 ? "150" : "300", `=B${r}-C${r}`, `=EĞER(D${r}<=0; "Ödendi"; "Bekliyor")`]);
-      });
-      const last = players.length + 1;
-      rows.push(["Toplam", `=TOPLA(B2:B${last})`, `=TOPLA(C2:C${last})`, `=TOPLA(D2:D${last})`, `=EĞERSAY(E2:E${last}; "Ödendi")&" / ${players.length} ödedi"`]);
-      const money = { f: "money" };
-      const styles = { ...headerStyles(5), ...columnStyle(1, 1, last, money), ...columnStyle(2, 1, last, money), ...columnStyle(3, 1, last, money) };
-      const t = last + 1;
-      Object.assign(styles, { [`A${t}`]: { b: true }, [`B${t}`]: { b: true, f: "money" }, [`C${t}`]: { b: true, f: "money" }, [`D${t}`]: { b: true, f: "money", c: "#be123c" }, [`E${t}`]: { b: true } });
-      return { sheets: [{ ...blankSheet("Aidatlar"), cells: cellsOf(rows, styles), colW: { A: 160, E: 150 } }] };
-    },
-  },
-  {
-    key: "budget", name: "Aylık bütçe", icon: "fa-solid fa-wallet", description: "Gelir-gider kalemleri ve net sonuç.",
-    build: () => {
-      const rows = [
-        ["Kalem", "Tür", "Planlanan", "Gerçekleşen", "Fark"],
-        ["Lig katılım ücretleri", "Gelir", "40000", "38500"],
-        ["Sponsorluk", "Gelir", "25000", "25000"],
-        ["Saha kirası", "Gider", "18000", "19200"],
-        ["Hakem ücretleri", "Gider", "9600", "9600"],
-        ["Ödüller", "Gider", "6000", "5400"],
-        ["Yayın", "Gider", "4500", "4800"],
-      ];
-      for (let r = 2; r <= 7; r += 1) rows[r - 1][4] = `=D${r}-C${r}`;
-      rows.push([]);
-      rows.push(["Toplam gelir", "", '=ETOPLA(B2:B7; "Gelir"; C2:C7)', '=ETOPLA(B2:B7; "Gelir"; D2:D7)']);
-      rows.push(["Toplam gider", "", '=ETOPLA(B2:B7; "Gider"; C2:C7)', '=ETOPLA(B2:B7; "Gider"; D2:D7)']);
-      rows.push(["Net", "", "=C9-C10", "=D9-D10", "=D11-C11"]);
-      const money = { f: "money" };
-      const styles = { ...headerStyles(5) };
-      for (let r = 1; r <= 10; r += 1) for (const c of [2, 3, 4]) styles[addr(c, r)] = money;
-      for (const c of [0, 2, 3, 4]) styles[addr(c, 10)] = { b: true, f: c ? "money" : undefined, bg: "#dcfce7" };
-      return { sheets: [{ ...blankSheet("Bütçe"), cells: cellsOf(rows, styles), colW: { A: 170 } }] };
-    },
-  },
-  {
-    key: "standings", name: "Puan tablosu", icon: "fa-solid fa-trophy", description: "O-G-B-M, averaj ve puan hesaplı.",
-    build: () => {
-      const teams = [["Yıldız FK", 6, 4, 1, 1, 15, 7], ["Kartal SK", 6, 4, 0, 2, 12, 8], ["Anadolu Gücü", 6, 3, 2, 1, 11, 6], ["Boğaziçi", 6, 2, 1, 3, 9, 11], ["Çankaya SK", 6, 1, 2, 3, 7, 12], ["Mavi Şimşek", 6, 0, 2, 4, 5, 15]];
-      const rows = [["Takım", "O", "G", "B", "M", "A", "Y", "AV", "Puan", "Sıra"]];
-      teams.forEach((t, i) => {
-        const r = i + 2;
-        rows.push([...t.map(String), `=F${r}-G${r}`, `=C${r}*3+D${r}`, `=RANK(I${r}; I$2:I$7)`]);
-      });
-      const styles = { ...headerStyles(10, 0, { b: true, bg: "#dbeafe", al: "center" }) };
-      for (let r = 1; r <= 6; r += 1) { for (let c = 1; c <= 9; c += 1) styles[addr(c, r)] = { al: "center" }; styles[addr(8, r)] = { al: "center", b: true }; }
-      return { sheets: [{ ...blankSheet("Puan Durumu"), cells: cellsOf(rows, styles), colW: { A: 150, B: 50, C: 50, D: 50, E: 50, F: 50, G: 50, H: 60, I: 70, J: 60 } }] };
-    },
-  },
-  {
-    key: "attendance", name: "Katılım listesi", icon: "fa-solid fa-clipboard-check", description: "Maç maç katılım ve oran.",
-    build: () => {
-      const rows = [["Oyuncu", "1. Hafta", "2. Hafta", "3. Hafta", "4. Hafta", "Katılım", "Oran"]];
-      ["Ali", "Mehmet", "Can", "Burak", "Emre", "Okan"].forEach((p, i) => {
-        const r = i + 2;
-        const marks = ["Var", i % 2 ? "Yok" : "Var", "Var", i % 3 ? "Var" : "Yok"];
-        rows.push([p, ...marks, `=EĞERSAY(B${r}:E${r}; "Var")`, `=F${r}/4`]);
-      });
-      const styles = { ...headerStyles(7, 0, { b: true, bg: "#fef3c7", al: "center" }) };
-      for (let r = 1; r <= 6; r += 1) styles[addr(6, r)] = { f: "percent", al: "center" };
-      return { sheets: [{ ...blankSheet("Katılım"), cells: cellsOf(rows, styles), colW: { A: 140 } }] };
-    },
-  },
-];
-
 /* ------------------------------ eşzamanlı düzenleme ------------------------------ */
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 // Anahtar anahtar birleştirilen sayfa alanları; diğerleri (birleştirmeler,
 // dondurma, gizlemeler, koşullu biçim, süzgeç…) bütün olarak alınır.
 const KEYED = ["cells", "colW", "rowH", "colStyle", "rowStyle"];
-const WHOLE = ["name", "merges", "frozen", "freeze", "hiddenRows", "hiddenCols", "cf", "dv", "filter", "noGrid", "tab"];
+const WHOLE = ["name", "merges", "frozen", "freeze", "hiddenRows", "hiddenCols", "cf", "dv", "filter", "noGrid", "tab", "charts", "pivots"];
 
 function mergeSheet(b, m, t) {
   const out = { ...t };
@@ -1022,7 +1126,13 @@ export function mergeWorkbooks(base, mine, theirs) {
     names.add(name.toLocaleLowerCase("tr-TR"));
     return name === s.name ? s : { ...s, name };
   });
-  return { ...theirs, sheets };
+  const out2 = { ...theirs, sheets };
+  // Adlar tek tek birleştirilir: iki kişinin eklediği adlar da kalır.
+  const byName = (b) => Object.fromEntries((b.names || []).map((n) => [n.name.toLocaleLowerCase("tr-TR"), n]));
+  const [bn, mn, tn] = [byName(base), byName(mine), byName(theirs)];
+  for (const k of new Set([...Object.keys(bn), ...Object.keys(mn)])) if (!same(mn[k], bn[k])) { if (mn[k]) tn[k] = mn[k]; else delete tn[k]; }
+  if (Object.keys(tn).length) out2.names = Object.values(tn); else delete out2.names;
+  return out2;
 }
 
 /** İki sürüm arasında içerik farkı var mı? */

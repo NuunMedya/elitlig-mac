@@ -2,7 +2,7 @@
 // takım seçici, iletişim bağlantıları, takım logosu, kaynak / gün / uygunluk
 // rozetleri, kısa görüşme sonucu formu, taşıma hedefi, takım iletişim formu ve
 // takım notları, sağdan açılan panel.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Field, Icon, Modal, openModalCount, useConfirm, useToast } from "../../components/ui";
 import { request } from "../../api";
 import { AVAIL, CALL_OUTCOMES, DAY_LABELS, DAY_SHORT, INBOX_SOURCES, QUICK_DUES, callError, contactOf, initials, outcomeMeta, timeAgo, timeLabel, toLocalInput } from "../../lib/planningUtils";
@@ -51,9 +51,12 @@ export function SidePanel({ title, eyebrow, badge, onClose, children, footer, wi
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, layer.depth]);
+  // Odak panele geçer; yoksa açan menü düğmesinde kalır ve Escape paneli kapatmaz.
+  const panel = useRef(null);
+  useEffect(() => { if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true }); }, []);
   return (
     <div className="pl-layer" style={{ zIndex: 49 + layer.depth * 2 }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <aside className={`pl-panel ${className}`} style={{ width }} role="dialog" aria-label={typeof title === "string" ? title : "Ayrıntı"}>
+      <aside ref={panel} tabIndex={-1} className={`pl-panel ${className}`} style={{ width, outline: "none" }} role="dialog" aria-label={typeof title === "string" ? title : "Ayrıntı"}>
         <header className="pl-panel__head">
           <div className="pl-panel__title">
             {eyebrow && <span className="eyebrow">{eyebrow}</span>}

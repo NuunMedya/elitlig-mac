@@ -1,10 +1,14 @@
 // Süreç: aşamalara göre adımlar. Hızlı durum, satır içi ekleme, sürükle-bırak
 // (aşama içinde ve aşamalar arası), aşama yönetimi, süzgeçler, Excel'den aktarma.
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Empty, Field, Icon, MenuButton, Modal, useConfirm } from "../../components/ui";
+import { Empty, Field, Icon, MenuButton, Modal, Segmented, useConfirm } from "../../components/ui";
 import { useCommand } from "../../api";
 import { checklistCount, dayKey, dueLabel, filterSteps, groupStepsByPhase, isFiltering, isStepOverdue, moveStep, parseStepRows, PROJECT_COLORS, rolesOf, shiftPhase } from "../../lib/projectUtils";
 import { Avatar, Progress, StatusSelect, TOOL_ICONS, label, pickSheetRows, saveRowsXlsx } from "./common";
+
+import { StepBatchBar, StepBoard, StepFlags, StepTable } from "./StepViews";
+import { openBlockers, stepDueText } from "../../lib/projectInsights";
+import "./work.css";
 
 const store = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* yoksay */ } };
@@ -13,6 +17,11 @@ export default function Process({ ctx, selectedId, focusPhase, initialFilter }) 
   const { project, phases, steps, meta, people, canEdit, actions, me } = ctx;
   const confirm = useConfirm();
   const [filter, setFilter] = useState(() => ({ status: "", role: "", assignee: "", q: "", hideDone: false, ...(initialFilter || {}) }));
+  const [view, setViewState] = useState(() => store("proj:stepview", "list"));
+  const [selected, setSelected] = useState(null); // Set | null
+  const setView = (v) => { setViewState(v); save("proj:stepview", v); setSelected(null); };
+  const list = view === "list";
+  const toggleRow = (id) => setSelected((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const ckey = `proj:${project.id}:collapsed`;
   const [collapsed, setCollapsed] = useState(() => store(ckey, null));
   const [drag, setDrag] = useState(null);
@@ -56,6 +65,7 @@ export default function Process({ ctx, selectedId, focusPhase, initialFilter }) 
   }, [selectedId, focusPhase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const focusAdd = () => {
+    if (view !== "list") { if (view === "board") document.querySelector(".pw-boardadd input")?.focus(); else setView("list"); return; }
     const g = groups.find((x) => !isCollapsed(x.key)) || groups[0];
     if (!g) { setPhaseDialog({}); return; }
     if (isCollapsed(g.key)) toggle(g.key);
@@ -98,7 +108,7 @@ export default function Process({ ctx, selectedId, focusPhase, initialFilter }) 
 
   return (
     <div className="proj-section">
-      <div className="filters">
+      <div className="filters pw-filters">
         <div className="search-box"><Icon name="search" size={14} /><input id="step-search" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder="Adım, sonuç, sorumlu ara" /></div>
         <select className="select-sm" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })} aria-label="Durum">
           <option value="">Tüm durumlar</option><option value="open">Açık adımlar</option><option value="overdue">Gecikenler</option>
@@ -111,16 +121,20 @@ export default function Process({ ctx, selectedId, focusPhase, initialFilter }) 
           <option value="">Herkes</option><option value="me">Bana atananlar</option><option value="none">Atanmamış</option>
           {assignees.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
-        <label className="toggle"><input type="checkbox" checked={filter.hideDone} onChange={(e) => setFilter({ ...filter, hideDone: e.target.checked })} /> Tamamlananları gizle</label>
+        <label className="toggle"><input type="checkbox" checked={filter.hideDone} onChange={(e) => setFilter({ ...filter, hideDone: e.target.checked })} /> Bitenleri gizle</label>
         {filtering && <button type="button" className="link-btn small" onClick={() => setFilter({ status: "", role: "", assignee: "", q: "", hideDone: false })}>Temizle · {shownSteps.length} adım</button>}
         <span className="spacer" />
-        {!filtering && <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAll(!groups.every((g) => isCollapsed(g.key)))}>{groups.every((g) => isCollapsed(g.key)) ? "Tümünü aç" : "Tümünü kapat"}</button>}
-        {canEdit && <button type="button" className="btn btn--sm" onClick={() => setImporting(true)}><Icon name="upload" size={13} /> Excel'den adım aktar</button>}
-        {canEdit && <button type="button" className="btn btn--soft btn--sm" onClick={() => setPhaseDialog({})}><Icon name="plus" size={13} /> Aşama</button>}
+        <Segmented size="sm" value={view} onChange={setView} options={[{ value: "list", label: "Liste", icon: "list" }, { value: "board", label: "Pano", icon: "board" }, { value: "table", label: "Tablo", icon: "grid" }]} ariaLabel="Görünüm" />
+        {canEdit && list && steps.length > 0 && <button type="button" className={`btn btn--sm ${selected ? "btn--primary" : ""}`} aria-pressed={Boolean(selected)} onClick={() => setSelected(selected ? null : new Set())}><Icon name="checkSquare" size={13} /> Seç</button>}
+        {list && !filtering && <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAll(!groups.every((g) => isCollapsed(g.key)))}>{groups.every((g) => isCollapsed(g.key)) ? "Tümünü aç" : "Tümünü kapat"}</button>}
+        {canEdit && <MenuButton label="Diğer işlemler" items={[{ label: "Aşama ekle", icon: "plus", onClick: () => setPhaseDialog({}) }, { label: "Excel'den adım aktar", icon: "upload", onClick: () => setImporting(true) }]} />}
       </div>
 
-      {!groups.length && <Empty icon="search" title="Eşleşen adım yok" text="Süzgeçleri değiştirin." />}
-      <div className="phases">
+      {selected && <StepBatchBar ctx={ctx} visible={shownSteps} selected={selected} setSelected={setSelected} />}
+      {filtering && !shownSteps.length && <Empty icon="search" title="Eşleşen adım yok" text="Süzgeçleri değiştirin." />}
+      {view === "board" && (shownSteps.length > 0 || !filtering) && <StepBoard ctx={ctx} steps={shownSteps} activeId={selectedId} />}
+      {view === "table" && shownSteps.length > 0 && <StepTable ctx={ctx} steps={shownSteps} activeId={selectedId} selected={selected} setSelected={setSelected} />}
+      {list && <div className="phases">
         {groups.map((g, gi) => {
           const closed = isCollapsed(g.key);
           const color = g.phase?.color || "#94a3b8";
@@ -151,7 +165,7 @@ export default function Process({ ctx, selectedId, focusPhase, initialFilter }) 
               {!closed && (
                 <ul className="slist" onDragOver={(e) => { if (drag && !g.steps.length) { e.preventDefault(); setOver({ phase: g.key, before: null }); } }}>
                   {g.steps.map((s, i) => (
-                    <StepRow key={s.id} s={s} ctx={ctx} active={String(selectedId) === String(s.id)} today={today}
+                    <StepRow key={s.id} s={s} ctx={ctx} selected={selected} onToggle={toggleRow} active={String(selectedId) === String(s.id)} today={today}
                       dragging={drag === s.id} dropBefore={over?.phase === g.key && over.before === s.id}
                       onDragStart={() => setDrag(s.id)} onDragEnd={() => { setDrag(null); setOver(null); }} onDragOver={(e) => rowDragOver(e, g, s, i)} />
                   ))}
@@ -164,7 +178,7 @@ export default function Process({ ctx, selectedId, focusPhase, initialFilter }) 
             </section>
           );
         })}
-      </div>
+      </div>}
       {!steps.length && !phases.length && (
         <Empty icon="list" title="Süreç boş" text="Aşama ekleyin, adımları yazın ya da kendi iş akışı tablonuzu Excel'den aktarın."
           action={canEdit && <div className="row-gap"><button type="button" className="btn btn--primary" onClick={() => setPhaseDialog({})}><Icon name="plus" /> Aşama ekle</button><button type="button" className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Excel'den aktar</button></div>} />
@@ -191,21 +205,23 @@ function InlineAdd({ onAdd, inputRef }) {
   );
 }
 
-function StepRow({ s, ctx, active, today, dragging, dropBefore, onDragStart, onDragEnd, onDragOver }) {
+function StepRow({ s, ctx, selected, onToggle, active, today, dragging, dropBefore, onDragStart, onDragEnd, onDragOver }) {
   const { meta, people, canEdit, actions, questions, settings } = ctx;
   const cl = checklistCount(s);
   const qCount = questions.filter((q) => q.step_id === s.id && q.status === "open").length;
   const overdue = isStepOverdue(s, today);
+  const flagged = Boolean(s.repeat_rule || s.files?.length || (s.status !== "done" && openBlockers(s, ctx.steps).length));
   const toolStage = (s.tool === "leads" || s.tool === "suppliers") && s.tool_ref ? ((s.tool === "suppliers" ? settings.supplier_stages : settings.lead_stages) || []).find((x) => x.key === s.tool_ref) : null;
   return (
     <li data-step={s.id} className={`srow ${active ? "is-active" : ""} ${dragging ? "is-dragging" : ""} ${dropBefore ? "is-drop-before" : ""} ${["done", "skipped"].includes(s.status) ? `is-${s.status}` : ""} ${["high", "urgent"].includes(s.priority) ? `is-${s.priority}` : ""}`}
-      draggable={canEdit} onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(s.id)); onDragStart(); }} onDragEnd={onDragEnd} onDragOver={onDragOver}>
-      {canEdit && <span className="srow__grip" aria-hidden><Icon name="grip" size={14} strokeWidth={3} /></span>}
+      draggable={canEdit && !selected} onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(s.id)); onDragStart(); }} onDragEnd={onDragEnd} onDragOver={onDragOver}>
+      {selected ? <input type="checkbox" checked={selected.has(s.id)} onChange={() => onToggle(s.id)} aria-label={`Seç: ${s.title}`} /> : canEdit && <span className="srow__grip" aria-hidden><Icon name="grip" size={14} strokeWidth={3} /></span>}
       <StatusSelect size="sm" value={s.status} statuses={meta.step_statuses} disabled={!canEdit} onChange={(v) => actions.updateStep(s, { status: v })} />
       <button type="button" className="srow__main" onClick={() => ctx.openStep(s.id)}>
         <span className="srow__title">{["high", "urgent"].includes(s.priority) && <Icon name="flag" size={12} className={s.priority === "urgent" ? "text-red" : "text-amber"} />}{s.title}</span>
-        {(s.result || cl || qCount || s.links.length || s.description) && (
+        {(s.result || cl || qCount || s.links.length || s.description || flagged) && (
           <span className="srow__meta">
+            <StepFlags step={s} steps={ctx.steps} />
             {cl && <span className={cl.done === cl.total ? "text-green" : ""}><Icon name="checkSquare" size={11} /> {cl.done}/{cl.total}</span>}
             {qCount > 0 && <span className="text-amber"><Icon name="help" size={11} /> {qCount} açık soru</span>}
             {s.links.length > 0 && <span><Icon name="link" size={11} /> {s.links.length}</span>}
@@ -220,7 +236,7 @@ function StepRow({ s, ctx, active, today, dragging, dropBefore, onDragStart, onD
           <Icon name={TOOL_ICONS[s.tool]} size={12} /><span className="tool-btn__label">{label(meta.tools, s.tool).split(" /")[0]}</span>
         </button>
       ) : <span className="tool-btn tool-btn--none" />}
-      <span className={`srow__due ${overdue ? "is-late" : ""}`}>{s.due_date ? dueLabel(s.due_date) : ""}</span>
+      <span className={`srow__due ${overdue ? "is-late" : ""}`}>{s.due_date ? stepDueText(s, dueLabel) : ""}</span>
     </li>
   );
 }

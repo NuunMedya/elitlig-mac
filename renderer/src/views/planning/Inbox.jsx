@@ -4,6 +4,7 @@
 // sahayı istediğini, seçeneklerin uygunluğunu, son görüşmeyi ve sıradaki işi
 // gösterir. Satır → talep ayrıntısı (saha başına mini hafta tablosu, maç kurma,
 // seçenekler, taşıma, ret; görüşme paneli ve düzenlenebilir zaman çizelgesi).
+import StaffSelect from "./calldesk/StaffSelect";
 import React, { useEffect, useMemo, useState } from "react";
 import { Field, Icon, MenuButton } from "../../components/ui";
 import { request } from "../../api";
@@ -256,6 +257,7 @@ export function RequestDrawer({ row, card, teams, venues, allTeams, cards, leagu
           )}
           {contact && <small className="muted pl-reqdrawer__mgr"><Icon name="user" size={11} /> {contact.name ? `Yetkili: ${contact.name}` : "Yetkili kaydı yok"}{contact.phone2 ? ` · 2. tel: ${contact.phone2}` : ""}</small>}
 
+          {c && <div className="pl-owner"><span>Sorumlu</span><StaffSelect value={c.assigned_to} valueName={c.assigned_name} disabled={busy} onChange={(assignedTo) => actions.updateCard(c, { assignedTo })} /></div>}
           <section className="pl-want">
             <small>Ne istiyor?</small>
             <strong>{row.want.label}</strong>

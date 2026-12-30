@@ -39,7 +39,7 @@ export function LeadSalesActions({ ctx, lead }) {
 }
 
 /** Kişi tablosunda çoklu seçim çubuğu. */
-export function LeadBulkBar({ ctx, visible, selected, setSelected, onExit }) {
+export function LeadBulkBar({ ctx, visible, selected, setSelected, onExit, sales = true, children = null }) {
   const [mail, setMail] = useState(false);
   const [proposal, setProposal] = useState(false);
   const ids = [...selected];
@@ -50,10 +50,11 @@ export function LeadBulkBar({ ctx, visible, selected, setSelected, onExit }) {
     <div className="sl-selectbar" role="region" aria-label="Seçili kişiler">
       <strong>{selected.size} kişi seçildi</strong>
       <button type="button" className="btn btn--sm btn--glass" onClick={() => setSelected(new Set(allOn ? [] : visible.map((l) => l.id)))}>{allOn ? "Seçimi temizle" : `Listedekilerin tümü (${visible.length})`}</button>
-      {withEmail.length > 0 && withEmail.length !== visible.length && <button type="button" className="btn btn--sm btn--glass" onClick={() => setSelected(new Set(withEmail.map((l) => l.id)))}>E-postası olanlar ({withEmail.length})</button>}
+      {sales && withEmail.length > 0 && withEmail.length !== visible.length && <button type="button" className="btn btn--sm btn--glass" onClick={() => setSelected(new Set(withEmail.map((l) => l.id)))}>E-postası olanlar ({withEmail.length})</button>}
       <span className="spacer" />
-      {ctx.canEdit && <button type="button" className="btn btn--sm" disabled={!selected.size} onClick={() => setMail(true)}><Icon name="mail" size={12} /> Toplu e-posta</button>}
-      {ctx.canEdit && <button type="button" className="btn btn--sm" disabled={!selected.size} onClick={() => setProposal(true)}><Icon name="file" size={12} /> Teklif hazırla</button>}
+      {children}
+      {sales && ctx.canEdit && <button type="button" className="btn btn--sm" disabled={!selected.size} onClick={() => setMail(true)}><Icon name="mail" size={12} /> Toplu e-posta</button>}
+      {sales && ctx.canEdit && <button type="button" className="btn btn--sm" disabled={!selected.size} onClick={() => setProposal(true)}><Icon name="file" size={12} /> Teklif hazırla</button>}
       <button type="button" className="icon-btn sl-selectbar__x" onClick={onExit} aria-label="Seçimden çık"><Icon name="x" size={13} /></button>
     </div>
     {mail && <MailComposer ctx={ctx} leadIds={ids} templateKey="sponsorluk_davet" onClose={() => setMail(false)} />}

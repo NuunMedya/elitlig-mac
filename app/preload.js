@@ -40,6 +40,9 @@ contextBridge.exposeInMainWorld("elitlig", {
     reveal: (path) => ipcRenderer.invoke("file:reveal", path),
   },
   // Mesajlar: socket ana süreçte; olaylar buradan gelir, ekler buradan yüklenir.
+  notes: {
+    uploadImage: (file) => ipcRenderer.invoke("notes:uploadImage", { name: file.name, mime: file.mime, data: file.data }),
+  },
   chat: {
     status: () => ipcRenderer.invoke("chat:status"),
     refresh: () => ipcRenderer.invoke("chat:refresh"),

@@ -8,8 +8,8 @@ import { Icon } from "../../components/ui";
 import { CALL_OUTCOMES, DAY_SHORT, callError, callEditPayload, dateLabel, dueInfo, isoToLocalInput, outcomeMeta, timeAgo, timeLabel } from "../../lib/planningUtils";
 import { DuePicker, OutcomeTag } from "./shared";
 
-const EVENT_ICONS = { created: "plus", note: "message", stage: "chevronRight", kind: "swap", options: "calendar", matched: "ball", reopened: "rotate" };
-const EVENT_TITLES = { created: "Talep açıldı", matched: "Maç ayarlandı", options: "Saat seçenekleri", note: "Talep notu" };
+const EVENT_ICONS = { created: "plus", note: "message", stage: "chevronRight", kind: "swap", options: "calendar", matched: "ball", reopened: "rotate", assign: "user" };
+const EVENT_TITLES = { created: "Talep açıldı", matched: "Maç ayarlandı", options: "Saat seçenekleri", note: "Talep notu", assign: "Sorumlu değişti" };
 
 const dayHead = (v) => {
   const d = new Date(v);

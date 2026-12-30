@@ -21,6 +21,8 @@ import ItemPanel from "./ItemPanel";
 import { Dashboard, History, Holders, Maintenance, Reservations, Settings } from "./sections";
 import { AssignDialog, FaultDialog, ImportDialog, ItemForm, LabelDialog, MaintenanceDialog, ReserveDialog, ReturnDialog } from "./dialogs";
 import { DepreciationReport, ExpenseDialog, MineSection } from "./links";
+import Counts from "./Counts";
+import { codeFromScan } from "../../lib/equipmentCount";
 import { saveRowsXlsx } from "../projects/common";
 import { markPrintHandled } from "../../lib/export/exportRegistry";
 
@@ -31,6 +33,7 @@ const SECTIONS = [
   { value: "zimmet", label: "Kimde ne var", icon: "user" },
   { value: "rezervasyon", label: "Rezervasyon", icon: "calendar" },
   { value: "bakim", label: "Bakım", icon: "wrench" },
+  { value: "sayim", label: "Sayım", icon: "check", manage: true },
   { value: "gecmis", label: "Hareketler", icon: "activity" },
   { value: "amortisman", label: "Amortisman", icon: "trend" },
   { value: "ayarlar", label: "Kategori ve konum", icon: "layers", manage: true },
@@ -62,7 +65,7 @@ export default function Equipment({ arg, argSeq, go: goRoute }) {
   const bump = useCallback(() => { setVersion((v) => v + 1); holdersRes.reload({ quiet: true }); }, [holdersRes]);
   const offerReceipt = useCallback((items) => toast(`${items.length} kalem teslim edildi.`, { tone: "success", timeout: 8000, action: { label: "Tutanağı yazdır", run: () => printReceipt(items) } }), [toast]);
   const openByCode = async (code) => {
-    const c = String(code || "").trim();
+    const c = codeFromScan(code);
     if (!c) return;
     const r = await get(`${BASE}/lookup`, { code: c });
     if (r.ok) { setOpenId(r.data.id); setScan(""); if (section !== "envanter") go("envanter"); } else toast(r.error?.message || "Ekipman bulunamadı.", { tone: "error" });
@@ -126,6 +129,7 @@ export default function Equipment({ arg, argSeq, go: goRoute }) {
                   {section === "zimmet" && <Holders />}
                   {section === "rezervasyon" && <Reservations />}
                   {section === "bakim" && <Maintenance />}
+                  {section === "sayim" && perms.manage && <Counts />}
                   {section === "gecmis" && <History />}
                   {section === "amortisman" && <DepreciationReport onExport={(name, rows) => saveRowsXlsx(name, rows, "Amortisman", { A: 80, B: 220, C: 160, D: 200 })} />}
                   {section === "ayarlar" && perms.manage && <Settings />}

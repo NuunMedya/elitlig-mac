@@ -10,13 +10,23 @@ import { prettyPhone, relativeTime } from "../../lib/helpers";
 import { Avatar, StagePill, money, pickSheetRows } from "./common";
 import LeadPanel from "./LeadPanel";
 import DirectoryImport from "./Directory";
+import { conversationsByLead, fold, rowNote } from "../../lib/projectInsights";
+import { readPref, writePref } from "./Grid";
+import { LeadThread, RowNoteText, leadOrder, useOldNotes } from "./LeadNotes";
+import LeadGrid from "./LeadGrid";
+import Conversations from "./Conversations";
+import SalesReport from "./SalesReport";
+import { CallMode, DuplicateHint, DuplicatesDialog, LeadBatch, SavedFilters, closedStages } from "./LeadTools";
+
+const NO_NOTES = [];
+
 
 const store = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 
 export default function Leads({ ctx: baseCtx, selectedId, initialFilter, initialKind, embedded = false, step = null }) {
   const selectedLead = selectedId ? baseCtx.leads.find((l) => String(l.id) === String(selectedId)) : null;
   const [kind, setKindState] = useState(() => initialKind || (selectedLead ? leadKind(selectedLead) : embedded ? "customer" : store("proj:leadKind", "customer")));
-  const setKind = (k) => { setKindState(k); setFilter((f) => ({ ...f, stage: "", source: "" })); if (!embedded) try { localStorage.setItem("proj:leadKind", JSON.stringify(k)); } catch { /* yoksay */ } };
+  const setKind = (k) => { setKindState(k); setSelected(null); setOpenRow(null); if (k === "supplier" && layout === "report") setLayout("table"); setFilter((f) => ({ ...f, stage: "", source: "" })); if (!embedded) try { localStorage.setItem("proj:leadKind", JSON.stringify(k)); } catch { /* yoksay */ } };
   // Bu görünümde ayarlar türün aşama / sonuç listeleriyle gelir; kişiler türe süzülür.
   const ctx = useMemo(() => ({ ...baseCtx, settings: kindSettings(baseCtx.settings, kind), allLeads: baseCtx.leads, leads: leadsOfKind(baseCtx.leads, kind), kind }), [baseCtx, kind]);
   const { leads, settings, people, canEdit, actions, me } = ctx;
@@ -28,14 +38,33 @@ export default function Leads({ ctx: baseCtx, selectedId, initialFilter, initial
   const [selected, setSelected] = useState(null);
   const [local, setLocal] = useState(null);
   const [importing, setImporting] = useState(null); // "excel" | "directory"
+  const [calling, setCalling] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [openRow, setOpenRow] = useState(null);
+  const [prefs, setPrefs] = useState(() => ({ notes: true, dense: false, ...readPref("proj:leadList", {}) }));
+  const setPref = (p) => setPrefs((x) => { const n = { ...x, ...p }; writePref("proj:leadList", n); return n; });
   const quickRef = useRef(null);
   useEffect(() => { if (!embedded) try { localStorage.setItem("proj:leadLayout", JSON.stringify(layout)); } catch { /* yoksay */ } }, [layout, embedded]);
   useEffect(() => { if (selectedLead && leadKind(selectedLead) !== kind) setKindState(leadKind(selectedLead)); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   useCommand("new", () => { if (!embedded) quickRef.current?.focus(); });
   useCommand("find", () => { if (!embedded) document.getElementById("lead-search")?.focus(); });
 
-  const shown = useMemo(() => filterLeads(leads, filter, { meId: me, settings }), [leads, filter, me, settings]);
-  const base = useMemo(() => filterLeads(leads, { ...filter, due: "" }, { meId: me, settings }), [leads, filter, me, settings]);
+  // Arama kişi bilgilerinde ve bütün görüşme notlarında yapılır.
+  const talks = useMemo(() => conversationsByLead(ctx.activities), [ctx.activities]);
+  const oldNotes = useOldNotes(ctx, filter.q, kind);
+  const notesOf = (l) => talks.get(Number(l.id)) || oldNotes.get(l.id) || NO_NOTES;
+  const search = (f) => {
+    const direct = filterLeads(leads, f, { meId: me, settings });
+    if (!fold(f.q)) return direct;
+    const ids = new Set(direct.map((l) => l.id));
+    return filterLeads(leads, { ...f, q: "" }, { meId: me, settings }).filter((l) => ids.has(l.id) || rowNote(l, notesOf(l), f.q).matched || oldNotes.has(l.id));
+  };
+  const shown = useMemo(() => search(filter), [leads, filter, me, settings, talks, oldNotes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const base = useMemo(() => search({ ...filter, due: "" }), [leads, filter, me, settings, talks, oldNotes]); // eslint-disable-line react-hooks/exhaustive-deps
+  leadOrder.ids = shown.map((l) => l.id);
+  const isPeople = ["table", "grid", "board"].includes(layout);
+  const callable = useMemo(() => { const c = closedStages(settings); return leads.some((l) => l.phone && !c.has(l.stage)); }, [leads, settings]);
+  const rowExtra = { talks: notesOf, q: filter.q, prefs, openRow, setOpenRow, step };
   const dueCounts = useMemo(() => ({
     "": base.length, due: base.filter((l) => ["today", "overdue"].includes(leadDueState(l))).length,
     overdue: base.filter((l) => leadDueState(l) === "overdue").length, none: filterLeads(base, { due: "none" }, { settings }).length,
@@ -54,11 +83,15 @@ export default function Leads({ ctx: baseCtx, selectedId, initialFilter, initial
     if (item) toast(`${item.name} eklendi.`, { tone: "success", action: { label: "Aç", run: () => open(item.id) } });
   };
 
-  const list = (
+  const [limit, setLimit] = useState(150);
+  const rows = shown.slice(0, limit);
+  const toggleRow = (id) => setSelected((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const list = !isPeople && !embedded ? (layout === "report" && !supplier ? <SalesReport ctx={ctx} /> : <Conversations key={kind} ctx={ctx} rawCtx={baseCtx} kind={kind} onOpen={open} />) : (
     <>
+      {!embedded && <DuplicateHint ctx={ctx} onOpen={() => setMerging(true)} />}
       {canEdit && <QuickLead inputRef={quickRef} stage={stage} sources={sources} items={items} supplier={supplier} onAdd={quickAdd} />}
-      <div className="filters">
-        <div className="search-box"><Icon name="search" size={14} /><input id={embedded ? undefined : "lead-search"} value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder={supplier ? "Tedarikçi, konu, telefon, not…" : "Ad, firma, telefon, not…"} /></div>
+      <div className="filters pw-filters">
+        <div className="search-box"><Icon name="search" size={14} /><input id={embedded ? undefined : "lead-search"} value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} placeholder={supplier ? "Tedarikçi, konu, görüşme notu…" : "Ad, telefon, görüşme notu…"} aria-label={supplier ? "Tedarikçilerde ara" : "Kişilerde ara"} /></div>
         <select className="select-sm" value={filter.stage} onChange={(e) => setFilter({ ...filter, stage: e.target.value })} aria-label="Aşama">
           <option value="">Tüm aşamalar</option>{settings.lead_stages.map((s) => <option key={s.key} value={s.key}>{s.label} ({leads.filter((l) => l.stage === s.key).length})</option>)}
         </select>
@@ -68,11 +101,18 @@ export default function Leads({ ctx: baseCtx, selectedId, initialFilter, initial
         {!embedded && <select className="select-sm" value={filter.owner} onChange={(e) => setFilter({ ...filter, owner: e.target.value })} aria-label="Takip eden">
           <option value="">Herkesin</option><option value="me">Benim takip ettiklerim</option>{owners.filter((o) => o !== me).map((o) => <option key={o} value={o}>{people[o]?.name || `#${o}`}</option>)}
         </select>}
+        {!embedded && <SavedFilters ctx={ctx} rawSettings={baseCtx.settings} kind={kind} filter={filter} onApply={(f) => setFilter({ stage: "", source: "", owner: "", due: "", q: "", ...f })} />}
         <span className="spacer" />
-        {!embedded && <Segmented size="sm" value={layout} onChange={setLayout} options={[{ value: "table", label: "Tablo", icon: "list" }, { value: "board", label: "Pano", icon: "board" }]} />}
-        {!supplier && !embedded && layout === "table" && <button type="button" className={`btn btn--sm ${selected ? "btn--primary" : ""}`} aria-pressed={Boolean(selected)} onClick={() => setSelected(selected ? null : new Set())}><Icon name="checkSquare" size={13} /> Seç</button>}
-        {canEdit && <button type="button" className="btn btn--sm" onClick={() => setImporting("directory")}><Icon name="users" size={13} /> Rehberden ekle</button>}
-        {canEdit && <MenuButton icon="upload" label="İçe aktar" items={[{ label: "Excel / CSV'den aktar", icon: "grid", onClick: () => setImporting("excel") }, { label: "Rehberden ekle (Rehberim, üye rehberi, portföy)", icon: "users", onClick: () => setImporting("directory") }]} />}
+        {layout === "table" && <button type="button" className={`btn btn--sm ${prefs.notes ? "is-on" : ""}`} aria-pressed={prefs.notes} title={prefs.notes ? "Görüşme notlarını gizle" : "Görüşme notlarını göster"} onClick={() => setPref({ notes: !prefs.notes })}><Icon name="message" size={13} /> Notlar</button>}
+        {canEdit && callable && !embedded && <button type="button" className="btn btn--sm" onClick={() => setCalling(true)}><Icon name="phone" size={13} /> Sırayla ara</button>}
+        {!embedded && canEdit && layout === "table" && <button type="button" className={`btn btn--sm ${selected ? "btn--primary" : ""}`} aria-pressed={Boolean(selected)} onClick={() => setSelected(selected ? null : new Set())}><Icon name="checkSquare" size={13} /> Seç</button>}
+        <MenuButton label="Diğer işlemler" items={[
+          layout === "table" && { label: prefs.dense ? "Geniş liste" : "Sıkı liste", icon: "list", onClick: () => setPref({ dense: !prefs.dense }) },
+          canEdit && "-",
+          canEdit && { label: "Rehberden ekle (Rehberim, üye rehberi, portföy)", icon: "users", onClick: () => setImporting("directory") },
+          canEdit && { label: "Excel / CSV'den aktar", icon: "upload", onClick: () => setImporting("excel") },
+          canEdit && leads.length > 1 && { label: "Yinelenen kişileri bul", icon: "copy", onClick: () => setMerging(true) },
+        ]} />
       </div>
       <div className="contact-filters">
         {[["", "Tümü"], ["due", supplier ? "Bugün aranacak / dönülecek" : "Bugün aranacak"], ["overdue", "Gecikmiş"], ["none", "Aksiyonsuz"]].map(([k, l]) => (
@@ -80,14 +120,15 @@ export default function Leads({ ctx: baseCtx, selectedId, initialFilter, initial
         ))}
         {(filter.q || filter.stage || filter.source || filter.owner || filter.due) && <button type="button" className="link-btn small" onClick={() => setFilter({ stage: "", source: "", owner: "", due: "", q: "" })}>Süzgeçleri temizle</button>}
       </div>
+      {selected && layout !== "board" && <LeadBulkBar ctx={baseCtx} visible={shown} selected={selected} setSelected={(v) => setSelected(layout === "grid" && !v.size ? null : v)} onExit={() => setSelected(null)} sales={!supplier}>{canEdit && <LeadBatch ctx={ctx} selected={selected} onDone={() => setSelected(null)} />}</LeadBulkBar>}
       {layout === "board" && !embedded
         ? <Board ctx={ctx} leads={shown} activeId={activeId} onOpen={open} />
-        : supplier
-          ? <SupplierTable ctx={ctx} leads={shown} activeId={activeId} onOpen={open} compact={embedded || Boolean(selectedId)} empty={leads.length ? "Süzgece uyan tedarikçi yok." : null} />
-          : <>
-            {selected && <LeadBulkBar ctx={baseCtx} visible={shown} selected={selected} setSelected={setSelected} onExit={() => setSelected(null)} />}
-            <LeadTable ctx={ctx} leads={shown} activeId={activeId} onOpen={open} compact={embedded} empty={leads.length ? "Süzgece uyan kişi yok." : null} selected={selected} onToggle={(id) => setSelected((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
-          </>}
+        : layout === "grid" && !embedded
+          ? <LeadGrid key={kind} ctx={ctx} leads={shown} kind={kind} activeId={activeId} onOpen={open} onStage={(l, stage) => actions.updateLead(l, { stage })} selected={selected} setSelected={setSelected} noteOf={(l) => rowNote(l, notesOf(l)).note} />
+          : supplier
+            ? <SupplierTable ctx={ctx} rawCtx={baseCtx} leads={rows} activeId={activeId} onOpen={open} compact={embedded || Boolean(selectedId)} empty={leads.length ? "Süzgece uyan tedarikçi yok." : null} extra={rowExtra} selected={selected} onToggle={toggleRow} />
+            : <LeadTable ctx={ctx} rawCtx={baseCtx} leads={rows} activeId={activeId} onOpen={open} compact={embedded} empty={leads.length ? "Süzgece uyan kişi yok." : null} extra={rowExtra} selected={selected} onToggle={toggleRow} />}
+      {(embedded || layout === "table") && shown.length > limit && <button type="button" className="btn btn--sm pw-more" onClick={() => setLimit(limit + 200)}>Daha fazla göster ({shown.length - limit})</button>}
     </>
   );
 
@@ -95,9 +136,10 @@ export default function Leads({ ctx: baseCtx, selectedId, initialFilter, initial
     <div className={`proj-section ${embedded ? "leads-embedded" : ""}`}>
       <div className="kind-switch">
         <Segmented value={kind} onChange={setKind} options={[{ value: "customer", label: "Müşteri görüşmeleri", icon: "users", count: allCount.customer }, { value: "supplier", label: "Tedarik görüşmeleri", icon: "handshake", count: allCount.supplier }]} ariaLabel="Görüşme türü" />
-        <small className="muted">{supplier ? "Maliyet oluşturan görüşmeler: fiyat al, karşılaştır, anlaş — tamamlanınca tutar bütçeye gider olarak yazılır." : "Satış görüşmeleri: ara, sonucu kaydet, kapat — kazanılan portföye (ve istenirse gelire) geçer."}</small>
+<span className="spacer" />
+        {!embedded && <Segmented size="sm" value={layout} onChange={(v) => { setLayout(v); setSelected(null); }} ariaLabel="Görünüm" options={[{ value: "table", label: "Liste", icon: "list" }, { value: "grid", label: "Tablo", icon: "grid" }, { value: "board", label: "Pano", icon: "board" }, { value: "talks", label: "Görüşmeler", icon: "message" }, ...(supplier ? [] : [{ value: "report", label: "Rapor", icon: "poll" }])]} />}
       </div>
-      {!embedded && (supplier ? <SupplierKpis ctx={baseCtx} /> : <Kpis ctx={baseCtx} />)}
+      {!embedded && isPeople && (supplier ? <SupplierKpis ctx={baseCtx} /> : <Kpis ctx={baseCtx} />)}
       {embedded ? (
         <div className="embed-split">
           <div className="embed-split__list">{list}</div>
@@ -107,6 +149,8 @@ export default function Leads({ ctx: baseCtx, selectedId, initialFilter, initial
           </div>
         </div>
       ) : list}
+      {calling && <CallMode ctx={{ ...ctx, settings: baseCtx.settings, allSettings: settings }} leads={shown} step={step} onClose={() => setCalling(false)} onOpen={open} />}
+      {merging && <DuplicatesDialog ctx={ctx} onClose={() => setMerging(false)} />}
       {importing === "excel" && <ImportLeads ctx={ctx} onClose={() => setImporting(null)} />}
       {importing === "directory" && <DirectoryImport ctx={baseCtx} kind={kind} stage={filter.stage} onClose={() => setImporting(null)} />}
     </div>
@@ -177,19 +221,35 @@ function ContactButtons({ lead }) {
   );
 }
 
-function LeadTable({ ctx, leads, activeId, onOpen, empty, compact = false, selected = null, onToggle }) {
+/** Satırın altı: son görüşme notu ve (açıksa) bütün görüşmeler ile hızlı kayıt. */
+function RowBelow({ ctx, lead, extra, span, onOpen }) {
+  const { talks, q, prefs, openRow, setOpenRow, step } = extra;
+  const open = openRow === lead.id;
+  const items = talks(lead);
+  const { note, matched } = rowNote(lead, items, q);
+  return (
+    <>
+      {!open && note && (prefs.notes || matched) && <tr className="pw-noterow" onClick={() => setOpenRow(lead.id)}><td colSpan={span}><button type="button" className="pw-note" aria-label={`${lead.name}: görüşmeleri aç`} aria-expanded="false" onClick={(e) => { e.stopPropagation(); setOpenRow(lead.id); }}><RowNoteText note={note} ctx={ctx} q={q} matched={matched} />{items.length > 1 && <em>{items.length}</em>}</button></td></tr>}
+      {open && <tr className="pw-threadrow"><td colSpan={span}><LeadThread ctx={ctx} lead={lead} items={items} step={step} q={q} onOpen={onOpen} /></td></tr>}
+    </>
+  );
+}
+const RowToggle = ({ lead, extra }) => { const open = extra.openRow === lead.id; return <button type="button" className={`icon-btn icon-btn--xs pw-toggle ${open ? "is-open" : ""}`} aria-expanded={open} aria-label={`${lead.name} görüşmeleri`} title={open ? "Görüşmeleri kapat" : "Görüşmeleri aç, not ekle"} onClick={(e) => { e.stopPropagation(); extra.setOpenRow(open ? null : lead.id); }}><Icon name="chevronDown" size={13} /></button>; };
+
+function LeadTable({ ctx, rawCtx, leads, activeId, onOpen, empty, compact = false, selected = null, onToggle, extra }) {
   const { settings, people, canEdit, actions } = ctx;
   if (!leads.length) return <Empty icon="users" title={empty ? "Eşleşen kişi yok" : "Henüz kişi yok"} text={empty || "Aradığınız ya da arayacağınız kişileri yukarıdan ekleyin, Excel'den ya da Rehber'den aktarın."} />;
+  const span = (compact ? 5 : 7) + (selected ? 1 : 0);
   return (
     <div className="table-wrap">
-      <table className="table lead-table">
-        <thead><tr>{selected && <th className="sl-check-cell" aria-label="Seçim" />}<th>Kişi</th><th>İletişim</th><th>Aşama</th><th>Sonraki aksiyon</th>{!compact && <><th className="num">Görüşme</th><th className="num">Tutar</th><th /></>}</tr></thead>
+      <table className={`table lead-table pw-list ${extra.prefs.dense ? "is-dense" : ""}`}>
+        <thead><tr>{selected && <th className="sl-check-cell" aria-label="Seçim" />}<th>Kişi</th><th>İletişim</th><th>Aşama</th><th>Sonraki aksiyon</th>{!compact && <><th className="num">Görüşme</th><th className="num">Tutar</th></>}<th /></tr></thead>
         <tbody>
           {leads.map((l) => {
             const due = leadDueState(l);
             const st = stageOf(settings, l.stage);
             return (
-              <tr key={l.id} className={`${String(activeId) === String(l.id) ? "is-selected" : ""} ${due === "overdue" ? "is-overdue" : ""}`} onClick={() => onOpen(l.id)}>
+              <React.Fragment key={l.id}><tr className={`pw-row ${extra.openRow === l.id ? "is-open" : ""} ${String(activeId) === String(l.id) ? "is-selected" : ""} ${due === "overdue" ? "is-overdue" : ""}`} onClick={() => onOpen(l.id)}>
                 {selected && <td className="sl-check-cell" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="sl-rowcheck" checked={selected.has(l.id)} onChange={() => onToggle(l.id)} aria-label={`Seç: ${l.name}`} /></td>}
                 <td><div className="lead-cell"><Avatar name={l.name} size={28} color={st?.color} /><span><strong>{l.name}</strong><small>{[l.company !== l.name ? l.company : null, l.title, l.city].filter(Boolean).join(" · ") || prettyPhone(l.phone)}</small></span></div></td>
                 <td><span className="lead-phone">{l.phone ? prettyPhone(l.phone) : <span className="muted">—</span>}</span><ContactButtons lead={l} /></td>
@@ -203,8 +263,11 @@ function LeadTable({ ctx, leads, activeId, onOpen, empty, compact = false, selec
                 <td className={due === "overdue" ? "text-red" : due === "today" ? "text-amber" : ""}>{l.next_action_at ? <><strong className="small">{formatWhen(l.next_action_at)}</strong><small className="lead-next">{l.next_action}</small></> : <span className="muted small">—</span>}</td>
                 {!compact && <><td className="num">{l.contact_count ? <>{l.contact_count}<small className="muted lead-last">{relativeTime(l.last_contact_at)}</small></> : <span className="muted">0</span>}</td>
                 <td className="num">{l.value != null ? money(l.value) : <span className="muted">—</span>}</td>
-                <td>{l.portfolio_id ? <span className="pill pill--green pill--xs" title="Portföyde"><Icon name="briefcase" size={10} /></span> : l.owner_id && people[l.owner_id] ? <Avatar name={people[l.owner_id].name} size={20} /> : null}</td></>}
+                </>}
+                <td className="pw-endcell">{!compact && (l.portfolio_id ? <span className="pill pill--green pill--xs" title="Portföyde"><Icon name="briefcase" size={10} /></span> : l.owner_id && people[l.owner_id] ? <Avatar name={people[l.owner_id].name} size={20} /> : null)}<RowToggle lead={l} extra={extra} /></td>
               </tr>
+              <RowBelow ctx={rawCtx} lead={l} extra={extra} span={span} onOpen={onOpen} />
+              </React.Fragment>
             );
           })}
         </tbody>
@@ -213,13 +276,14 @@ function LeadTable({ ctx, leads, activeId, onOpen, empty, compact = false, selec
   );
 }
 
-function SupplierTable({ ctx, leads, activeId, onOpen, empty, compact = false }) {
+function SupplierTable({ ctx, rawCtx, leads, activeId, onOpen, empty, compact = false, selected = null, onToggle, extra }) {
   const { settings, canEdit, actions, allLeads } = ctx;
   if (!leads.length) return <Empty icon="handshake" title={empty ? "Eşleşen tedarikçi yok" : "Henüz tedarikçi yok"} text={empty || "Fiyat alacağınız tesis, kupa, baskı, yayın gibi tedarikçileri yukarıdan ekleyin ya da Rehber'den aktarın. Aynı konuya birden çok tedarikçi ekleyip teklifleri karşılaştırın."} />;
+  const span = (compact ? 6 : 7) + (selected ? 1 : 0);
   return (
     <div className="table-wrap">
-      <table className="table lead-table supplier-table">
-        <thead><tr><th>Tedarikçi</th><th>Konu</th>{!compact && <th>Kategori</th>}<th className="num">Teklif</th><th>Aşama</th><th>Sonraki aksiyon</th></tr></thead>
+      <table className={`table lead-table supplier-table pw-list ${extra.prefs.dense ? "is-dense" : ""}`}>
+        <thead><tr>{selected && <th className="sl-check-cell" aria-label="Seçim" />}<th>Tedarikçi</th><th>Konu</th>{!compact && <th>Kategori</th>}<th className="num">Teklif</th><th>Aşama</th><th>Sonraki aksiyon</th><th /></tr></thead>
         <tbody>
           {leads.map((l) => {
             const due = leadDueState(l);
@@ -227,7 +291,8 @@ function SupplierTable({ ctx, leads, activeId, onOpen, empty, compact = false })
             const q = l.item && l.value != null ? supplierQuotes(allLeads, l, settings) : null;
             const best = q?.rows.find((r) => r.cheapest)?.lead.id === l.id;
             return (
-              <tr key={l.id} className={`${String(activeId) === String(l.id) ? "is-selected" : ""} ${due === "overdue" ? "is-overdue" : ""}`} onClick={() => onOpen(l.id)}>
+              <React.Fragment key={l.id}><tr className={`pw-row ${extra.openRow === l.id ? "is-open" : ""} ${String(activeId) === String(l.id) ? "is-selected" : ""} ${due === "overdue" ? "is-overdue" : ""}`} onClick={() => onOpen(l.id)}>
+                {selected && <td className="sl-check-cell" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="sl-rowcheck" checked={selected.has(l.id)} onChange={() => onToggle(l.id)} aria-label={`Seç: ${l.company || l.name}`} /></td>}
                 <td><div className="lead-cell"><Avatar name={l.company || l.name} size={28} color={st?.color} /><span className="lead-cell__text"><strong>{l.company || l.name}</strong><small>{[l.company && l.name !== l.company ? l.name : null, compact ? null : prettyPhone(l.phone)].filter(Boolean).join(" · ") || prettyPhone(l.phone) || "—"}</small></span><ContactButtons lead={l} /></div></td>
                 <td>{l.item ? <strong className="small">{l.item}</strong> : <span className="muted">—</span>}{q && q.quoted > 1 && <small className="muted lead-next">{q.quoted} teklif</small>}</td>
                 {!compact && <td>{l.source || <span className="muted">—</span>}</td>}
@@ -240,7 +305,10 @@ function SupplierTable({ ctx, leads, activeId, onOpen, empty, compact = false })
                   ) : <StagePill stage={st} small />}
                 </td>
                 <td className={due === "overdue" ? "text-red" : due === "today" ? "text-amber" : ""}>{l.next_action_at ? <><strong className="small">{formatWhen(l.next_action_at)}</strong><small className="lead-next">{l.next_action}</small></> : <span className="muted small">—</span>}</td>
+                <td className="pw-endcell"><RowToggle lead={l} extra={extra} /></td>
               </tr>
+              <RowBelow ctx={rawCtx} lead={l} extra={extra} span={span} onOpen={onOpen} />
+              </React.Fragment>
             );
           })}
         </tbody>

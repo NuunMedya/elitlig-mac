@@ -5,7 +5,9 @@ import { Field, Icon, MenuButton, useConfirm, useToast } from "../../components/
 import { get, useResource } from "../../api";
 import { filterLeads, isStepOverdue, isValidLink, leadDueState, leadsOfKind, linkLabel, rolePerson, rolesOf } from "../../lib/projectUtils";
 import { relativeTime } from "../../lib/helpers";
-import { ACTIVITY_ICONS, Avatar, BASE, StatusSelect, TOOL_ICONS, TOOL_ROUTES, label, openLink } from "./common";
+import { BASE, StatusSelect, TOOL_ICONS, TOOL_ROUTES, label, openLink } from "./common";
+import { REPEAT_LABELS, openBlockers } from "../../lib/projectInsights";
+import { StepDepends, StepFiles, StepTalk, StepTimes } from "./StepExtras";
 import { QuestionItem } from "./Questions";
 
 export default function StepDrawer({ ctx, step, onClose }) {
@@ -18,7 +20,6 @@ export default function StepDrawer({ ctx, step, onClose }) {
   const [role, setRole] = useState("");
   const [check, setCheck] = useState("");
   const [link, setLink] = useState({ label: "", url: "" });
-  const [note, setNote] = useState("");
   const [question, setQuestion] = useState("");
   useEffect(() => setDraft({ title: step.title, description: step.description, result: step.result }), [step.id, step.title, step.description, step.result]);
   useEffect(() => {
@@ -43,6 +44,7 @@ export default function StepDrawer({ ctx, step, onClose }) {
   const quoted = step.tool === "suppliers" ? toolLeads.filter((l) => l.value != null).length : 0;
   const toolDue = toolLeads.filter((l) => ["today", "overdue"].includes(leadDueState(l))).length;
   const overdue = isStepOverdue(step);
+  const blockers = openBlockers(step, steps);
   const assigneeOptions = useMemo(() => {
     const list = team.map((u) => ({ id: u.id, name: u.name }));
     if (step.assignee_id && !list.some((u) => u.id === step.assignee_id)) list.push({ id: step.assignee_id, name: people[step.assignee_id]?.name || `#${step.assignee_id}` });
@@ -83,6 +85,8 @@ export default function StepDrawer({ ctx, step, onClose }) {
         {step.done_at && step.status === "done" && <span className="muted small">{new Date(step.done_at).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })} tamamlandı</span>}
       </div>
 
+      {blockers.length > 0 && step.status !== "done" && <p className="pw-blocked"><Icon name="lock" size={13} /> <span>Önce bitmeli: {blockers.map((s) => s.title).join(", ")}</span></p>}
+
       {tool && (
         <div className="tool-card" data-tool-key={tool.key}>
           <span className="tool-card__icon"><Icon name={TOOL_ICONS[tool.key]} size={18} strokeWidth={2} /></span>
@@ -105,11 +109,12 @@ export default function StepDrawer({ ctx, step, onClose }) {
         <Field label="Öncelik"><select value={step.priority} disabled={!canEdit} onChange={(e) => update({ priority: e.target.value })}>{meta.priorities.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select></Field>
         <Field label="Başlangıç"><input type="date" value={step.start_date || ""} disabled={!canEdit} onChange={(e) => update({ start_date: e.target.value || null })} /></Field>
         <Field label="Son tarih"><input type="date" value={step.due_date || ""} disabled={!canEdit} onChange={(e) => update({ due_date: e.target.value || null })} className={overdue ? "is-late" : ""} /></Field>
-        <Field label="Atanan kişi" className="span2">
+        <Field label="Atanan kişi">
           <select value={step.assignee_id ?? ""} disabled={!canEdit} onChange={(e) => update({ assignee_id: e.target.value ? Number(e.target.value) : null })}>
             <option value="">Atanmadı</option>{assigneeOptions.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === ctx.me ? " (ben)" : ""}</option>)}
           </select>
         </Field>
+        <Field label="Tekrar"><select value={step.repeat_rule || ""} disabled={!canEdit} onChange={(e) => update({ repeat_rule: e.target.value || null })} title="Tamamlanınca sıradaki kendiliğinden açılır"><option value="">Tekrar etmez</option>{Object.entries(REPEAT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
       </div>
 
       <section className="drawer__section">
@@ -162,6 +167,10 @@ export default function StepDrawer({ ctx, step, onClose }) {
         )}
       </section>
 
+      <StepFiles ctx={ctx} step={step} />
+      <StepDepends ctx={ctx} step={step} />
+      <StepTimes ctx={ctx} step={step} />
+
       <section className="drawer__section">
         <h4>Adımın aracı</h4>
         <div className="form-grid">
@@ -177,25 +186,7 @@ export default function StepDrawer({ ctx, step, onClose }) {
         {canEdit && <form className="inline-add" onSubmit={async (e) => { e.preventDefault(); if (!question.trim()) return; await actions.createQuestion({ question: question.trim(), step_id: step.id }); setQuestion(""); }}><input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Soru ya da ihtiyaç ekle ve ↩" /></form>}
       </section>
 
-      <section className="drawer__section">
-        <h4>Geçmiş ve notlar</h4>
-        {canEdit && (
-          <form className="note-add" onSubmit={async (e) => { e.preventDefault(); if (!note.trim()) return; await actions.logActivity({ type: "note", note: note.trim(), step_id: step.id }); setNote(""); }}>
-            <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Not ekle: görüşme, karar, gelişme…" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }} />
-            <button type="submit" className="btn btn--sm btn--primary" disabled={!note.trim()}>Not ekle</button>
-          </form>
-        )}
-        <ul className="mini-timeline">
-          {history.map((a) => (
-            <li key={a.id} className={a.pending ? "is-pending" : ""}>
-              <span className={`tl-icon tl-icon--${a.type}`}><Icon name={ACTIVITY_ICONS[a.type] || "note"} size={12} /></span>
-              <span className="mini-timeline__text"><small className="selectable">{a.note}</small></span>
-              <span className="mini-timeline__when">{a.created_by && people[a.created_by] ? <Avatar name={people[a.created_by].name} size={18} /> : null}{a.pending ? "eşitlenecek" : relativeTime(a.occurred_at)}</span>
-            </li>
-          ))}
-          {!history.length && <li className="muted small">Henüz kayıt yok. Durum değişiklikleri buraya kendiliğinden yazılır.</li>}
-        </ul>
-      </section>
+      <StepTalk ctx={ctx} step={step} />
       <p className="muted small">{step.updated_at && `Son değişiklik ${relativeTime(step.updated_at)}`}</p>
     </aside>
   );

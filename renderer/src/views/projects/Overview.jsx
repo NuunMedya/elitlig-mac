@@ -9,6 +9,7 @@ import { post } from "../../api";
 import { RISK_COLORS, RISK_LABELS, RISK_STATUS_LABELS, STAGE_COLORS, countdownText, daysFrom, formatDay, kpiProgress, money, num, shortDay, summaryHtml, targetOf, timeline, timelineLayout } from "../../lib/lifecycleUtils";
 import { Avatar, BASE, Progress, ROLE_LABEL, useRun } from "./common";
 import BriefEditor, { sectionOf } from "./BriefEditor";
+import Pulse from "./Pulse";
 import OverviewOps from "./OverviewOps";
 import { useBrief } from "./useLifecycle";
 import "./lifecycle.css";
@@ -107,6 +108,7 @@ export default function Overview({ ctx }) {
     return (
       <div className="proj-section">
         {brief.loading ? <Spinner /> : brief.error ? <div className="card"><Empty icon="file" title="Künye açılamadı" text={brief.error.status === 404 ? "Künye için sunucu güncellemesi henüz yayında değil." : brief.error.message} /></div> : null}
+        <Pulse ctx={ctx} />
         <OverviewOps ctx={ctx} />
       </div>
     );
@@ -142,6 +144,7 @@ export default function Overview({ ctx }) {
   return (
     <div className="proj-section lc-overview">
       {brief.offline && <div className="offline-note"><Icon name="cloudOff" size={14} /> Çevrimdışı: künye önbellekten gösteriliyor, değişiklik için bağlantı gerekir.</div>}
+      <Pulse ctx={ctx} />
       <section className="card lc-hero">
         <div className="lc-hero__main">
           <span className="lc-eyebrow"><Icon name="file" size={12} /> Proje künyesi · <b style={{ color: STAGE_COLORS[lc.stage] }}>{lc.stages.find((s) => s.state === "current")?.label} evresi</b></span>

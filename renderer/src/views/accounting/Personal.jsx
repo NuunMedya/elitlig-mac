@@ -12,31 +12,49 @@ import { AccountStrip, Kpi } from "./common";
 import { AccountSelectField } from "../../components/finance";
 import ExportButton from "../../components/ExportButton";
 import { ledgerReport } from "../../lib/export/reports";
+import { books, money, useAsk, useBook, useNotify, useSection } from "./books/kit";
+import { InstallmentDialog, PayDialog } from "./books/parts";
+import { EMPTY_FILTER, activeFilterCount, advancedFilter, newKey } from "./books/booksUtils";
+import { BulkBar, EntryExtras, EntryMarks, FilterButton, QuickEntry, confirmDuplicate, entryActions } from "./books/LedgerTools";
+import ImportWizard, { RulesDialog } from "./books/ImportWizard";
+
+const NO_FILTER = { type: "", status: "", category: "", query: "", account: "", ...EMPTY_FILTER };
 
 const methodLabel = (key) => METHODS.find((m) => m.key === key)?.label || key;
 
-export default function Personal({ arg, argSeq, accounts = [], onTransfer, onManageAccounts }) {
+export default function Personal({ arg, argSeq, onChanged, accounts = [], onTransfer, onManageAccounts }) {
   const [period, setPeriod] = useState(() => localStorage.getItem("ledger:period") || "this_month");
   const [custom, setCustom] = useState({ from: "", to: "" });
-  const [filters, setFilters] = useState({ type: "", status: "", category: "", query: "", account: "" });
+  const [filters, setFilters] = useState(NO_FILTER);
   const [tab, setTab] = useState("entries");
-  const [editing, setEditing] = useState(arg === "new" ? { draft: { type: "expense" } } : arg ? { id: arg } : null);
+  const [editing, setEditing] = useState(null);
+  // { pay } | { split } | { import: true } | { rules: true }
+  const [dialog, setDialog] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
   const searchRef = useRef(null);
   useEffect(() => {
+    if (!arg) return;
     if (arg === "new") setEditing({ draft: { type: "expense" } });
-    else if (arg) setEditing({ id: arg });
+    else if (arg === "import") setDialog({ import: true });
+    else if (arg.party) { setPeriod("all"); setTab("entries"); setFilters({ ...NO_FILTER, query: arg.party }); } else setEditing({ id: arg });
   }, [arg, argSeq]);
   const result = useResult();
   const confirm = useConfirm();
+  const notify = useNotify();
+  const ask = useAsk();
+  const projects = useBook("/projects").data?.items || [];
 
   const range = periodRange(period, new Date(), custom);
   const data = useResource("/api/tools/ledger", { from: range.from || undefined, to: range.to || undefined });
   const entries = useMemo(() => data.data?.items || [], [data.data]);
-  const shown = useMemo(() => filterEntries(entries, filters), [entries, filters]);
+  const shown = useMemo(() => advancedFilter(filterEntries(entries, filters), filters), [entries, filters]);
   const sum = data.data?.summary;
   const quick = totals(shown);
   const categories = useMemo(() => [...new Set(entries.map((e) => e.category || "Diğer"))].sort((a, b) => a.localeCompare(b, "tr")), [entries]);
-  const editItem = editing?.id ? entries.find((e) => String(e.id) === String(editing.id)) : null;
+  // Dönemin dışındaki kayıt (Özet'ten, bildirimden) ayrıca okunur.
+  const inPeriod = editing?.id ? entries.find((e) => String(e.id) === String(editing.id)) : null;
+  const outside = useResource("/api/tools/ledger", undefined, { enabled: Boolean(editing?.id && data.data && !inPeriod) });
+  const editItem = inPeriod || (editing?.id ? outside.data?.items?.find((e) => String(e.id) === String(editing.id)) : null) || null;
   const accountNames = useMemo(() => new Map(accounts.map((a) => [String(a.id), a.name])), [accounts]);
   const postable = useMemo(() => accounts.filter((a) => a.can_post), [accounts]);
   const usedAccounts = useMemo(() => [...new Set(entries.map((e) => e.account_id).filter(Boolean).map(String))], [entries]);
@@ -49,13 +67,32 @@ export default function Personal({ arg, argSeq, accounts = [], onTransfer, onMan
   const setPeriodSaved = (v) => { setPeriod(v); try { localStorage.setItem("ledger:period", v); } catch { /* yoksay */ } };
   const periodLabel = PERIODS.find((p) => p.key === period)?.label || "";
 
-  const markPaid = async (entry) => {
+  const refresh = (message) => { setDialog(null); setSelected(new Set()); if (message) notify(message); data.reload({ quiet: true }); onChanged?.(); };
+  const parties = useMemo(() => [...new Set(entries.map((e) => e.party).filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr")), [entries]);
+  const tags = useMemo(() => [...new Set(entries.flatMap((e) => e.tags || []))].sort((a, b) => a.localeCompare(b, "tr")), [entries]);
+  const quickCategories = useMemo(() => Object.fromEntries(["income", "expense"].map((t) => [t, [...new Set([...entries.filter((e) => e.type === t).map((e) => e.category), ...PRESET_CATEGORIES[t]])].filter(Boolean)])), [entries]);
+  useSection({ menu: [
+    { label: "Banka hareketi aktar", icon: "upload", onSelect: () => setDialog({ import: true }) },
+    { label: "Otomatik kategori kuralları", icon: "bolt", onSelect: () => setDialog({ rules: true }) },
+  ] });
+  const undo = async (entry) => {
+    if (!(await ask({ title: "Ödeme geri alınsın mı?", message: `${money(entry.amount)} yeniden ${entry.type === "income" ? "tahsil edilecek" : "ödenecek"} olur; hesap bakiyesi güncellenir.`, confirm: "Geri al" }))) return;
+    const r = await books.post(`/entries/${entry.id}/undo`);
+    if (r.ok) refresh("Ödeme geri alındı."); else notify(r.error?.message, "error");
+  };
+  const actions = (entry) => entryActions(entry, { onPay: () => {}, onSplit: (e) => setDialog({ split: e }), onUndo: undo }).filter((m) => m.label !== "Bir kısmını öde…").map(({ onSelect, icon, ...m }) => ({ ...m, icon: icon === "split" ? "layers" : icon, onClick: onSelect }));
+  const toggle = (id) => setSelected((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const allSelected = shown.length > 0 && shown.every((e) => selected.has(e.id));
+
+  // Çevrimiçiyken tutar, tarih ve hesap sorulur (kısmi ödeme); çevrimdışıyken kuyruğa alınıp ödendi işaretlenir.
+  const markPaid = (entry) => (data.offline ? markPaidOffline(entry) : setDialog({ pay: { kind: "entry", id: entry.id, type: entry.type, amount: entry.amount, title: entry.description || entry.party || entry.category || TYPE_LABELS[entry.type], party: entry.party, account_id: entry.account_id, method: entry.method } }));
+  const markPaidOffline = async (entry) => {
     data.setData((d) => ({ ...d, items: d.items.map((e) => (e.id === entry.id ? { ...e, status: "paid" } : e)) }));
     if (result(await patch(`/api/tools/ledger/${entry.id}`, { status: "paid" }), entry.type === "income" ? "Tahsil edildi." : "Ödendi.")) data.reload({ quiet: true });
   };
   const remove = async (entry) => {
     if (!(await confirm({ title: "Kaydı sil", message: `${formatMoney(entry.amount)} tutarındaki kayıt silinsin mi?`, confirmLabel: "Sil", danger: true }))) return;
-    if (result(await del(`/api/tools/ledger/${entry.id}`), "Kayıt silindi.")) { setEditing(null); data.reload({ quiet: true }); }
+    if (result(await del(`/api/tools/ledger/${entry.id}`), "Kayıt silindi.")) { setEditing(null); data.reload({ quiet: true }); onChanged?.(); }
   };
 
   const exportCsv = async () => {
@@ -110,6 +147,7 @@ export default function Personal({ arg, argSeq, accounts = [], onTransfer, onMan
       </div>
       <AccountStrip accounts={accounts} scope="personal" onTransfer={onTransfer} onManage={onManageAccounts} />
       <OfflineNote offline={data.offline} savedAt={data.savedAt} />
+      <QuickEntry categories={quickCategories} parties={parties} onSaved={() => refresh()} />
       <ErrorNote error={data.error && !data.data ? data.error : null} onRetry={data.reload} />
 
       {sum && (
@@ -124,7 +162,7 @@ export default function Personal({ arg, argSeq, accounts = [], onTransfer, onMan
         </div>
       )}
 
-      <Segmented value={tab} onChange={setTab} size="sm" options={[{ value: "entries", label: "Kayıtlar", count: shown.length }, { value: "due", label: "Vade takibi", icon: "clock", count: entries.filter((e) => e.status === "pending").length }, { value: "trend", label: "Grafik", icon: "trend" }, { value: "parties", label: "Cari", count: sum?.parties?.length }, { value: "categories", label: "Kategoriler" }]} />
+      <Segmented value={tab} onChange={setTab} size="sm" options={[{ value: "entries", label: "Kayıtlar", count: shown.length }, { value: "due", label: "Vade takibi", icon: "clock", count: entries.filter((e) => e.status === "pending").length }, { value: "trend", label: "Grafik", icon: "trend" }, { value: "categories", label: "Kategoriler" }]} />
 
       {tab === "entries" && (<>
         <div className="filters">
@@ -139,16 +177,19 @@ export default function Personal({ arg, argSeq, accounts = [], onTransfer, onMan
               {[...new Set([...postable.map((a) => String(a.id)), ...usedAccounts])].map((id) => <option key={id} value={id}>{accountNames.get(id) || `Hesap #${id}`}</option>)}
             </select>
           )}
+          <FilterButton value={filters} onChange={setFilters} parties={parties} tags={tags} projects={projects} />
+          {(filters.type || filters.status || filters.category || filters.query || filters.account || activeFilterCount(filters) > 0) && <button type="button" className="btn btn--sm" onClick={() => setFilters(NO_FILTER)}>Temizle</button>}
         </div>
         {data.loading && !data.data ? <Spinner /> : shown.length ? (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Tarih</th><th>Açıklama</th><th>Kategori</th><th>Cari</th><th>Durum</th><th className="num">KDV</th><th className="num">Tutar</th><th /></tr></thead>
+              <thead><tr><th className="acc-check"><input type="checkbox" aria-label="Tümünü seç" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(shown.map((e) => e.id)))} /></th><th>Tarih</th><th>Açıklama</th><th>Kategori</th><th>Cari</th><th>Durum</th><th className="num">KDV</th><th className="num">Tutar</th><th /></tr></thead>
               <tbody>
                 {shown.map((e) => (
-                  <tr key={e.id} onDoubleClick={() => setEditing({ id: e.id })} className={isOverdue(e) ? "is-overdue" : ""}>
+                  <tr key={e.id} onDoubleClick={() => setEditing({ id: e.id })} className={`${isOverdue(e) ? "is-overdue" : ""}${selected.has(e.id) ? " is-selected" : ""}`}>
+                    <td className="acc-check"><input type="checkbox" aria-label={`${e.description || TYPE_LABELS[e.type]} seç`} checked={selected.has(e.id)} onChange={() => toggle(e.id)} /></td>
                     <td>{formatDate(e.entry_date)}</td>
-                    <td><strong>{e.description || "—"}</strong>{e.document_no && <small className="muted"> · {e.document_no}</small>}{e.account_id && <span className="pill pill--xs pill--tool ledger-account" title="Bu kayıt hesaba işlenir"><Icon name="bank" size={10} /> {accountNames.get(String(e.account_id)) || `Hesap #${e.account_id}`}</span>}</td>
+                    <td><strong>{e.description || "—"}</strong>{e.document_no && <small className="muted"> · {e.document_no}</small>}{e.account_id && <span className="pill pill--xs pill--tool ledger-account" title="Bu kayıt hesaba işlenir"><Icon name="bank" size={10} /> {accountNames.get(String(e.account_id)) || `Hesap #${e.account_id}`}</span>}<EntryMarks entry={e} /></td>
                     <td>{e.category || "Diğer"}</td>
                     <td>{e.party || ""}</td>
                     <td>
@@ -161,45 +202,36 @@ export default function Personal({ arg, argSeq, accounts = [], onTransfer, onMan
                       {e.status === "pending" && <button type="button" className="btn btn--xs" onClick={() => markPaid(e)}>{e.type === "income" ? "Tahsil et" : "Öde"}</button>}
                       <MenuButton items={[
                         { label: "Düzenle", icon: "sliders", onClick: () => setEditing({ id: e.id }) },
-                        { label: "Kopyala (yeni kayıt)", icon: "copy", onClick: () => setEditing({ draft: { ...e, id: undefined, entry_date: isoDay() } }) },
+                        { label: "Kopyala (yeni kayıt)", icon: "copy", onClick: () => setEditing({ draft: { ...e, id: undefined, entry_date: isoDay(), invoice_id: undefined } }) },
+                        ...actions(e),
                         { label: "Sil", icon: "trash", danger: true, onClick: () => remove(e) },
                       ]} />
                     </td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr><td colSpan={5}>{quick.count} kayıt · Gelir {formatMoney(quick.income)} · Gider {formatMoney(quick.expense)}</td><td /><td className={`num ${quick.net >= 0 ? "text-green" : "text-red"}`}>{formatMoney(quick.net)}</td><td /></tr></tfoot>
+              <tfoot><tr><td colSpan={6}>{quick.count} kayıt · Gelir {formatMoney(quick.income)} · Gider {formatMoney(quick.expense)}</td><td /><td className={`num ${quick.net >= 0 ? "text-green" : "text-red"}`}>{formatMoney(quick.net)}</td><td /></tr></tfoot>
             </table>
           </div>
-        ) : <Empty icon="receipt" title="Bu dönemde kayıt yok" text="Gelir ya da gider ekleyin; ⌃⌥N ile her yerden gider yazabilirsiniz." />}
+        ) : entries.length ? <Empty icon="search" title="Süzgece uyan kayıt yok" text="Süzgeci temizleyin ya da dönemi değiştirin." /> : <Empty icon="receipt" title="Bu dönemde kayıt yok" text="Gelir ya da gider ekleyin; ⌃⌥N ile her yerden gider yazabilirsiniz." />}
+        <BulkBar entries={shown} selected={selected} onClear={() => setSelected(new Set())} onDone={refresh} categories={categories} accounts={postable} projects={projects} />
       </>)}
 
       {tab === "due" && <DueTab entries={entries} onPaid={markPaid} onEdit={(e) => setEditing({ id: e.id })} />}
       {tab === "trend" && <TrendChart trend={data.data?.trend || []} />}
 
-      {tab === "parties" && (sum?.parties?.length ? (
-        <div className="table-wrap">
-          <table className="table">
-            <thead><tr><th>Cari</th><th className="num">Gelir</th><th className="num">Gider</th><th className="num">Alacak</th><th className="num">Borç</th><th className="num">Bakiye</th></tr></thead>
-            <tbody>{sum.parties.map((p) => (
-              <tr key={p.name} onClick={() => { setFilters({ ...filters, query: p.name }); setTab("entries"); }} className="is-clickable">
-                <td><strong>{p.name}</strong> <small className="muted">{p.count} kayıt</small></td>
-                <td className="num">{formatMoney(p.income)}</td><td className="num">{formatMoney(p.expense)}</td>
-                <td className="num">{formatMoney(p.receivable)}</td><td className="num">{formatMoney(p.payable)}</td>
-                <td className={`num ${p.balance >= 0 ? "text-green" : "text-red"}`}><strong>{formatMoney(p.balance)}</strong></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-      ) : <Empty icon="users" title="Cari yok" text="Kayıtlara cari adı girdiğinizde bakiyeler burada toplanır." />)}
-
       {tab === "categories" && <CategoryBars categories={sum?.categories || []} />}
 
       {editing && (editing.draft || editItem) && (
-        <EntryEditor entry={editItem} draft={editing.draft} categories={categories} accounts={postable}
+        <EntryEditor entry={editItem} draft={editing.draft} categories={categories} accounts={postable} projects={projects} offline={data.offline}
           onClose={() => setEditing(null)} onDelete={remove}
-          onSaved={() => { setEditing(null); data.reload({ quiet: true }); }} />
+          onFiles={() => data.reload({ quiet: true })}
+          onSaved={() => { setEditing(null); data.reload({ quiet: true }); onChanged?.(); }} />
       )}
+      {dialog?.pay && <PayDialog target={dialog.pay} accounts={accounts} onClose={() => setDialog(null)} onDone={refresh} />}
+      {dialog?.split && <InstallmentDialog entry={dialog.split} onClose={() => setDialog(null)} onDone={refresh} />}
+      {dialog?.import && <ImportWizard accounts={accounts} categories={[...new Set([...quickCategories.expense, ...quickCategories.income])]} onClose={() => setDialog(null)} onDone={refresh} />}
+      {dialog?.rules && <RulesDialog onClose={() => setDialog(null)} />}
     </div>
   );
 }
@@ -283,8 +315,10 @@ function CategoryBars({ categories }) {
   );
 }
 
-function EntryEditor({ entry, draft, categories, accounts = [], onClose, onSaved, onDelete }) {
+function EntryEditor({ entry, draft, categories, accounts = [], projects = [], offline = false, onClose, onSaved, onDelete, onFiles }) {
   const result = useResult();
+  const ask = useAsk();
+  const clientKey = useRef(newKey());
   const src = entry || draft || {};
   const [form, setForm] = useState({
     type: src.type || "expense",
@@ -300,6 +334,8 @@ function EntryEditor({ entry, draft, categories, accounts = [], onClose, onSaved
     document_no: src.document_no || "",
     note: src.note || "",
     account_id: src.account_id ? String(src.account_id) : "",
+    project_id: src.project_id ? String(src.project_id) : "",
+    tags: (src.tags || []).join(", "),
   });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -312,7 +348,8 @@ function EntryEditor({ entry, draft, categories, accounts = [], onClose, onSaved
     const amount = parseAmount(form.amount);
     if (!(amount > 0)) return;
     setBusy(true);
-    const body = { ...form, amount, vat_rate: Number(form.vat_rate) || 0, due_date: form.due_date || null, account_id: form.account_id ? Number(form.account_id) : null };
+    const body = { ...form, amount, vat_rate: Number(form.vat_rate) || 0, due_date: form.due_date || null, account_id: form.account_id ? Number(form.account_id) : null, project_id: form.project_id ? Number(form.project_id) : null, tags: form.tags.split(","), ...(entry ? {} : { client_key: clientKey.current }) };
+    if (!entry && !offline && !(await confirmDuplicate(ask, body))) { setBusy(false); return; }
     const res = entry ? await patch(`/api/tools/ledger/${entry.id}`, body) : await post("/api/tools/ledger", body, { tempId: tempId() });
     setBusy(false);
     if (result(res, entry ? "Kayıt güncellendi." : "Kayıt eklendi.")) onSaved();
@@ -347,6 +384,7 @@ function EntryEditor({ entry, draft, categories, accounts = [], onClose, onSaved
         <Field label="Belge no"><input value={form.document_no} onChange={set("document_no")} placeholder="Fatura / makbuz" /></Field>
         <span />
         <Field label="Not" className="span2"><textarea rows={2} value={form.note} onChange={set("note")} /></Field>
+        <div className="span2"><EntryExtras entry={entry} tags={form.tags} project={form.project_id} projects={projects} onTags={(v) => setForm({ ...form, tags: v })} onProject={(v) => setForm({ ...form, project_id: v })} onFiles={onFiles} /></div>
       </form>
     </Modal>
   );

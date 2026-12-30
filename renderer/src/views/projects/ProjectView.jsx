@@ -21,6 +21,9 @@ import "./lifecycle.css";
 import ExportButton from "../../components/ExportButton";
 import { projectReport } from "../../lib/export/reports";
 import { useFeedUnread } from "./useLifecycle";
+import ProjectSearch from "./ProjectSearch";
+import { openBlockers } from "../../lib/projectInsights";
+import { useToast } from "../../components/ui";
 import ProposalsTab from "./proposals/Proposals";
 import SponsorshipTab from "./proposals/Sponsorship";
 
@@ -43,7 +46,18 @@ const TABS = [
 export default function ProjectView({ id, route, setRoute, onBack, go, auth }) {
   const me = auth.user?.id;
   const project = useProject(id, me);
-  const { data, actions } = project;
+  const { data, actions: base } = project;
+  const toast = useToast();
+  const steps = data?.steps;
+  // Öncülü bitmemiş adım başlatılır / tamamlanırsa engellemeden uyarılır.
+  const actions = useMemo(() => ({
+    ...base,
+    updateStep: (s, changes) => {
+      const waits = ["doing", "done"].includes(changes.status) && changes.status !== s.status ? openBlockers(s, steps || []) : [];
+      if (waits.length) toast(`Önce bitmesi gereken adım açık: ${waits.slice(0, 2).map((x) => x.title).join(", ")}${waits.length > 2 ? ` ve ${waits.length - 2} adım daha` : ""}`, { tone: "info" });
+      return base.updateStep(s, changes);
+    },
+  }), [base, steps, toast]);
   const tab = TABS.some((t) => t.key === route.tab) ? route.tab : "overview";
   const [stepId, setStepId] = useState(route.step || null);
   const [leadId, setLeadId] = useState(route.lead || null);
@@ -130,6 +144,7 @@ export default function ProjectView({ id, route, setRoute, onBack, go, auth }) {
             <Progress value={st.progress} color={item.color} />
             <small>{st.done}/{st.total - st.skipped} adım{st.overdue ? <> · <b className="text-red">{st.overdue} geciken</b></> : ""}</small>
           </div>
+          <ProjectSearch ctx={ctx} />
           <ExportButton id="project" title={item.name} text=""
             report={() => projectReport({
               project: item, statusLabel: label(data.meta.project_statuses, item.status), people: data.people || {},

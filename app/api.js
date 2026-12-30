@@ -55,7 +55,11 @@ const isChatQueueable = (method, pathname, body) => method === "POST" && CHAT_QU
 // alınır (not ve kişi CRUD'u yukarıdaki QUEUEABLE'da). Paylaşım, sürüm geri
 // yükleme, kitle birleştirme, kişi birleştirme ve içe aktarma bağlantı ister.
 const NOTES_CONTACTS_QUEUEABLE = /^\/api\/tools\/(notes\/(notebooks(\/[\w-]+)?|[\w-]+\/restore)|contacts\/audiences(\/[\w-]+(\/members)?)?)$/;
-const isQueueable = (method, pathname, body) => QUEUEABLE.test(pathname) || NOTES_CONTACTS_QUEUEABLE.test(pathname)
+// Görüşme kaydı ekleme, notlarda toplu işlem ve tamamlanan odak oturumu da
+// güvenle kuyruklanır: görüşme zamanı gövdede gider, toplu işlem yinelense de
+// sonucu değişmez, odak oturumunda client_key çift kaydı önler.
+const TOOL_EXTRA_QUEUEABLE = /^\/api\/tools\/(contacts\/[\w-]+\/logs|notes\/bulk|focus)$/;
+const isQueueable = (method, pathname, body) => (method === "POST" && TOOL_EXTRA_QUEUEABLE.test(pathname)) || QUEUEABLE.test(pathname) || NOTES_CONTACTS_QUEUEABLE.test(pathname)
   || ((method === "POST" || method === "PATCH") && (PROJECT_QUEUEABLE.test(pathname) || FINANCE_QUEUEABLE.test(pathname)))
   || ((method === "POST" || method === "PATCH") && EQUIPMENT_QUEUEABLE.test(pathname))
   || isChatQueueable(method, pathname, body);

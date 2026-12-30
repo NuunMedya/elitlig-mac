@@ -10,9 +10,12 @@
 //     kenarlıklar, sayı/para/yüzde/tarih/saat/bilimsel/metin biçimleri.
 //   • Birleştirilmiş hücreler, sütun genişlikleri, satır yükseklikleri,
 //     gizli satır/sütunlar, dondurulmuş bölmeler, otomatik süzgeç, koşullu
-//     biçimlendirme, açılır liste doğrulaması, kılavuz çizgisi ve sekme rengi.
+//     biçimlendirme, veri doğrulama, kılavuz çizgisi ve sekme rengi.
+//   • Hücre notları, köprüler, adlandırılmış aralıklar ve grafikler. Özet
+//     tablolar sonuç değerleriyle, onay kutuları DOĞRU/YANLIŞ listesiyle yazılır.
 import { FUNCTIONS, addr, colIndex, isError, parseAddr, parseLiteral, tokenize } from "./sheetEngine";
-import { DEF_H, getFrozen, parseRange, rangeText, styleAt } from "./sheetModel";
+import { DEF_H, filterText, filteredRows, getFrozen, parseRange, parseSource, rangeText, styleAt } from "./sheetModel";
+import { absText, chartXml, drawingXml } from "./xlsxCharts";
 
 /* ---------------------------------- ZIP ---------------------------------- */
 
@@ -91,8 +94,10 @@ export function zipStore(files, date = new Date()) {
 /* ------------------------------ formül çevirisi ------------------------------ */
 
 // Excel 2010 sonrası işlevler dosyada _xlfn. önekiyle saklanır.
-const XLFN = new Set(["CONCAT", "TEXTJOIN", "DAYS", "XLOOKUP", "IFS", "SWITCH", "IFNA", "MAXIFS", "MINIFS", "XOR"]);
-const ERROR_CODES = { "#BÖL/0!": "#DIV/0!", "#DEĞER!": "#VALUE!", "#AD?": "#NAME?", "#BAŞV!": "#REF!", "#YOK": "#N/A", "#SAYI!": "#NUM!", "#DÖNGÜ!": "#VALUE!" };
+const XLFN = new Set(["CONCAT", "TEXTJOIN", "DAYS", "XLOOKUP", "IFS", "SWITCH", "IFNA", "MAXIFS", "MINIFS", "XOR", "UNIQUE", "SEQUENCE", "RANDARRAY", "SORTBY", "XMATCH", "LET", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER", "NUMBERVALUE", "ISOWEEKNUM", "ISFORMULA", "FORMULATEXT", "COVARIANCE.P"]);
+const XLWS = new Set(["FILTER", "SORT"]);
+const DOTTED = { ERROR_TYPE: "ERROR.TYPE", NETWORKDAYS_INTL: "NETWORKDAYS.INTL", WORKDAY_INTL: "WORKDAY.INTL", COVARIANCE_P: "COVARIANCE.P" };
+const ERROR_CODES = { "#BÖL/0!": "#DIV/0!", "#DEĞER!": "#VALUE!", "#AD?": "#NAME?", "#BAŞV!": "#REF!", "#YOK": "#N/A", "#SAYI!": "#NUM!", "#DÖNGÜ!": "#VALUE!", "#TAŞMA!": "#VALUE!", "#HESAPLA!": "#VALUE!" };
 
 const fold = (s) => s.toLocaleUpperCase("tr-TR").replace(/İ/g, "I").replace(/Ğ/g, "G").replace(/Ü/g, "U").replace(/Ş/g, "S").replace(/Ö/g, "O").replace(/Ç/g, "C");
 const FN_TO_EN = (() => {
@@ -101,7 +106,10 @@ const FN_TO_EN = (() => {
     map.set(en, en);
     map.set(def.tr.toLocaleUpperCase("tr-TR"), en);
     map.set(fold(def.tr), en);
+    for (const a of def.alias || []) map.set(a.toLocaleUpperCase("tr-TR"), en);
   }
+  // Gerçek adlar, noktasız yazım kısaltmalarının önündedir.
+  for (const [en, def] of Object.entries(FUNCTIONS)) { map.set(en, en); map.set(def.tr.toLocaleUpperCase("tr-TR"), en); }
   return map;
 })();
 
@@ -122,30 +130,43 @@ export function toExcelFormula(formula, sheetNames = new Map()) {
     return null;
   }
   let out = "";
+  let depth = 0; // dizi sabiti içinde ";" satır ayırır
+  const isLet = tokens.some((t, i) => t.t === "word" && tokens[i + 1]?.t === "(" && (FN_TO_EN.get(t.v.toLocaleUpperCase("tr-TR")) || t.v) === "LET");
+  // LET içindeki adlar: "LET(ad;" ve "; ad ;" biçiminde tanımlananlar.
+  const letNames = new Set();
+  if (isLet) tokens.forEach((t, i) => { if (t.t === "word" && (tokens[i + 1]?.t === ";" || tokens[i + 1]?.t === ",") && ["(", ";", ","].includes(tokens[i - 1]?.t) && !/^(DOĞRU|YANLIŞ|TRUE|FALSE)$/i.test(t.v)) letNames.add(t.v.toLocaleUpperCase("tr-TR")); });
   tokens.forEach((tok, i) => {
     switch (tok.t) {
       case "num": out += String(tok.v); break;
       case "str": out += `"${tok.v.replace(/"/g, '""')}"`; break;
       case "ref": {
+        if (tok.spill) out += "_xlfn.ANCHORARRAY(";
         if (tok.sheet) {
           const key = tok.sheet.toLocaleLowerCase("tr-TR");
           const mapped = sheetNames.get(key) || tok.sheet;
           out += `${sheetRef(mapped)}!`;
         }
         out += tok.a.toUpperCase() + (tok.b ? `:${tok.b.toUpperCase()}` : "");
+        if (tok.spill) out += ")";
         break;
       }
       case "word": {
         const up = tok.v.toLocaleUpperCase("tr-TR");
         if (tokens[i + 1]?.t === "(") {
           const en = FN_TO_EN.get(up) || FN_TO_EN.get(fold(tok.v)) || FN_TO_EN.get(up.replace(/\./g, "_")) || up;
-          out += XLFN.has(en) ? `_xlfn.${en}` : en;
+          const name = DOTTED[en] || en;
+          out += XLWS.has(en) ? `_xlfn._xlws.${en}` : XLFN.has(name) ? `_xlfn.${name}` : name;
         } else if (up === "DOĞRU" || up === "TRUE") out += "TRUE";
         else if (up === "YANLIŞ" || up === "FALSE") out += "FALSE";
-        else out += tok.v;
+        else out += letNames.has(up) ? `_xlpm.${tok.v}` : tok.v;
         break;
       }
-      case ";": case ",": out += ","; break;
+      case "err": out += ERROR_CODES[tok.v] || tok.v; break;
+      case "@": break; // tek değer işareti Excel'de kendiliğinden eklenir
+      case "{": depth += 1; out += "{"; break;
+      case "}": depth -= 1; out += "}"; break;
+      case "\\": out += ","; break;
+      case ";": case ",": out += depth ? ";" : ","; break;
       case "(": case ")": out += tok.t; break;
       default: out += tok.v;
     }
@@ -176,6 +197,7 @@ const numFmtCode = (s) => {
     case "datetime": return "dd.mm.yyyy hh:mm";
     case "sci": return `0${dec(d ?? 2)}E+00`;
     case "text": return "@";
+    case "custom": return s.nf || null;
     default: return d != null ? `0${dec(d)}` : null;
   }
 };
@@ -242,7 +264,7 @@ class StyleBook {
 
   /** Hücre biçiminin xf dizini. isDate: değer tarih ama biçim verilmemiş. */
   xf(s = {}, isDate = false) {
-    const key = JSON.stringify([s.b, s.i, s.u, s.st, s.c, s.bg, s.al, s.va, s.wr, s.rot, s.ind, s.fs, s.ff, s.f, s.d, s.ng, s.bd, isDate]);
+    const key = JSON.stringify([s.b, s.i, s.u, s.st, s.c, s.bg, s.al, s.va, s.wr, s.rot, s.ind, s.fs, s.ff, s.f, s.d, s.ng, s.nf, s.bd, isDate]);
     if (this.cache.has(key)) return this.cache.get(key);
     const fontId = this.font(s);
     const fillId = this.fill(s.bg);
@@ -296,7 +318,12 @@ export function excelSheetNames(sheets) {
   });
 }
 
-function cellXml(ref, cell, value, styles, sheetNames, style = cell.s || {}) {
+// Aralığa doğrudan işlem uygulayan formüller (A1:A9*B1:B9) dizi formülü olarak yazılır;
+// yoksa Excel tek hücreye indirger.
+const OPS_RE = /(?:\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+\s*[-+*/^&=<>])|(?:[-+*/^&=<>]\s*\(?\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+)/;
+const needsArray = (f) => OPS_RE.test(f.replace(/"(?:[^"]|"")*"/g, '""')) && !/^SUMPRODUCT\([^()]*(\([^()]*\)[^()]*)*\)$/.test(f);
+
+function cellXml(ref, cell, value, styles, sheetNames, style = cell.s || {}, spill = null) {
   const s = style;
   const raw = cell.v ?? "";
   const isDate = value && typeof value === "object" && "date" in value;
@@ -318,9 +345,15 @@ function cellXml(ref, cell, value, styles, sheetNames, style = cell.s || {}) {
     if (f == null) return `<c r="${ref}"${sAttr} t="inlineStr"><is><t xml:space="preserve">${esc(raw)}</t></is></c>`;
     const c = cached();
     const tAttr = c.t && c.t !== "n" ? ` t="${c.t}"` : "";
-    return `<c r="${ref}"${sAttr}${tAttr}><f>${esc(f)}</f>${c.v != null ? `<v>${esc(c.v)}</v>` : ""}</c>`;
+    const at = parseAddr(ref);
+    const fAttr = spill && spill.key === ref ? ` t="array" ref="${rangeText({ r1: at.row, c1: at.col, r2: at.row + spill.rows - 1, c2: at.col + spill.cols - 1 })}"` : needsArray(f) ? ` t="array" ref="${ref}"` : "";
+    return `<c r="${ref}"${sAttr}${tAttr}><f${fAttr}>${esc(f)}</f>${c.v != null ? `<v>${esc(c.v)}</v>` : ""}</c>`;
   }
-  if (raw === "") return xf ? `<c r="${ref}"${sAttr}/>` : "";
+  if (raw === "") {
+    // Taşan formülün doldurduğu hücre: yalnız değeri yazılır.
+    if (spill && value != null && value !== "") { const c = cached(); return `<c r="${ref}"${sAttr}${c.t && c.t !== "n" ? ` t="${c.t}"` : ""}><v>${esc(c.v)}</v></c>`; }
+    return xf ? `<c r="${ref}"${sAttr}/>` : "";
+  }
   // "Metin" biçimli ya da ' ile başlayan değerler yazıldığı gibi kalır.
   if (s.f === "text" || raw.startsWith("'")) {
     const text = raw.startsWith("'") ? raw.slice(1) : raw;
@@ -339,7 +372,7 @@ const cfValue = (v) => {
   return Number.isFinite(n) && String(v ?? "").trim() !== "" ? String(n) : `"${String(v ?? "").replace(/"/g, '""')}"`;
 };
 
-function cfXml(rules, styles) {
+function cfXml(rules, styles, sheetNames) {
   let priority = 1;
   return rules.map((rule) => {
     const rect = parseRange(rule.ref);
@@ -352,8 +385,12 @@ function cfXml(rules, styles) {
         return `<cfRule type="colorScale" priority="${priority}"><colorScale><cfvo type="min"/>${three ? '<cfvo type="percentile" val="50"/>' : ""}<cfvo type="max"/>${cols.slice(0, three ? 3 : 2).map((c) => `<color rgb="${argb(c)}"/>`).join("")}</colorScale></cfRule>`;
       }
       if (rule.type === "bar") return `<cfRule type="dataBar" priority="${priority}"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="${argb(rule.colors?.[0] || "#638ec6")}"/></dataBar></cfRule>`;
+      if (rule.type === "icons") return `<cfRule type="iconSet" priority="${priority}"><iconSet iconSet="${{ lights: "3TrafficLights1", marks: "3Symbols2" }[rule.a] || "3Arrows"}"><cfvo type="percent" val="0"/><cfvo type="percent" val="33"/><cfvo type="percent" val="67"/></iconSet></cfRule>`;
+      const formula = rule.type === "formula" ? toExcelFormula(String(rule.a || ""), sheetNames) : null;
+      if (rule.type === "formula" && !formula) return "";
       const dxf = styles.dxf(rule.style || {});
       const head = (type, extra = "") => `<cfRule type="${type}" dxfId="${dxf}" priority="${priority}"${extra}>`;
+      if (formula) return `${head("expression")}<formula>${esc(formula)}</formula></cfRule>`;
       if (CF_OPS[rule.type]) return `${head("cellIs", ` operator="${CF_OPS[rule.type]}"`)}<formula>${esc(cfValue(rule.a))}</formula>${rule.type === "between" ? `<formula>${esc(cfValue(rule.b))}</formula>` : ""}</cfRule>`;
       const text = String(rule.a ?? "").replace(/"/g, '""');
       if (rule.type === "contains") return `${head("containsText", ` operator="containsText" text="${esc(rule.a ?? "")}"`)}<formula>${esc(`NOT(ISERROR(SEARCH("${text}",${first})))`)}</formula></cfRule>`;
@@ -374,18 +411,67 @@ function cfXml(rules, styles) {
   }).join("");
 }
 
-function dvXml(rules) {
+const DV_XML = { number: "decimal", whole: "whole", date: "date", length: "textLength", formula: "custom" };
+const DV_OP_XML = { between: "between", notBetween: "notBetween", ge: "greaterThanOrEqual", le: "lessThanOrEqual", gt: "greaterThan", lt: "lessThan", eq: "equal", neq: "notEqual" };
+
+function dvXml(rules, sheetNames) {
+  const limit = (x) => {
+    if (String(x ?? "").startsWith("=")) return toExcelFormula(x, sheetNames) || "0";
+    const v = parseLiteral(String(x ?? ""));
+    return typeof v === "number" ? String(v) : v && typeof v === "object" && "date" in v ? String(v.date) : "0";
+  };
   const items = rules.map((rule) => {
-    const formula = rule.source ? String(rule.source).replace(/^=/, "") : `"${(rule.list || []).join(",").replace(/"/g, '""').slice(0, 250)}"`;
-    return `<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="${rule.strict ? 1 : 0}"${rule.strict ? "" : ' errorStyle="information"'} sqref="${rule.ref}"><formula1>${esc(formula)}</formula1></dataValidation>`;
-  });
+    const type = rule.type || "list";
+    const common = `allowBlank="1" showInputMessage="1" showErrorMessage="${rule.strict ? 1 : 0}"${rule.strict ? "" : ' errorStyle="information"'}${rule.msg ? ` prompt="${esc(rule.msg).slice(0, 250)}"` : ""} sqref="${rule.ref}"`;
+    if (type === "checkbox") return `<dataValidation type="list" ${common}><formula1>"TRUE,FALSE"</formula1></dataValidation>`;
+    if (type === "formula") { const f = toExcelFormula(String(rule.a || ""), sheetNames); return f ? `<dataValidation type="custom" ${common}><formula1>${esc(f)}</formula1></dataValidation>` : ""; }
+    if (DV_XML[type]) {
+      const op = rule.op || "between";
+      return `<dataValidation type="${DV_XML[type]}" operator="${DV_OP_XML[op] || "between"}" ${common}><formula1>${esc(limit(rule.a))}</formula1>${op === "between" || op === "notBetween" ? `<formula2>${esc(limit(rule.b))}</formula2>` : ""}</dataValidation>`;
+    }
+    const formula = rule.source ? toExcelFormula(String(rule.source), sheetNames) || "" : `"${(rule.list || []).join(",").replace(/"/g, '""').slice(0, 250)}"`;
+    return `<dataValidation type="list" ${common}><formula1>${esc(formula)}</formula1></dataValidation>`;
+  }).filter(Boolean);
   return items.length ? `<dataValidations count="${items.length}">${items.join("")}</dataValidations>` : "";
 }
 
-const colLetters = (i) => addr(i, 0).replace(/\d+$/, "");
-const absRef = (c, r) => `$${colLetters(c)}$${r + 1}`;
+/** Süzgeç: seçili değerler, koşullar ve renkler; gizlenen satırlar satır tanımında işaretlenir. */
+function filterXml(sheet, valueAt, styles) {
+  const rect = sheet.filter && parseRange(sheet.filter.ref);
+  if (!rect) return "";
+  const cols = Object.entries(sheet.filter.crit || {}).map(([col, crit]) => {
+    const c = Number(col);
+    let body = "";
+    if (crit.hide?.length) {
+      const hide = new Set(crit.hide.map((t) => String(t).toLocaleLowerCase("tr-TR")));
+      const shown = new Set();
+      for (let r = rect.r1 + 1; r <= rect.r2; r += 1) { const t = filterText(valueAt(r, c), styleAt(sheet, r, c)); if (!hide.has(t.toLocaleLowerCase("tr-TR"))) shown.add(t); }
+      body = `<filters${shown.has("") ? ' blank="1"' : ""}>${[...shown].filter(Boolean).slice(0, 5000).map((t) => `<filter val="${esc(t)}"/>`).join("")}</filters>`;
+    } else if (crit.op) {
+      const one = (op, v) => `<customFilter${op === "equal" ? "" : ` operator="${op}"`} val="${esc(v)}"/>`;
+      const a = String(crit.a ?? "").replace(",", ".");
+      const b = String(crit.b ?? "").replace(",", ".");
+      const map = { gt: () => one("greaterThan", a), lt: () => one("lessThan", a), ge: () => one("greaterThanOrEqual", a), le: () => one("lessThanOrEqual", a), eq: () => one("equal", crit.a), neq: () => one("notEqual", crit.a), contains: () => one("equal", `*${crit.a}*`), notContains: () => one("notEqual", `*${crit.a}*`), begins: () => one("equal", `${crit.a}*`), between: () => one("greaterThanOrEqual", a) + one("lessThanOrEqual", b), notBlank: () => one("notEqual", " ") };
+      body = crit.op === "blank" ? '<filters blank="1"/>' : map[crit.op] ? `<customFilters${crit.op === "between" ? ' and="1"' : ""}>${map[crit.op]()}</customFilters>` : "";
+    } else if (crit.bg && crit.bg !== "none") body = `<colorFilter dxfId="${styles.dxf({ bg: crit.bg })}"/>`;
+    else if (crit.fc && crit.fc !== "none") body = `<colorFilter dxfId="${styles.dxf({ c: crit.fc })}" cellColor="0"/>`;
+    return body ? `<filterColumn colId="${c - rect.c1}">${body}</filterColumn>` : "";
+  }).join("");
+  return `<autoFilter ref="${rangeText(rect)}">${cols}</autoFilter>`;
+}
 
-function sheetXml(sheet, si, evaluator, styles, sheetNames) {
+/** Hücre notları (yorum) ve Excel'in istediği eski çizim parçası. */
+function commentsXml(notes) {
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>Elitlig</author></authors><commentList>${notes.map(({ key, text }) => `<comment ref="${key}" authorId="0"><text><t xml:space="preserve">${esc(text)}</t></text></comment>`).join("")}</commentList></comments>`;
+  const vml = `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>${notes.map(({ key }, i) => { const p = parseAddr(key); return `<v:shape id="_x0000_s${1025 + i}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:5pt;width:160pt;height:70pt;z-index:${i + 1};visibility:hidden" fillcolor="#fef9c3" o:insetmode="auto"><v:fill color2="#fef9c3"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:AutoFill>False</x:AutoFill><x:Row>${p.row}</x:Row><x:Column>${p.col}</x:Column></x:ClientData></v:shape>`; }).join("")}</xml>`;
+  return { xml, vml };
+}
+
+const colLetters = (i) => addr(i, 0).replace(/\d+$/, "");
+
+function sheetXml(sheet, si, evaluator, styles, sheetNames, parts) {
+  const valueAt = (r, c) => (evaluator ? evaluator.value(si, addr(c, r)) : parseLiteral(sheet.cells[addr(c, r)]?.v ?? ""));
   const rows = new Map();
   let maxRow = 0;
   let maxCol = 0;
@@ -397,7 +483,20 @@ function sheetXml(sheet, si, evaluator, styles, sheetNames) {
     maxRow = Math.max(maxRow, p.row);
     maxCol = Math.max(maxCol, p.col);
   }
-  const hiddenRows = new Set(sheet.hiddenRows || []);
+  // Taşan formüllerin doldurduğu boş hücreler de değerleriyle yazılır.
+  const spillBox = evaluator?.spillBounds?.(si);
+  if (spillBox?.rows) {
+    const origins = new Map();
+    for (const key of Object.keys(sheet.cells)) { const o = String(sheet.cells[key].v ?? "").startsWith("=") && evaluator.spillAt(si, key); if (o && o.key === key) origins.set(key, o); }
+    for (const o of origins.values()) for (let r = o.r; r < o.r + o.rows; r += 1) for (let c = o.c; c < o.c + o.cols; c += 1) {
+      const key = addr(c, r);
+      if (sheet.cells[key]) continue;
+      if (!rows.has(r)) rows.set(r, []);
+      rows.get(r).push({ col: c, key, cell: { v: "" } });
+      maxRow = Math.max(maxRow, r); maxCol = Math.max(maxCol, c);
+    }
+  }
+  const hiddenRows = new Set([...(sheet.hiddenRows || []), ...filteredRows(sheet, valueAt)]);
   const hiddenCols = new Set(sheet.hiddenCols || []);
   const rowH = sheet.rowH || {};
   const rowStyle = sheet.rowStyle || {};
@@ -408,7 +507,7 @@ function sheetXml(sheet, si, evaluator, styles, sheetNames) {
   for (const r of hiddenRows) rowKeys.add(r);
   const body = [...rowKeys].filter((r) => r >= 0).sort((a, b) => a - b).map((r) => {
     const cells = (rows.get(r) || []).sort((a, b) => a.col - b.col)
-      .map(({ key, cell, col }) => cellXml(key, cell, evaluator ? evaluator.value(si, key) : null, styles, sheetNames, styleAt(sheet, r, col)))
+      .map(({ key, cell, col }) => cellXml(key, cell, evaluator ? evaluator.value(si, key) : null, styles, sheetNames, styleAt(sheet, r, col), spillBox?.rows ? evaluator.spillAt(si, key) : null))
       .join("");
     const attrs = [`r="${r + 1}"`];
     const h = rowH[r + 1];
@@ -436,10 +535,27 @@ function sheetXml(sheet, si, evaluator, styles, sheetNames) {
     pane = `<pane${fz.c ? ` xSplit="${fz.c}"` : ""}${fz.r ? ` ySplit="${fz.r}"` : ""} topLeftCell="${top}" activePane="${active}" state="frozen"/><selection pane="${active}" activeCell="${top}" sqref="${top}"/>`;
   }
   const merges = (sheet.merges || []).filter((m) => parseRange(m));
-  const filter = sheet.filter && parseRange(sheet.filter.ref) ? `<autoFilter ref="${rangeText(parseRange(sheet.filter.ref))}"/>` : "";
+  const filter = filterXml(sheet, valueAt, styles);
+  const links = Object.entries(sheet.cells).filter(([, c]) => c.h).map(([key, c]) => {
+    if (c.h.startsWith("#")) {
+      const src = parseSource(c.h.slice(1));
+      const loc = src?.rect ? `${src.sheet ? `${sheetRef(sheetNames.get(src.sheet.toLocaleLowerCase("tr-TR")) || src.sheet)}!` : ""}${rangeText(src.rect)}` : c.h.slice(1);
+      return `<hyperlink ref="${key}" location="${esc(loc)}"/>`;
+    }
+    return `<hyperlink ref="${key}" r:id="${parts.rel("hyperlink", c.h, true)}"/>`;
+  }).join("");
+  const notes = Object.entries(sheet.cells).filter(([, c]) => c.n).map(([key, c]) => ({ key, text: c.n }));
+  let tail = "";
+  if (parts.charts.length) tail += `<drawing r:id="${parts.rel("drawing", `../drawings/drawing${si + 1}.xml`)}"/>`;
+  if (notes.length) {
+    const { xml, vml } = commentsXml(notes);
+    parts.rel("comments", `../comments${si + 1}.xml`);
+    parts.files.push({ name: `xl/comments${si + 1}.xml`, data: xml, type: "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml" }, { name: `xl/drawings/vmlDrawing${si + 1}.vml`, data: vml });
+    tail += `<legacyDrawing r:id="${parts.rel("vmlDrawing", `../drawings/vmlDrawing${si + 1}.vml`)}"/>`;
+  }
   const sheetPr = sheet.tab ? `<sheetPr><tabColor rgb="${argb(sheet.tab)}"/></sheetPr>` : "";
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${sheetPr}<dimension ref="${dim}"/><sheetViews><sheetView workbookViewId="0"${sheet.noGrid ? ' showGridLines="0"' : ""}${si === 0 ? ' tabSelected="1"' : ""}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${DEF_H * 0.75}" customHeight="1"/>${cols ? `<cols>${cols}</cols>` : ""}<sheetData>${body}</sheetData>${filter}${merges.length ? `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : ""}${cfXml(sheet.cf || [], styles)}${dvXml(sheet.dv || [])}<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/></worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${sheetPr}<dimension ref="${dim}"/><sheetViews><sheetView workbookViewId="0"${sheet.noGrid ? ' showGridLines="0"' : ""}${si === 0 ? ' tabSelected="1"' : ""}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="${DEF_H * 0.75}" customHeight="1"/>${cols ? `<cols>${cols}</cols>` : ""}<sheetData>${body}</sheetData>${filter}${merges.length ? `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : ""}${cfXml(sheet.cf || [], styles, sheetNames)}${dvXml(sheet.dv || [], sheetNames)}${links ? `<hyperlinks>${links}</hyperlinks>` : ""}<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>${tail}</worksheet>`;
 }
 
 /** Süzgeç aralıkları Excel'in gizli _FilterDatabase adlarıyla tanımlanır. */
@@ -448,8 +564,14 @@ function definedNames(book, names) {
   book.sheets.forEach((sheet, i) => {
     const rect = sheet.filter && parseRange(sheet.filter.ref);
     if (!rect) return;
-    out.push(`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${esc(sheetRef(names[i]))}!${absRef(rect.c1, rect.r1)}:${absRef(rect.c2, rect.r2)}</definedName>`);
+    out.push(`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${esc(sheetRef(names[i]))}!${absText(rect)}</definedName>`);
   });
+  const nameMap = new Map(book.sheets.map((s, i) => [s.name.toLocaleLowerCase("tr-TR"), names[i]]));
+  for (const n of book.names || []) {
+    const src = parseSource(n.ref);
+    const f = src?.rect ? `${src.sheet ? `${sheetRef(nameMap.get(src.sheet.toLocaleLowerCase("tr-TR")) || src.sheet)}!` : ""}${absText(src.rect)}` : null;
+    if (f) out.push(`<definedName name="${esc(n.name)}">${esc(f)}</definedName>`);
+  }
   return out.length ? `<definedNames>${out.join("")}</definedNames>` : "";
 }
 
@@ -458,14 +580,40 @@ export function workbookToXlsx(book, evaluator, { title = "Tablo", author = "Eli
   const styles = new StyleBook();
   const names = excelSheetNames(book.sheets);
   const nameMap = new Map(book.sheets.map((s, i) => [s.name.toLocaleLowerCase("tr-TR"), names[i]]));
-  const sheetFiles = book.sheets.map((sheet, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(sheet, i, evaluator, styles, nameMap) }));
+  const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const relsXml = (list) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map((r) => `<Relationship Id="${r.id}" Type="${REL}/${r.type}" Target="${esc(r.target)}"${r.external ? ' TargetMode="External"' : ""}/>`).join("")}</Relationships>`;
+  const extra = []; // notlar, çizimler, grafikler ve bağlantı dosyaları
+  let chartNo = 0;
+  const rangeOf = (x) => `${sheetRef(names[x.si])}!${absText(x)}`;
+  const sheetFiles = book.sheets.map((sheet, i) => {
+    const rels = [];
+    const parts = {
+      files: [],
+      charts: evaluator ? (sheet.charts || []).map((chart) => ({ chart, xml: chartXml(book, evaluator, chart, i, rangeOf) })).filter((c) => c.xml) : [],
+      rel(type, target, external = false) { const id = `rId${rels.length + 1}`; rels.push({ id, type, target, external }); return id; },
+    };
+    const data = sheetXml(sheet, i, evaluator, styles, nameMap, parts);
+    if (parts.charts.length) {
+      const list = parts.charts.map((c, k) => {
+        chartNo += 1;
+        extra.push({ name: `xl/charts/chart${chartNo}.xml`, data: c.xml, type: "application/vnd.openxmlformats-officedocument.drawingml.chart+xml" });
+        return { chart: c.chart, rid: `rId${k + 1}`, target: `../charts/chart${chartNo}.xml` };
+      });
+      extra.push({ name: `xl/drawings/drawing${i + 1}.xml`, data: drawingXml(list), type: "application/vnd.openxmlformats-officedocument.drawing+xml" });
+      extra.push({ name: `xl/drawings/_rels/drawing${i + 1}.xml.rels`, data: relsXml(list.map((x) => ({ id: x.rid, type: "chart", target: x.target }))) });
+    }
+    extra.push(...parts.files);
+    if (rels.length) extra.push({ name: `xl/worksheets/_rels/sheet${i + 1}.xml.rels`, data: relsXml(rels) });
+    return { name: `xl/worksheets/sheet${i + 1}.xml`, data };
+  });
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 
   const files = [
     {
       name: "[Content_Types].xml",
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${book.sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`,
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>${extra.filter((f) => f.type).map((f) => `<Override PartName="/${f.name}" ContentType="${f.type}"/>`).join("")}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${book.sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`,
     },
     {
       name: "_rels/.rels",
@@ -493,6 +641,7 @@ export function workbookToXlsx(book, evaluator, { title = "Tablo", author = "Eli
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${book.sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${book.sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
     },
     ...sheetFiles,
+    ...extra.map(({ name, data }) => ({ name, data })),
   ];
   // styles.xml en son: hücreler yazılırken biçimler toplanır.
   files.push({ name: "xl/styles.xml", data: styles.xml() });

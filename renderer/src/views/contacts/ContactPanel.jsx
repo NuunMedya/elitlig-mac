@@ -7,6 +7,7 @@ import { get } from "../../api";
 import { formatDate } from "../../lib/helpers";
 import { EMAIL_LABELS, PHONE_LABELS, SOCIAL_NETWORKS, digitsOf, formatBirthday, labelText, prettyPhone, socialUrl, upcomingBirthdays, waNumber } from "../../lib/contactCore";
 import { CAT_LABEL, rowContact } from "../../lib/contactRows";
+import ContactLogs from "./ContactLogs";
 import { Avatar } from "./Avatar";
 
 const open = (url) => window.elitlig.app.openExternal(url);
@@ -20,7 +21,7 @@ function QuickAction({ icon, label, onClick, tone }) {
   );
 }
 
-export default function ContactPanel({ row, audiences, rowAudienceIds, go, onTeam, onEdit, onFav, onSaveMember, onDelete, onAudience, onVcard }) {
+export default function ContactPanel({ row, audiences, rowAudienceIds, go, onTeam, onEdit, onFav, onSaveMember, onDelete, onAudience, onVcard, onChanged }) {
   const [related, setRelated] = useState(null);
   const cardId = row.source === "manual" ? row.id : row.card?.id;
   useEffect(() => {
@@ -52,6 +53,7 @@ export default function ContactPanel({ row, audiences, rowAudienceIds, go, onTea
           <QuickAction icon="download" label="vCard" onClick={onVcard} />
         </div>
       </header>
+      <ContactLogs row={row} onChanged={onChanged} />
       <dl className="rb-facts">
         {full.phones.map((p, i) => (
           <div key={`p${i}`} className="rb-fact"><dt>{labelText(PHONE_LABELS, p.label) || "telefon"}</dt><dd><button type="button" className="link" onClick={() => open(`tel:${digitsOf(p.value)}`)}>{prettyPhone(p.value)}</button><button type="button" className="icon-btn icon-btn--xs" title="WhatsApp" onClick={() => open(`https://wa.me/${waNumber(p.value)}`)}><Icon name="message" size={12} /></button><button type="button" className="icon-btn icon-btn--xs" title="Kopyala" onClick={() => copy(p.value)}><Icon name="copy" size={12} /></button></dd></div>
@@ -64,6 +66,7 @@ export default function ContactPanel({ row, audiences, rowAudienceIds, go, onTea
         {(card?.socials || []).length > 0 && <div className="rb-fact"><dt>sosyal</dt><dd className="rb-socials">{card.socials.map((s, i) => <button key={i} type="button" className="link" onClick={() => open(socialUrl(s.network, s.value))}>{SOCIAL_NETWORKS.find((n) => n.key === s.network)?.label}: {s.value}</button>)}</dd></div>}
         {card?.birthday && <div className="rb-fact"><dt>doğum günü</dt><dd>{formatBirthday(card.birthday)}{soon && <span className={`rb-bdaytag${soon.inDays <= 7 ? " is-soon" : ""}`}>{soon.inDays === 0 ? "Bugün 🎂" : `${soon.inDays} gün sonra${soon.age ? ` · ${soon.age} yaş` : ""}`}</span>}</dd></div>}
         {m?.player && <div className="rb-fact"><dt>oyuncu</dt><dd>{m.player.name}{m.player.team ? ` · ${m.player.team}` : ""}</dd></div>}
+        {(card?.custom_fields || []).map((f, i) => <div key={`c${i}`} className="rb-fact"><dt>{f.label}</dt><dd>{f.value}<button type="button" className="icon-btn icon-btn--xs" title="Kopyala" onClick={() => copy(f.value)}><Icon name="copy" size={12} /></button></dd></div>)}
         {row.createdAt && <div className="rb-fact"><dt>{row.source === "member" ? "katıldı" : "eklendi"}</dt><dd>{formatDate(row.createdAt)}</dd></div>}
         {row.tags?.length > 0 && <div className="rb-fact"><dt>etiketler</dt><dd>{row.tags.map((t) => <span key={t} className="chip">#{t}</span>)}</dd></div>}
       </dl>

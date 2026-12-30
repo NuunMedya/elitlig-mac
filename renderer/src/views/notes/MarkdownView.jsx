@@ -1,7 +1,7 @@
 // Not Defteri: Markdown benzeri metnin güvenli görünümü. HTML üretmez;
 // noteCore.parseBlocks çıktısı React öğelerine çevrilir (XSS yok).
 import React from "react";
-import { parseBlocks } from "../../lib/noteCore";
+import { dueTone, parseBlocks } from "../../lib/noteCore";
 
 const SAFE_HREF = /^(https?:\/\/|mailto:|tel:)/i;
 
@@ -16,6 +16,11 @@ export const Inline = ({ tokens = [], onWiki, hasNote }) => tokens.map((t, i) =>
     if (!SAFE_HREF.test(t.href)) return <Inline key={key} tokens={t.children} />;
     return <a key={key} href={t.href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}><Inline tokens={t.children} /></a>;
   }
+  if (t.type === "image") {
+    if (!/^https?:\/\//i.test(t.src)) return null;
+    return <a key={key} href={t.src} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}><img className="nt-md__img" src={t.src} alt={t.text || "Not görseli"} loading="lazy" /></a>;
+  }
+  if (t.type === "due") return <span key={key} className={`nt-due is-${dueTone(t.value) || "later"}`}>{t.text}</span>;
   if (t.type === "wiki") {
     const exists = hasNote ? hasNote(t.title) : true;
     return (
@@ -33,12 +38,12 @@ export const Inline = ({ tokens = [], onWiki, hasNote }) => tokens.map((t, i) =>
   return null;
 });
 
-const Blocks = ({ blocks, onWiki, hasNote, onToggleTask, readOnly }) => blocks.map((b) => {
+const Blocks = ({ blocks, onWiki, hasNote, onToggleTask, readOnly, taskActions }) => blocks.map((b) => {
   const key = `${b.type}-${b.line}`;
   const inline = (tokens) => <Inline tokens={tokens} onWiki={onWiki} hasNote={hasNote} />;
   if (b.type === "heading") {
     const Tag = `h${Math.min(6, b.level + 1)}`;
-    return <Tag key={key} className={`nt-md__h nt-md__h${b.level}`}>{inline(b.inline)}</Tag>;
+    return <Tag key={key} className={`nt-md__h nt-md__h${b.level}`} data-line={b.line}>{inline(b.inline)}</Tag>;
   }
   if (b.type === "paragraph") return <p key={key}>{b.lines.map((l, i) => <React.Fragment key={i}>{i > 0 && <br />}{inline(l)}</React.Fragment>)}</p>;
   if (b.type === "hr") return <hr key={key} />;
@@ -71,6 +76,7 @@ const Blocks = ({ blocks, onWiki, hasNote, onToggleTask, readOnly }) => blocks.m
               />
             )}
             <span>{inline(it.inline)}</span>
+            {it.task && !it.checked && taskActions?.(it.line)}
           </li>
         ))}
       </Tag>
@@ -80,10 +86,10 @@ const Blocks = ({ blocks, onWiki, hasNote, onToggleTask, readOnly }) => blocks.m
 });
 
 /** Metnin önizlemesi. onToggleTask(lineIndex): önizlemeden onay kutusu işaretleme. */
-const MarkdownView = ({ text = "", onWiki, hasNote, onToggleTask, readOnly = false, empty = null, className = "" }) => {
+const MarkdownView = ({ text = "", onWiki, hasNote, onToggleTask, readOnly = false, empty = null, taskActions, className = "" }) => {
   const blocks = parseBlocks(text);
   if (!blocks.length) return empty;
-  return <div className={`nt-md ${className}`.trim()}><Blocks blocks={blocks} onWiki={onWiki} hasNote={hasNote} onToggleTask={onToggleTask} readOnly={readOnly} /></div>;
+  return <div className={`nt-md ${className}`.trim()}><Blocks blocks={blocks} onWiki={onWiki} hasNote={hasNote} onToggleTask={onToggleTask} readOnly={readOnly} taskActions={taskActions} /></div>;
 };
 
 export default MarkdownView;

@@ -11,6 +11,7 @@ import { AccountSelectField } from "../../components/finance";
 import { ACTIVITY_ICONS, Avatar, StagePill, dayHeading, fromLocalInput, label, money, toLocalInput } from "./common";
 import { QuestionItem } from "./Questions";
 import { useProjectFinance } from "./Budget";
+import { ActivityEditForm, leadOrder } from "./LeadNotes";
 import { LeadSalesActions } from "./proposals/LeadSales";
 
 const CONTACT_TYPES = [["call", "Arama", "phone"], ["whatsapp", "WhatsApp", "message"], ["email", "E-posta", "mail"], ["meeting", "Görüşme", "users"], ["visit", "Ziyaret", "map"], ["sms", "SMS", "message"]];
@@ -42,12 +43,23 @@ export default function LeadPanel({ ctx, lead, onClose, step = null }) {
   const wa = waLink(lead.phone);
   const mail = mailLink(lead.email);
   useEffect(() => { setQuickNote(""); setDetailed(false); setEditing(false); setQuote(""); }, [lead.id]);
+  const order = leadOrder.ids;
+  const pos = order.indexOf(lead.id);
+  const prevId = pos > 0 ? order[pos - 1] : null;
+  const nextId = pos >= 0 ? order[pos + 1] || null : null;
   const quotes = useMemo(() => (supplier && lead.item ? supplierQuotes(ctx.leads, lead, ctx.settings) : null), [supplier, ctx.leads, lead, ctx.settings]);
   useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".modal")) onClose(); };
+    const onKey = (e) => {
+      if (document.querySelector(".modal, .menu__list")) return;
+      if (e.key === "Escape") { onClose(); return; }
+      if (step || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      const key = e.key.toLocaleLowerCase("tr-TR");
+      if (key === "j" && nextId) { e.preventDefault(); ctx.openLead(nextId); }
+      if (key === "k" && prevId) { e.preventDefault(); ctx.openLead(prevId); }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }); // önceki / sonraki kişi her çizimde güncel kalsın
 
   /** Sonucu tek tıkla kaydeder; kişi sunucunun kurallarıyla anında güncellenir. */
   const logOutcome = async (outcome, extra = {}) => {
@@ -89,6 +101,7 @@ export default function LeadPanel({ ctx, lead, onClose, step = null }) {
           </div>
         </div>
         <div className="row-gap">
+          {!step && pos >= 0 && order.length > 1 && <span className="pw-nav"><button type="button" className="icon-btn" disabled={!prevId} onClick={() => ctx.openLead(prevId)} title="Önceki kişi (K)" aria-label="Önceki kişi"><Icon name="chevronUp" size={15} /></button><small>{pos + 1}/{order.length}</small><button type="button" className="icon-btn" disabled={!nextId} onClick={() => ctx.openLead(nextId)} title="Sonraki kişi (J)" aria-label="Sonraki kişi"><Icon name="chevronDown" size={15} /></button></span>}
           <MenuButton items={[
             canEdit && { label: "Bilgileri düzenle", icon: "sliders", onClick: () => setEditing(true) },
             lead.next_action_at && { label: "Sonraki aksiyonu ajandaya ekle", icon: "calendar", onClick: addToAgenda },
@@ -206,6 +219,7 @@ export default function LeadPanel({ ctx, lead, onClose, step = null }) {
 export function Timeline({ items, ctx, showSubject = false }) {
   const { settings, meta, people, leads, steps, me, isOwner, actions, canEdit } = ctx;
   const confirm = useConfirm();
+  const [editing, setEditing] = useState(null);
   if (!items.length) return <p className="muted small">Henüz kayıt yok. Görüşme sonucu girdikçe burada birikir.</p>;
   let lastDay = null;
   return (
@@ -231,9 +245,10 @@ export function Timeline({ items, ctx, showSubject = false }) {
                   {step && <button type="button" className="link-btn small" onClick={() => ctx.openStep(step.id)}>{step.title}</button>}
                   <span className="spacer" />
                   <small className="muted">{a.pending ? "eşitlenecek" : new Date(a.occurred_at).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}</small>
+                  {canDelete && !["status", "system"].includes(a.type) && <button type="button" className="icon-btn icon-btn--xs timeline__del" title="Düzenle" aria-label="Kaydı düzenle" onClick={() => setEditing(a.id)}><Icon name="pencil" size={11} /></button>}
                   {canDelete && <button type="button" className="icon-btn icon-btn--xs timeline__del" title="Kaydı sil" onClick={async () => { if (await confirm({ title: "Kaydı sil", message: "Bu iletişim kaydı silinsin mi?", confirmLabel: "Sil", danger: true })) actions.deleteActivity(a); }}><Icon name="trash" size={11} /></button>}
                 </div>
-                {a.note && <p className="selectable">{a.note}</p>}
+                {editing === a.id ? <ActivityEditForm a={a} ctx={ctx} kind={leadKind(leads.find((l) => l.id === a.lead_id))} onClose={() => setEditing(null)} /> : a.note && <p className="selectable">{a.note}</p>}
                 <small className="muted">{a.created_by && people[a.created_by] ? people[a.created_by].name : ""}{a.next_action_at ? ` · sonraki: ${formatWhen(a.next_action_at)}` : ""}</small>
               </div>
             </li>

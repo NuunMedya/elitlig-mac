@@ -6,6 +6,8 @@
 // Not: QR kodu için projede kütüphane yok; el tipi barkod okuyucuların
 // okuyabildiği Code 39 barkodu (etiket no) ve etikete kısa bağlantı basılır.
 
+import { qrEncode, qrPath } from "./studio/qr";
+
 export const STATUS_META = {
   in_stock: { label: "Depoda", color: "#059669", icon: "box" },
   in_use: { label: "Kullanımda", color: "#2563eb", icon: "play" },
@@ -209,14 +211,21 @@ ${first.purpose || first.match_label || first.project_name ? `<div><b>Amaç / et
 <div class="sigs">${sig("İade eden", first.holder_name)}${sig("Teslim alan (depo)", "")}</div></div></body></html>`;
 }
 
-/** Etiket sayfası: sayfa başına çok etiket (A4, 3 sütun × 8 satır ya da 2 × 5). */
-export function labelSheetHtml(items = [], { size = "small", origin = "", org = "Elitlig" } = {}) {
+/** QR: kartın adresi (adres bilinmiyorsa yalnız etiket no). */
+const qrSvg = (tag, origin) => {
+  const qr = qrEncode(origin ? `${String(origin).replace(/\/$/, "")}/ekipman/${encodeURIComponent(tag)}` : tag);
+  return `<svg class="qr" viewBox="0 0 ${qr.size + 2} ${qr.size + 2}" shape-rendering="crispEdges" role="img" aria-label="QR ${esc(tag)}"><path d="${qrPath(qr, 1)}" fill="#111"/></svg>`;
+};
+
+/** Etiket sayfası (code: "qr" | "barcode"): sayfa başına çok etiket (A4, 3 sütun × 8 satır ya da 2 × 5). */
+export function labelSheetHtml(items = [], { size = "small", origin = "", org = "Elitlig", code = "barcode" } = {}) {
   const big = size === "large";
   const host = String(origin || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
   const cells = items.map((i) => {
-    const svg = code39Svg(i.asset_tag, { height: big ? 46 : 30, unit: big ? 1.15 : 0.8 });
-    return `<div class="lb"><div class="lb__org">${esc(org)}</div><div class="lb__tag">${esc(i.asset_tag)}</div><div class="lb__name">${esc(i.name)}</div>
-<div class="lb__code">${svg || ""}</div><div class="lb__foot">${esc([i.serial_no ? `SN ${i.serial_no}` : "", host ? `${host}/ekipman/${i.asset_tag}` : ""].filter(Boolean).join(" · "))}</div></div>`;
+    const qr = code === "qr" ? qrSvg(i.asset_tag, origin) : "";
+    const svg = qr ? "" : code39Svg(i.asset_tag, { height: big ? 46 : 30, unit: big ? 1.15 : 0.8 });
+    return `<div class="lb${qr ? " lb--qr" : ""}">${qr}<div class="lb__org">${esc(org)}</div><div class="lb__tag">${esc(i.asset_tag)}</div><div class="lb__name">${esc(i.name)}</div>
+<div class="lb__code">${svg || ""}</div><div class="lb__foot">${esc([i.serial_no ? `SN ${i.serial_no}` : "", host && !qr ? `${host}/ekipman/${i.asset_tag}` : ""].filter(Boolean).join(" · "))}</div></div>`;
   }).join("");
   return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Ekipman etiketleri</title><style>${PRINT_BASE}
 body{padding:8mm}.sheet{display:grid;grid-template-columns:repeat(${big ? 2 : 3},1fr);gap:4mm}
@@ -224,6 +233,7 @@ body{padding:8mm}.sheet{display:grid;grid-template-columns:repeat(${big ? 2 : 3}
 .lb__org{font-size:${big ? 10 : 8}px;text-transform:uppercase;letter-spacing:.12em;color:#6b7280;font-weight:700}
 .lb__tag{font-size:${big ? 26 : 17}px;font-weight:900;letter-spacing:.04em;line-height:1.1;margin-top:1mm}
 .lb__name{font-size:${big ? 12 : 9.5}px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb--qr{position:relative;padding-right:${big ? "46mm" : "28mm"}}.lb--qr .qr{position:absolute;right:${big ? "4mm" : "2.5mm"};top:50%;transform:translateY(-50%);width:${big ? "40mm" : "24mm"}}.lb--qr .lb__name{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .lb__code{margin-top:auto}.lb__code svg{max-width:100%;height:auto;display:block}.lb__foot{font-size:${big ? 9 : 7.5}px;color:#4b5563;margin-top:1mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @page{size:A4;margin:8mm}</style></head><body><div class="sheet">${cells}</div></body></html>`;
 }

@@ -48,9 +48,9 @@ export const saveReceiptDocx = async (assignments, { giver = "" } = {}) => {
   if (r?.ok && r.path) window.elitlig.files.reveal(r.path);
   return r;
 };
-export const printLabels = async (items, size = "small", pdf = false) => {
+export const printLabels = async (items, size = "small", pdf = false, code = "barcode") => {
   let origin = "";
   try { origin = (await window.elitlig.app.info())?.siteOrigin || ""; } catch { /* yoksay */ }
-  const html = labelSheetHtml(items, { size, origin });
+  const html = labelSheetHtml(items, { size, origin, code });
   return pdf ? window.elitlig.pdf(html, "Ekipman-etiketleri") : window.elitlig.print(html, "Ekipman etiketleri");
 };

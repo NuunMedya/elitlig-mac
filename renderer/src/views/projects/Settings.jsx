@@ -38,12 +38,12 @@ const SaveBar = ({ dirty, onSave, onReset, busy }) => (dirty ? (
 
 function ProjectInfo({ ctx }) {
   const { project, meta, canEdit, actions } = ctx;
-  const pick = () => ({ name: project.name, description: project.description, status: project.status, start_date: project.start_date || "", end_date: project.end_date || "", color: project.color, icon: project.icon, archived: project.archived });
+  const pick = () => ({ name: project.name, description: project.description, status: project.status, start_date: project.start_date || "", end_date: project.end_date || "", color: project.color, icon: project.icon, archived: project.archived, folder: project.folder || "", tags: project.tags || [] });
   const [f, setF] = useState(pick);
   const [busy, setBusy] = useState(false);
   useEffect(() => setF(pick()), [project.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = JSON.stringify(f) !== JSON.stringify(pick());
-  const save = async () => { setBusy(true); await actions.updateProject({ ...f, start_date: f.start_date || null, end_date: f.end_date || null }); setBusy(false); };
+  const save = async () => { setBusy(true); await actions.updateProject({ ...f, start_date: f.start_date || null, end_date: f.end_date || null, folder: f.folder.trim() || null }); setBusy(false); };
   return (
     <section className="card">
       <header className="card__head"><h2 className="card__title"><Icon name="layers" /> Proje bilgileri</h2></header>
@@ -54,6 +54,8 @@ function ProjectInfo({ ctx }) {
         <Field label="Arşiv"><label className="toggle"><input type="checkbox" checked={f.archived} disabled={!canEdit} onChange={(e) => setF({ ...f, archived: e.target.checked })} /> Projeyi arşivle</label></Field>
         <Field label="Başlangıç"><input type="date" value={f.start_date} disabled={!canEdit} onChange={(e) => setF({ ...f, start_date: e.target.value })} /></Field>
         <Field label="Bitiş"><input type="date" value={f.end_date} disabled={!canEdit} min={f.start_date || undefined} onChange={(e) => setF({ ...f, end_date: e.target.value })} /></Field>
+        <Field label="Klasör"><input value={f.folder} disabled={!canEdit} maxLength={60} onChange={(e) => setF({ ...f, folder: e.target.value })} placeholder="örn. 2027 turnuvaları" /></Field>
+        <Field label="Etiketler"><TagEditor value={f.tags} disabled={!canEdit} onChange={(tags) => setF({ ...f, tags })} /></Field>
         <Field label="Renk" className="span2"><div className="color-dots color-dots--lg">{PROJECT_COLORS.map((c) => <button key={c} type="button" disabled={!canEdit} className={f.color === c ? "is-on" : ""} style={{ background: c }} onClick={() => setF({ ...f, color: c })} aria-label={c} />)}</div></Field>
         <Field label="Simge" className="span2"><div className="icon-pick">{PROJECT_ICONS.map((ic) => <button key={ic} type="button" disabled={!canEdit} className={f.icon === ic ? "is-on" : ""} style={{ "--pc": f.color }} onClick={() => setF({ ...f, icon: ic })} aria-label={ic}><Icon name={ic} size={15} /></button>)}</div></Field>
       </div>

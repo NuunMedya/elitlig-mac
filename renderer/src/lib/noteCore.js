@@ -10,19 +10,52 @@ const LOCALE = "tr-TR";
 export const lowerTr = (value) => String(value || "").toLocaleLowerCase(LOCALE);
 const pad = (n) => String(n).padStart(2, "0");
 
+/* ---------------------------------- son tarih --------------------------------- */
+
+/** "2026-05-10 14:30" -> Date (yerel; saatsizse gün sonu). Geçersizse null. */
+export function dueDate(value = "") {
+  const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), m[4] ? Number(m[4]) : 23, m[5] ? Number(m[5]) : 59);
+  return d.getDate() === Number(m[3]) ? d : null;
+}
+export const dueKey = (date, withTime = false) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}${withTime ? ` ${pad(date.getHours())}:${pad(date.getMinutes())}` : ""}`;
+/** Okunur kısa son tarih: "Bugün", "Yarın 14:30", "10 May". */
+export function dueLabel(value = "", now = new Date()) {
+  const d = dueDate(value);
+  if (!d) return String(value);
+  const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  const day = days === 0 ? "Bugün" : days === 1 ? "Yarın" : days === -1 ? "Dün" : d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+  return String(value).length > 10 ? `${day} ${String(value).slice(11)}` : day;
+}
+/** overdue | today | soon | "" */
+export function dueTone(value, now = new Date()) {
+  const d = dueDate(value);
+  if (!d) return "";
+  if (d < now) return "overdue";
+  if (dueKey(d) === dueKey(now)) return "today";
+  return d - now < 3 * 86400000 ? "soon" : "";
+}
+const DUE_RE = /(?:^|\s)@(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)(?!\d)/;
+
 /* ------------------------------- satır içi biçim ------------------------------ */
 
 // Sıra önemli: kod önce (içi ayrıştırılmaz), sonra bağlantılar, sonra vurgular.
-const INLINE_RE = /(`[^`\n]+`)|(\[\[[^\]\n]{1,200}\]\])|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:|tel:)[^)\s]+\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\n]+\*|_[^_\n]+_)|((?:https?:\/\/)[^\s<>()]+[^\s<>().,;:!?'"])/g;
+// Görsel: ![açıklama](https://…). Son tarih: @2026-05-10 ya da @2026-05-10 14:30.
+const INLINE_RE = /(!\[[^\]\n]*\]\(https?:\/\/[^)\s]+\))|(@\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?(?!\d))|(`[^`\n]+`)|(\[\[[^\]\n]{1,200}\]\])|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:|tel:)[^)\s]+\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\n]+\*|_[^_\n]+_)|((?:https?:\/\/)[^\s<>()]+[^\s<>().,;:!?'"])/gu;
 
-/** Satır içi biçimi parçalara ayırır: text, code, bold, italic, strike, link, wiki. */
+/** Satır içi biçimi parçalara ayırır: text, code, bold, italic, strike, link, wiki, image, due. */
 export function parseInline(input = "") {
   const out = [];
   const src = String(input);
   let last = 0;
-  src.replace(INLINE_RE, (match, code, wiki, link, bold, strike, italic, url, offset) => {
+  src.replace(INLINE_RE, (match, image, due, code, wiki, link, bold, strike, italic, url, offset) => {
     if (offset > last) out.push({ type: "text", text: src.slice(last, offset) });
-    if (code) out.push({ type: "code", text: code.slice(1, -1) });
+    if (image) {
+      const m = image.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+      out.push({ type: "image", src: m[2], text: m[1] });
+    } else if (due) out.push({ type: "due", value: due.slice(1), text: dueLabel(due.slice(1)) });
+    else if (code) out.push({ type: "code", text: code.slice(1, -1) });
     else if (wiki) {
       const inner = wiki.slice(2, -2);
       const [title, alias] = inner.split("|");
@@ -152,6 +185,37 @@ export function toggleTaskLine(md = "", lineIndex) {
   lines[lineIndex] = lines[lineIndex].replace(/\[([ xX])\]/, m[2] === " " ? "[x]" : "[ ]");
   return lines.join("\n");
 }
+
+/** n. satırdaki yapılacak maddesi: { text (tarihsiz düz metin), done, due } ya da null. */
+export function taskAt(md = "", lineIndex) {
+  const m = String(md || "").split("\n")[lineIndex]?.match(TASK_RE);
+  if (!m) return null;
+  return { text: plainText(m[3].replace(DUE_RE, " ")).trim(), done: m[2] !== " ", due: m[3].match(DUE_RE)?.[1] || null };
+}
+
+/** Maddeye son tarih yazar; değer boşsa kaldırır. */
+export function setTaskDue(md = "", lineIndex, value) {
+  const lines = String(md || "").split("\n");
+  if (!lines[lineIndex]?.match(TASK_RE)) return md;
+  lines[lineIndex] = lines[lineIndex].replace(DUE_RE, "").trimEnd() + (value ? ` @${value}` : "");
+  return lines.join("\n");
+}
+
+/** Son tarihi olan açık maddeler, yakın olan önce: [{ line, text, due }]. */
+export const datedTasks = (md = "") => String(md || "").split("\n")
+  .map((_, line) => ({ line, ...(taskAt(md, line) || {}) }))
+  .filter((t) => t.due && !t.done)
+  .sort((a, b) => a.due.localeCompare(b.due));
+
+/** İçindekiler: [{ level, text, line }] (en üst düzey 1 sayılır). */
+export function headingsOf(md = "") {
+  const all = parseBlocks(md).filter((b) => b.type === "heading").map((b) => ({ level: b.level, text: plainText(b.text), line: b.line })).filter((h) => h.text);
+  const top = Math.min(6, ...all.map((h) => h.level));
+  return all.map((h) => ({ ...h, level: h.level - top + 1 }));
+}
+/** Satırın metindeki başlangıç konumu. */
+export const lineOffset = (md = "", line = 0) => String(md || "").split("\n").slice(0, line).reduce((n, l) => n + l.length + 1, 0);
+export const lineAt = (md = "", caret = 0) => String(md || "").slice(0, caret).split("\n").length - 1;
 
 /** Görevler: metindeki `- [ ]` satırları + liste notunun maddeleri. */
 export function taskStats(note = {}) {
@@ -291,6 +355,8 @@ export const SLASH_COMMANDS = [
   { key: "divider", label: "Ayraç", hint: "Yatay çizgi", icon: "minus", keywords: "ayrac ayraç cizgi çizgi divider hr", text: () => "---\n" },
   { key: "date", label: "Bugünün tarihi", hint: "Ör. 10 Kasım 2026 Salı", icon: "calendar", keywords: "tarih bugun bugün date", text: (now = new Date()) => todayLong(now) },
   { key: "time", label: "Şu anki saat", hint: "Ör. 14:05", icon: "clock", keywords: "saat time", text: (now = new Date()) => `${pad(now.getHours())}:${pad(now.getMinutes())}` },
+  { key: "due", label: "Son tarih", hint: "Maddeye tarih ekler: @2026-05-10", icon: "calendar", keywords: "son tarih termin due vade", text: (now = new Date()) => `@${dueKey(new Date(now.getTime() + 86400000))}` },
+  { key: "image", label: "Görsel", hint: "Dosya seç ya da doğrudan yapıştır", icon: "image", keywords: "gorsel görsel resim fotograf fotoğraf image", action: "image", text: () => "" },
   { key: "link", label: "Not bağlantısı", hint: "[[Not adı]]", icon: "link", keywords: "baglanti bağlantı link not wiki", text: () => "[[]]", caret: 2 },
 ];
 
@@ -396,15 +462,82 @@ export const matchesQuery = (note, query = "") => {
   return lowerTr(`${noteText(note)} ${(note.tags || []).join(" ")}`).includes(q);
 };
 
-const terms = (query) => lowerTr(query).split(/\s+/).map((t) => t.replace(/^#/, "")).filter(Boolean);
+/** Aksansız anahtar: "önce" / "once" aynı sayılır. */
+const foldKey = (v) => lowerTr(v).replace(/[ıİ]/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c");
+const OPERATOR_RE = /(^|\s)(etiket|defter|tarih|önce|once|sonra|var):(?:"([^"]*)"|(\S+))/giu;
+
+/** "2026", "2026-05", "2026-05-10", "10.05.2026", "bugün", "dün", "bu-hafta", "bu-ay", "7g" -> [başlangıç, bitiş) */
+export function dateSpan(value, now = new Date()) {
+  const v = foldKey(value);
+  const day = (y, m, d) => new Date(y, m, d);
+  const [y, m, d] = [now.getFullYear(), now.getMonth(), now.getDate()];
+  if (v === "bugun") return [day(y, m, d), day(y, m, d + 1)];
+  if (v === "dun") return [day(y, m, d - 1), day(y, m, d)];
+  if (v === "bu-hafta") { const back = (now.getDay() + 6) % 7; return [day(y, m, d - back), day(y, m, d - back + 7)]; }
+  if (v === "bu-ay") return [day(y, m, 1), day(y, m + 1, 1)];
+  let g = v.match(/^(\d{1,3})g$/);
+  if (g) return [day(y, m, d - Number(g[1]) + 1), day(y, m, d + 1)];
+  g = v.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (g) return [day(+g[3], g[2] - 1, +g[1]), day(+g[3], g[2] - 1, +g[1] + 1)];
+  g = v.match(/^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/);
+  if (!g) return null;
+  if (g[3]) return [day(+g[1], g[2] - 1, +g[3]), day(+g[1], g[2] - 1, +g[3] + 1)];
+  if (g[2]) return [day(+g[1], g[2] - 1, 1), day(+g[1], +g[2], 1)];
+  return [day(+g[1], 0, 1), day(+g[1] + 1, 0, 1)];
+}
+
+/**
+ * Gelişmiş arama: etiket:saha defter:"Lig 2026" tarih:bu-ay önce:2026-05-01
+ * sonra:2026-01-01 var:görev|çizim|hatırlatma|görsel + serbest metin.
+ */
+export function parseSearch(query = "", now = new Date()) {
+  const out = { text: "", tags: [], notebooks: [], from: null, to: null, has: [] };
+  out.text = String(query || "").replace(OPERATOR_RE, (_, lead, op, quoted, bare) => {
+    const value = (quoted ?? bare).trim();
+    const key = foldKey(op);
+    if (key === "etiket") out.tags.push(lowerTr(value).replace(/^#/, ""));
+    else if (key === "defter") out.notebooks.push(foldKey(value));
+    else if (key === "var") out.has.push(foldKey(value));
+    else {
+      const span = dateSpan(value, now);
+      if (span && key === "tarih") [out.from, out.to] = span;
+      else if (span && key === "once") [out.to] = span;
+      else if (span) [, out.from] = span;
+    }
+    return lead;
+  }).replace(/\s+/g, " ").trim();
+  return out;
+}
+
+const HAS = {
+  gorev: (n) => taskStats(n).open > 0,
+  hatirlatma: (n) => Boolean(n.remind_at),
+  gorsel: (n) => /!\[[^\]]*\]\(https?:/.test(n.body || ""),
+  cizim: (n, { drawings }) => Boolean(drawings?.has?.(Number(n.id))),
+};
+function matchesOperators(note, s, context) {
+  const tags = (note.tags || []).map(lowerTr);
+  if (!s.tags.every((t) => tags.some((x) => x === t || x.startsWith(t)))) return false;
+  if (s.notebooks.length) {
+    const path = foldKey(notebookPath(context.notebooks || [], note.notebook_id));
+    if (!s.notebooks.every((nb) => path.includes(nb))) return false;
+  }
+  const at = new Date(note.updatedAt || 0);
+  if ((s.from && at < s.from) || (s.to && at >= s.to)) return false;
+  return s.has.every((k) => (HAS[k] ? HAS[k](note, context) : true));
+}
+
+const terms = (query) => lowerTr(parseSearch(query).text).split(/\s+/).map((t) => t.replace(/^#/, "")).filter(Boolean);
 
 /**
  * Tam metin arama: tüm kelimeler geçmeli (sıra önemsiz). Başlıkta geçen,
  * etiketle eşleşen ve yeni düzenlenen not öne çıkar. Her sonuçta vurgulu
  * önizleme satırı (snippet) döner.
  */
-export function searchNotes(notes = [], query = "") {
+export function searchNotes(allNotes = [], query = "", context = {}) {
   const words = terms(query);
+  const operators = parseSearch(query);
+  const notes = allNotes.filter((note) => matchesOperators(note, operators, context));
   if (!words.length) return notes.map((note) => ({ note, score: 0, snippet: null }));
   const out = [];
   for (const note of notes) {
@@ -551,6 +684,26 @@ export function notebookPath(notebooks = [], id) {
   return parts.join(" › ");
 }
 
+/** Defteri kardeşleri arasında yukarı / aşağı taşır: değişen { id, sort_order } listesi. */
+export function moveNotebook(notebooks = [], id, step) {
+  const nb = notebooks.find((x) => Number(x.id) === Number(id));
+  if (!nb) return [];
+  const siblings = notebookTree(notebooks).filter((x) => Number(x.parent_id || 0) === Number(nb.parent_id || 0));
+  const at = siblings.findIndex((x) => Number(x.id) === Number(id));
+  const to = at + step;
+  if (to < 0 || to >= siblings.length) return [];
+  [siblings[at], siblings[to]] = [siblings[to], siblings[at]];
+  return siblings.map((x, i) => ({ id: x.id, sort_order: i })).filter((x) => (notebooks.find((n) => n.id === x.id).sort_order || 0) !== x.sort_order);
+}
+
+/** Pano sütunları: her defter bir sütun, defteri olmayanlar başta: [{ id, name, color, emoji, notes }]. */
+export function boardColumns(notes = [], notebooks = []) {
+  const cols = [{ id: null, name: "Deftersiz", notes: [] }, ...notebookTree(notebooks).map((nb) => ({ id: Number(nb.id), name: notebookPath(notebooks, nb.id), color: nb.color, emoji: nb.emoji, notes: [] }))];
+  const byId = new Map(cols.map((c) => [c.id, c]));
+  notes.forEach((n) => (byId.get(n.notebook_id == null ? null : Number(n.notebook_id)) || cols[0]).notes.push(n));
+  return cols;
+}
+
 /* --------------------------------- şablonlar -------------------------------- */
 
 const dateLabel = (now) => now.toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
@@ -575,6 +728,34 @@ export const TEMPLATES = [
       tags: ["maç"],
       body: "**Maç:** Ev sahibi – Deplasman\n**Saha:** \n**Hakem:** \n\n## Skor\n| Takım | İlk yarı | Maç sonu |\n| --- | --- | --- |\n| Ev sahibi |  |  |\n| Deplasman |  |  |\n\n## Goller\n- \n\n## Kartlar\n- \n\n## Öne çıkanlar\n- \n\n## Saha ve organizasyon notları\n\n\n## Yapılacaklar\n- [ ] Maç sonucunu sisteme gir\n- [ ] Fotoğrafları paylaş\n",
     }),
+  },
+  {
+    key: "call", label: "Görüşme notu", emoji: "📞", description: "Kiminle, ne konuşuldu, sonraki adım.",
+    build: (now) => ({
+      title: `Görüşme — ${dateLabel(now)}`,
+      tags: ["görüşme"],
+      body: "**Kişi:** \n**Kurum:** \n**Telefon:** \n\n## Konuşulanlar\n- \n\n## İstekleri / çekinceleri\n- \n\n## Sonraki adım\n- [ ] \n",
+    }),
+  },
+  {
+    key: "matchday", label: "Maç günü kontrol listesi", emoji: "✅", description: "Saha, ekip, yayın ve maç sonu adımları.",
+    build: (now) => ({
+      title: `Maç günü — ${dateLabel(now)}`,
+      tags: ["maç"],
+      body: "**Saha:** \n**Başlama:** \n**Sorumlu:** \n\n## Maçtan önce\n- [ ] Saha ve soyunma odası kontrolü\n- [ ] Hakem ve gözlemci geldi\n- [ ] Kadrolar alındı\n- [ ] Yayın testi yapıldı\n- [ ] Top, yelek ve sağlık çantası hazır\n\n## Maç sırasında\n- \n\n## Maçtan sonra\n- [ ] Skor ve kartlar girildi\n- [ ] Ekipman sayıldı\n- [ ] Fotoğraf ve video gönderildi\n",
+    }),
+  },
+  {
+    key: "week", label: "Haftalık plan", emoji: "📋", description: "Haftanın hedefleri ve gün gün işler.",
+    build: (now) => {
+      const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+      const days = [0, 1, 2, 3, 4, 5, 6].map((i) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i));
+      return {
+        title: `Hafta — ${dateLabel(monday)}`,
+        tags: ["plan"],
+        body: `## Haftanın hedefleri\n- [ ] \n\n${days.map((d) => `## ${d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })}\n- [ ] `).join("\n\n")}\n\n## Değerlendirme\n`,
+      };
+    },
   },
   {
     key: "site", label: "Saha keşif notu", emoji: "🏟️", description: "Saha bilgileri, olanaklar, fiyat ve iletişim.",
@@ -608,6 +789,9 @@ export function fromTemplate(key, now = new Date()) {
   const built = tpl.build(now);
   return { kind: "text", title: built.title || "", body: built.body || "", tags: built.tags || [], emoji: tpl.emoji || null, checklist: [] };
 }
+
+/** Bugünün günlük notu (varsa): günlük şablonunun başlığıyla aynı ad. */
+export const findDaily = (notes = [], now = new Date()) => findByTitle(notes.filter((n) => (n.access || "owner") === "owner"), fromTemplate("daily", now).title);
 
 /* -------------------------------- dışa aktarma ------------------------------- */
 

@@ -616,3 +616,24 @@ button.pl-row__name:hover { color: var(--tool-text); text-decoration: underline;
 .pl-wboard__day .menu-btn, .pl-wboard__day .icon-btn { flex: none; }
 .pl-regcity { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .pl-teamrows.is-new .pl-teamrow { grid-template-columns: minmax(260px, 1.3fr) minmax(220px, 1.1fr) minmax(160px, 0.9fr) minmax(150px, 0.8fr) auto; }
+
+/* Özet şeridi: sayı + kısa ad. */
+.pl-desk .pl-kpis { display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.pl-desk .pl-kpi { display: inline-flex; gap: 7px; padding: 5px 10px; border: 0; border-radius: 9px; background: none; box-shadow: none; align-items: baseline; }
+.pl-desk .pl-kpi::before, .pl-desk .pl-kpi__icon, .pl-desk .pl-kpi__text small { display: none; }
+.pl-desk .pl-kpi:hover { transform: none; background: var(--tool-soft, var(--surface-2)); box-shadow: none; }
+.pl-desk .pl-kpi > strong { font-size: 15px; font-weight: 700; }
+.pl-desk .pl-kpi__text b { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.pl-listmode { align-self: flex-start; justify-self: start; margin-bottom: 10px; }
+.pl-owner { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.pl-desk .pl-nav__search { width: 200px; min-width: 140px; flex: 0 1 200px; }
+/* Haftanın özeti: renkli kutular yerine tek satır sayı. */
+.pl-desk .pl-weeksum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 26px; }
+.pl-desk .pl-weeksum > div { display: inline-flex; align-items: baseline; gap: 7px; padding: 0; border: 0; background: none; box-shadow: none; min-width: 0; }
+.pl-desk .pl-weeksum > div > svg, .pl-desk .pl-weeksum .pl-occ { display: none; }
+.pl-desk .pl-weeksum strong { font-size: 16px; }
+.pl-desk .pl-weeksum small { font-size: 12.5px; }
+.pl-desk .pl-weeksum__occ { flex-direction: row-reverse; }
+.pl-desk .pl-nav__search > * { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.pl-desk .pl-nav__search input { width: 100%; min-width: 0; box-sizing: border-box; text-overflow: ellipsis; }
+.pl-desk .pl-nav__search .search-box { min-width: 0; box-sizing: border-box; }

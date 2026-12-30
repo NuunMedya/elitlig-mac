@@ -51,6 +51,7 @@ export function useRun() {
 export function useProject(id, me) {
   const res = useResource(`${BASE}/${id}`);
   const run = useRun();
+  const toast = useToast();
   const { setData, reload } = res;
   const base = `${BASE}/${id}`;
   const quiet = useCallback(() => reload({ quiet: true }), [reload]);
@@ -79,8 +80,17 @@ export function useProject(id, me) {
       const r = await patch(`${base}/steps/${step.id}`, changes);
       if (!run(r)) { quiet(); return null; }
       if (r.data?.item) swap("steps", r.data.item);
+      // Tekrar eden adım tamamlanınca sıradaki açılır.
+      if (r.data?.next_step) { push("steps", r.data.next_step); toast(`Sıradaki açıldı: ${r.data.next_step.title}${r.data.next_step.due_date ? ` · ${new Date(`${r.data.next_step.due_date}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })}` : ""}`, { tone: "success" }); }
       if (changes.status && changes.status !== step.status && !r.queued) quiet();
       return r.data?.item || { ...step, ...changes };
+    },
+    /** Seçili adımlar: { ids, changes } ya da { ids, remove: true } */
+    async batchSteps(body, okMessage) {
+      const r = await request({ method: "POST", path: `${base}/steps/batch`, body, queue: false });
+      if (!run(r, okMessage?.(r.data))) return null;
+      quiet();
+      return r.data;
     },
     async deleteStep(step) {
       drop("steps", step.id);
@@ -125,6 +135,19 @@ export function useProject(id, me) {
       if (r.data?.item) swap("leads", r.data.item);
       if (changes.stage && changes.stage !== lead.stage && !r.queued) quiet();
       return r.data?.item || { ...lead, ...changes };
+    },
+    /** Seçili kişiler: { ids, changes } ya da { ids, remove: true } */
+    async batchLeads(body, okMessage) {
+      const r = await request({ method: "POST", path: `${base}/leads/batch`, body, queue: false });
+      if (!run(r, okMessage?.(r.data))) return null;
+      quiet();
+      return r.data;
+    },
+    async mergeLeads(keepId, ids) {
+      const r = await request({ method: "POST", path: `${base}/leads/${keepId}/merge`, body: { ids }, queue: false });
+      if (!run(r, `${ids.length + 1} kayıt birleştirildi: ${r.data?.item?.name || ""}`)) return null;
+      quiet();
+      return r.data;
     },
     async deleteLead(lead) {
       drop("leads", lead.id);
@@ -177,7 +200,17 @@ export function useProject(id, me) {
     },
     async deleteActivity(a) {
       drop("activities", a.id);
-      if (!run(await del(`${base}/activities/${a.id}`))) quiet();
+      const r = await del(`${base}/activities/${a.id}`);
+      if (!run(r)) { quiet(); return false; }
+      if (r.data?.lead) swap("leads", r.data.lead);
+      return true;
+    },
+    async updateActivity(a, changes) {
+      const r = await request({ method: "PATCH", path: `${base}/activities/${a.id}`, body: changes, queue: false });
+      if (!run(r, "Kayıt güncellendi.")) return null;
+      swap("activities", r.data.item);
+      if (r.data.lead) swap("leads", r.data.lead);
+      return r.data.item;
     },
     /* sorular */
     async createQuestion(body) {
@@ -214,7 +247,7 @@ export function useProject(id, me) {
       if (!run(await del(`${BASE}/portfolio/${entry.id}`), "Portföyden çıkarıldı.")) quiet();
       else quiet();
     },
-  }), [base, id, me, push, quiet, run, setData, swap, drop]);
+  }), [base, id, me, push, quiet, run, setData, swap, drop, toast]);
 
   return { ...res, actions };
 }

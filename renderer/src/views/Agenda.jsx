@@ -1,20 +1,20 @@
-// Ajanda: ay / hafta / gün / liste görünümü. Etkinlikler sürüklenerek başka
-// güne taşınır; son tarihli görevler de takvimde görünür. Mac Takvim'ine .ics
+// Ajanda: ay / hafta / gün / yıl / liste görünümü. Etkinlikler sürüklenerek taşınır ve
+// uzatılır; tek satırla ya da boş yere tıklayarak eklenir, tekrarlananda kapsam sorulur; son tarihli görevler de takvimde görünür. Mac Takvim'ine .ics
 // olarak aktarılabilir. Hatırlatmalar uygulama kapalıyken de bildirim olur.
 // Projelerdeki tarihler (adımlar, son tarihler, proje başlangıç/bitiş, soru
 // son tarihleri, görüşme takipleri) proje rengiyle, şerit ve simgeyle görünür;
 // tıklayınca projeye gider. "Projeler" düğmesiyle açılıp kapanır.
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Empty, ErrorNote, Field, Icon, Modal, OfflineNote, Segmented, ViewHeader, useConfirm, useResult } from "../components/ui";
-import { del, patch, post, tempId, useCommand, useResource } from "../api";
+import { Empty, ErrorNote, Field, Icon, Modal, OfflineNote, Segmented, ViewHeader, useConfirm, useResult, useToast } from "../components/ui";
+import { del, get, patch, post, tempId, useCommand, useDebounced, useResource } from "../api";
 import ExportButton from "../components/ExportButton";
 import { agendaReport } from "../lib/export/reports";
 import {
-  CATEGORIES, RECURRENCES, REMINDERS, WEEKDAYS, categoryOf, colorOf, eventPayload, itemsOnDay,
-  monthGrid, rangeFor, sameDay, shiftCursor, startOfDay, timeBox, titleFor, weekDays,
+  CATEGORIES, RECURRENCES, REMINDERS, WEEKDAYS, addDays, buildIcs, categoryOf, colorOf, eventPayload, findConflicts, isRecurring, itemsOnDay,
+  monthGrid, movedToDay, rangeFor, sameDay, seriesTimes, shiftCursor, startOfDay, titleFor, weekDays,
 } from "../lib/agendaUtils";
+import { ContactPicker, IcsImport, MiniMonth, QuickLine, QuickPop, ScopeDialog, TimeGrid, YearView } from "./agenda/parts";
 import { formatTime, isoDay, localInput, formatDate } from "../lib/helpers";
-import { toIcs } from "../lib/ics";
 import { bandsOnDay, isProjectItem, periodBands, projectKindOf, projectLegend, projectRoute, projectSubtitle, spanPart, visibleProjectItems } from "../lib/projectAgenda";
 import "./projects/timeline/timeline.css";
 import "./agendaProjects.css";
@@ -22,7 +22,6 @@ import "./agendaProjects.css";
 const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const writeJson = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* yoksay */ } };
 
-const HOUR_PX = 44;
 
 export default function Agenda({ arg, argSeq, go }) {
   const [view, setView] = useState(() => localStorage.getItem("agenda:view") || "month");
@@ -34,8 +33,23 @@ export default function Agenda({ arg, argSeq, go }) {
   const setShowProjects = (v) => { setShowProjectsState(v); writeJson("agenda:projects", v); };
   const toggleProject = (id) => setHiddenProjectsState((cur) => { const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; writeJson("agenda:hiddenProjects", next); return next; });
   const result = useResult();
+  const toast = useToast();
+  const [slot, setSlot] = useState(null); // hızlı ekleme kutusu
+  const [scopeAsk, setScopeAsk] = useState(null); // { item, payload | null (sil) }
+  const [icsFile, setIcsFile] = useState(null);
+  const [query, setQuery] = useState("");
+  const [hidden, setHiddenState] = useState(() => readJson("agenda:hidden", []));
+  const toggleCategory = (key) => setHiddenState((cur) => { const next = cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key]; writeJson("agenda:hidden", next); return next; });
+  const icsRef = useRef(null);
+  const searchRef = useRef(null);
+  const q = useDebounced(query.trim(), 250);
+  const found = useResource("/api/tools/search", { q, type: "event", limit: 50 }, { enabled: q.length > 1 });
   // Ajanda açıkken paletten "Yeni etkinlik" seçilince.
-  useEffect(() => { if (arg === "new") setEditing({ draft: {} }); }, [arg, argSeq]);
+  useEffect(() => {
+    if (arg === "new") setEditing({ draft: {} });
+    // Aramadan gelen etkinlik: o güne gidilir.
+    else if (arg?.date && !Number.isNaN(Date.parse(arg.date))) { setCursor(new Date(arg.date)); setView("day"); }
+  }, [arg, argSeq]);
   const range = useMemo(() => rangeFor(view, cursor), [view, cursor]);
   const data = useResource("/api/tools/events", { from: range.from.toISOString(), to: range.to.toISOString(), todos: showTodos ? undefined : "0" });
 
@@ -44,13 +58,14 @@ export default function Agenda({ arg, argSeq, go }) {
   const bands = useMemo(() => periodBands(data.data?.project_periods || [], { show: showProjects, hidden: hiddenProjects }), [data.data, showProjects, hiddenProjects]);
   const openBand = (period) => go("projects", { id: Number(period.project?.id ?? period.project_id), tab: "timeline" });
   const items = useMemo(() => [
-    ...(data.data?.items || []),
+    ...(data.data?.items || []).filter((x) => !hidden.includes(x.category)),
     ...(showTodos ? data.data?.todos || [] : []),
     ...visibleProjectItems(data.data?.projects || [], { show: showProjects, hidden: hiddenProjects }),
-  ], [data.data, showTodos, showProjects, hiddenProjects]);
+  ], [data.data, showTodos, showProjects, hiddenProjects, hidden]);
   const today = new Date();
 
   const changeView = (v) => { setView(v); try { localStorage.setItem("agenda:view", v); } catch { /* yoksay */ } };
+  useCommand("find", () => searchRef.current?.focus());
   useCommand("new", () => setEditing({ draft: {} }));
   useCommand("export", () => exportIcs());
 
@@ -60,21 +75,39 @@ export default function Agenda({ arg, argSeq, go }) {
     setEditing({ item });
   };
 
-  // Sürükle-bırak: tekrarlanmayan etkinliği başka güne taşır (saat korunur).
-  const moveTo = async (item, day) => {
-    if (item.source !== "event" || item.recurrence !== "none") return;
-    const start = new Date(item.start_at);
-    const delta = startOfDay(day) - startOfDay(start);
-    if (!delta) return;
-    const body = { start_at: new Date(start.getTime() + delta).toISOString(), end_at: item.end_at ? new Date(new Date(item.end_at).getTime() + delta).toISOString() : null };
-    data.setData((d) => ({ ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, ...body, occurrence_start: body.start_at, occurrence_end: body.end_at } : x)) }));
-    if (!result(await patch(`/api/tools/events/${item.id}`, body), "Etkinlik taşındı.")) data.reload({ quiet: true });
+  // Sürükleme sonucu: tekrarlanmıyorsa hemen kaydedilir, tekrarlanıyorsa kapsam sorulur.
+  const changeTimes = async (item, times) => {
+    if (item.source !== "event" || (times.start_at === item.occurrence_start && times.end_at === (item.occurrence_end || null))) return;
+    if (isRecurring(item)) { setScopeAsk({ item, payload: times }); return; }
+    data.setData((d) => ({ ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, ...times, occurrence_start: times.start_at, occurrence_end: times.end_at } : x)) }));
+    if (!result(await patch(`/api/tools/events/${item.id}`, times), "Etkinlik taşındı.")) data.reload({ quiet: true });
   };
+  const applyScope = async (scope) => {
+    const { item, payload } = scopeAsk;
+    setScopeAsk(null);
+    const url = `/api/tools/events/${item.id}`;
+    const res = scope === "all"
+      ? payload ? await patch(url, { ...payload, ...seriesTimes(item, payload) }) : await del(url)
+      : await post(`${url}/detach`, { occurrence_start: item.occurrence_start, scope, ...(payload ? { item: payload } : {}) });
+    if (result(res, payload ? "Etkinlik güncellendi." : "Etkinlik silindi.")) setEditing(null);
+    data.reload({ quiet: true });
+  };
+  const quickSave = async (body) => {
+    const res = await post("/api/tools/events", body, { tempId: tempId() });
+    if (!res.ok) return res.error?.message || "Etkinlik eklenemedi.";
+    setSlot(null);
+    const day = startOfDay(new Date(body.start_at));
+    if (day < range.from || day > range.to) setCursor(day);
+    toast(`Eklendi: ${body.title}, ${formatDate(body.start_at, { day: "numeric", month: "long" })}${body.all_day ? "" : ` ${formatTime(body.start_at)}`}`, { tone: "success" });
+    data.reload({ quiet: true });
+    return "";
+  };
+  const openQuick = (quick) => { setSlot(null); setEditing({ draft: { quick } }); };
 
   const exportIcs = async () => {
     const events = (data.data?.items || []).filter((x) => x.source === "event");
     if (!events.length) return;
-    const res = await window.elitlig.files.save(`Elitlig-Ajanda-${isoDay(range.from)}.ics`, toIcs(events), [{ name: "Takvim", extensions: ["ics"] }]);
+    const res = await window.elitlig.files.save(`Elitlig-Ajanda-${isoDay(range.from)}.ics`, buildIcs(events), [{ name: "Takvim", extensions: ["ics"] }]);
     if (res.ok) window.elitlig.files.reveal(res.path);
   };
 
@@ -86,15 +119,15 @@ export default function Agenda({ arg, argSeq, go }) {
           <button type="button" className="btn btn--sm" onClick={() => setCursor(new Date())}>Bugün</button>
           <button type="button" className="icon-btn" onClick={() => setCursor(shiftCursor(view, cursor, 1))} aria-label="Sonraki"><Icon name="chevronRight" /></button>
         </div>
-        <Segmented value={view} onChange={changeView} size="sm" options={[{ value: "month", label: "Ay" }, { value: "week", label: "Hafta" }, { value: "day", label: "Gün" }, { value: "list", label: "Liste" }]} />
+        <Segmented value={view} onChange={changeView} size="sm" options={[{ value: "month", label: "Ay" }, { value: "week", label: "Hafta" }, { value: "day", label: "Gün" }, { value: "year", label: "Yıl" }, { value: "list", label: "Liste" }]} />
         <label className="toggle"><input type="checkbox" checked={showTodos} onChange={(e) => setShowTodos(e.target.checked)} /> Görevler</label>
         <button type="button" className={`ag-projtoggle ${showProjects ? "is-on" : ""}`} aria-pressed={showProjects} onClick={() => setShowProjects(!showProjects)} title="Projelerdeki tarihleri göster / gizle">
           <Icon name="layers" size={13} /> Projeler{(data.data?.projects || []).length > 0 && <b>{data.data.projects.length}</b>}
         </button>
         <button type="button" className="btn btn--sm" title="Projeleri dönemleriyle zaman çizelgesinde planlayın" onClick={() => go("projects", { section: "timeline" })}><Icon name="calendar" size={13} /> Proje takvimi</button>
-        <ExportButton id="agenda" title="Ajanda" text="" extraItems={[{ label: "Takvim dosyası (.ics)", icon: "calendar", onClick: exportIcs }]}
-          report={() => agendaReport(items, { title: `Ajanda — ${titleFor(view, cursor)}`, filters: [{ month: "Ay", week: "Hafta", day: "Gün", list: "Liste" }[view] + " görünümü", showTodos ? "görevler dahil" : "", showProjects ? "proje tarihleri dahil" : ""].filter(Boolean), groupBy: view === "day" ? "" : "day" })} />
-        <button type="button" className="icon-btn" title="Mac Takvim'ine aktar (.ics)" onClick={exportIcs}><Icon name="download" /></button>
+        <ExportButton id="agenda" title="Ajanda" text="" extraItems={[{ label: "Takvim dosyası (.ics)", icon: "calendar", onClick: exportIcs }, { label: "Takvim dosyası al…", icon: "upload", onClick: () => icsRef.current?.click() }]}
+          report={() => agendaReport(items, { title: `Ajanda — ${titleFor(view, cursor)}`, filters: [{ month: "Ay", week: "Hafta", day: "Gün", list: "Liste", year: "Yıl" }[view] + " görünümü", showTodos ? "görevler dahil" : "", showProjects ? "proje tarihleri dahil" : ""].filter(Boolean), groupBy: view === "day" ? "" : "day" })} />
+        <button type="button" className="icon-btn" title="Takvim dosyası al (.ics)" aria-label="Takvim dosyası al" onClick={() => icsRef.current?.click()}><Icon name="upload" /></button>
         <button type="button" className="btn btn--primary" onClick={() => setEditing({ draft: {} })}><Icon name="plus" /> Etkinlik</button>
       </ViewHeader>
       <OfflineNote offline={data.offline} savedAt={data.savedAt} />
@@ -112,12 +145,45 @@ export default function Agenda({ arg, argSeq, go }) {
         </div>
       )}
 
-      {view === "month" && <MonthView cursor={cursor} items={items} today={today} onOpen={open} onCreate={(day) => setEditing({ draft: { day } })} onMove={moveTo} onDay={(day) => { setCursor(day); changeView("day"); }} bands={bands} onOpenBand={openBand} />}
-      {(view === "week" || view === "day") && <TimeGrid days={view === "week" ? weekDays(cursor) : [startOfDay(cursor)]} items={items} today={today} onOpen={open} onCreate={(day, hour) => setEditing({ draft: { day, hour } })} onMove={moveTo} />}
-      {view === "list" && <ListView items={items} onOpen={open} />}
+      <input ref={icsRef} type="file" accept=".ics,text/calendar" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setIcsFile(f); }} />
+      <div className="ag-bar">
+        <QuickLine onSave={quickSave} onMore={openQuick} />
+        <div className="search-box"><Icon name="search" size={14} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Etkinlik ara" aria-label="Etkinlik ara" onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }} /></div>
+      </div>
+      <div className="ag-body">
+        <div className="ag-content">
+          {q.length > 1 ? (
+            <div className="agenda-list"><section>
+              {(found.data?.groups?.[0]?.items || []).map((f) => (
+                <button type="button" key={f.id} className="agenda-row" onClick={() => { setQuery(""); setCursor(startOfDay(new Date(f.at))); changeView("day"); }}>
+                  <span className="agenda-row__bar" style={{ background: "var(--tool)" }} /><span className="agenda-row__title">{f.title}<small>{formatDate(f.at, { weekday: "short", day: "numeric", month: "long", year: "numeric" })}{f.sub ? ` · ${f.sub}` : ""}</small></span>
+                </button>
+              ))}
+              {found.data && !found.data.groups?.[0]?.items?.length && <Empty icon="search" title="Eşleşen etkinlik yok" />}
+            </section></div>
+          ) : <>
+            {view === "month" && <MonthView cursor={cursor} items={items} today={today} onOpen={open} onCreate={(day, e) => setSlot({ start: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 10), end: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 11), x: e.clientX, y: e.clientY })} onMove={(item, day) => { if (!sameDay(new Date(item.occurrence_start), day)) changeTimes(item, movedToDay(item, day)); }} onDay={(day) => { setCursor(day); changeView("day"); }} bands={bands} onOpenBand={openBand} />}
+            {(view === "week" || view === "day") && <TimeGrid key={view} days={view === "week" ? weekDays(cursor) : [startOfDay(cursor)]} items={items} onOpen={open} onCreate={(_day, _hour, next) => setSlot(next)} onChange={changeTimes} renderAllDay={(day) => itemsOnDay(items, day).filter((i) => i.all_day || i.source === "todo").map((item) => <Chip key={item.occurrence_key} item={item} onOpen={open} day={day} draggable={false} />)} />}
+            {view === "year" && <YearView year={cursor.getFullYear()} items={items} onPick={(day) => { setCursor(day); changeView("day"); }} onMonth={(m) => { setCursor(new Date(cursor.getFullYear(), m, 1)); changeView("month"); }} />}
+            {view === "list" && <ListView items={items} onOpen={open} />}
+          </>}
+        </div>
+        {view !== "year" && (
+          <aside className="ag-aside">
+            <MiniMonth year={cursor.getFullYear()} month={cursor.getMonth()} items={items} selected={cursor} onPick={setCursor} nav={(step) => setCursor((c) => new Date(c.getFullYear(), c.getMonth() + step, 1))} />
+            <div className="ag-cats" role="group" aria-label="Türler">
+              {CATEGORIES.map((c) => <button key={c.key} type="button" className={hidden.includes(c.key) ? "is-off" : ""} aria-pressed={!hidden.includes(c.key)} onClick={() => toggleCategory(c.key)}><span className="ag-dot" style={{ background: c.color }} />{c.label}</button>)}
+            </div>
+          </aside>
+        )}
+      </div>
 
-      {editing && (
+      {slot && <QuickPop slot={slot} onSave={quickSave} onMore={openQuick} onClose={() => setSlot(null)} />}
+      {scopeAsk && <ScopeDialog verb={scopeAsk.payload ? "Değiştir" : "Sil"} item={scopeAsk.item} onPick={applyScope} onClose={() => setScopeAsk(null)} />}
+      {icsFile && <IcsImport file={icsFile} onClose={() => setIcsFile(null)} onDone={({ created, skipped }) => { setIcsFile(null); toast(`${created} etkinlik alındı${skipped ? `, ${skipped} kayıt atlandı` : ""}.`, { tone: "success" }); data.reload({ quiet: true }); }} />}
+      {editing && !scopeAsk && (
         <EventEditor
+          onAskScope={(item, payload) => setScopeAsk({ item, payload })}
           item={editing.item}
           draft={editing.draft}
           onClose={() => setEditing(null)}
@@ -146,8 +212,8 @@ function Chip({ item, onOpen, draggable = true, day = null }) {
   if (isProjectItem(item)) return <ProjectChip item={item} onOpen={onOpen} day={day} />;
   return (
     <button type="button" className={`ev-chip ${item.source === "todo" ? "ev-chip--todo" : ""}`} style={{ "--c": colorOf(item) }}
-      draggable={draggable && item.source === "event" && item.recurrence === "none"}
-      onDragStart={(e) => e.dataTransfer.setData("text/elitlig-event", String(item.id))}
+      draggable={draggable && item.source === "event"}
+      onDragStart={(e) => e.dataTransfer.setData("text/elitlig-event", item.occurrence_key)}
       onClick={(e) => { e.stopPropagation(); onOpen(item); }} title={item.title}>
       {!item.all_day && <span className="ev-chip__time">{formatTime(item.occurrence_start)}</span>}
       {item.source === "todo" && <Icon name="checkSquare" size={11} />}
@@ -165,7 +231,7 @@ function useDropTarget(items, onMove) {
       e.preventDefault();
       setOver(null);
       const id = e.dataTransfer.getData("text/elitlig-event");
-      const item = items.find((x) => String(x.id) === id && x.source === "event");
+      const item = items.find((x) => x.occurrence_key === id && x.source === "event");
       if (item) onMove(item, day);
     },
   });
@@ -203,7 +269,7 @@ function MonthView({ cursor, items, today, onOpen, onCreate, onMove, onDay, band
         const list = itemsOnDay(items, day);
         const outside = day.getMonth() !== cursor.getMonth();
         return (
-          <div key={day.toISOString()} className={`month__day ${outside ? "is-outside" : ""} ${sameDay(day, today) ? "is-today" : ""} ${over === isoDay(day) ? "is-over" : ""}`} onDoubleClick={() => onCreate(day)} {...bind(day)}>
+          <div key={day.toISOString()} className={`month__day ${outside ? "is-outside" : ""} ${sameDay(day, today) ? "is-today" : ""} ${over === isoDay(day) ? "is-over" : ""}`} onDoubleClick={(e) => onCreate(day, e)} {...bind(day)}>
             <button type="button" className="month__num" onClick={() => onDay(day)}>{day.getDate()}</button>
             <DayBands bands={bands} day={day} onOpenBand={onOpenBand} />
             <div className="month__items">
@@ -213,50 +279,6 @@ function MonthView({ cursor, items, today, onOpen, onCreate, onMove, onDay, band
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function TimeGrid({ days, items, today, onOpen, onCreate, onMove }) {
-  const scrollRef = useRef(null);
-  const { over, bind } = useDropTarget(items, onMove);
-  const nowTop = (today.getHours() * 60 + today.getMinutes()) * (HOUR_PX / 60);
-  // Açılışta 07:00'ye, daha erken etkinlik varsa onun saatine kaydırılır.
-  React.useEffect(() => {
-    const hours = days.flatMap((d) => itemsOnDay(items, d).filter((i) => !i.all_day && sameDay(new Date(i.occurrence_start), d)).map((i) => new Date(i.occurrence_start).getHours()));
-    if (scrollRef.current) scrollRef.current.scrollTop = Math.max(0, Math.min(7, ...hours) * HOUR_PX - 8);
-  }, [days.length, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <div className="tgrid" style={{ "--cols": days.length }}>
-      <div className="tgrid__head">
-        <span />
-        {days.map((d) => (
-          <div key={d.toISOString()} className={`tgrid__dayhead ${sameDay(d, today) ? "is-today" : ""}`}>
-            <span>{d.toLocaleDateString("tr-TR", { weekday: "short" })}</span><strong>{d.getDate()}</strong>
-            <div className="tgrid__allday">{itemsOnDay(items, d).filter((i) => i.all_day).map((item) => <Chip key={item.occurrence_key} item={item} onOpen={onOpen} day={d} />)}</div>
-          </div>
-        ))}
-      </div>
-      <div className="tgrid__body" ref={scrollRef}>
-        <div className="tgrid__hours">{Array.from({ length: 24 }, (_, h) => <span key={h} style={{ height: HOUR_PX }}>{String(h).padStart(2, "0")}:00</span>)}</div>
-        {days.map((day) => (
-          <div key={day.toISOString()} className={`tgrid__col ${over === isoDay(day) ? "is-over" : ""}`} style={{ height: 24 * HOUR_PX }} {...bind(day)}
-            onDoubleClick={(e) => { const y = e.clientY - e.currentTarget.getBoundingClientRect().top; onCreate(day, Math.floor(y / HOUR_PX)); }}>
-            {Array.from({ length: 24 }, (_, h) => <div key={h} className="tgrid__slot" style={{ height: HOUR_PX }} />)}
-            {sameDay(day, today) && <div className="tgrid__now" style={{ top: nowTop }} />}
-            {itemsOnDay(items, day).filter((i) => !i.all_day).map((item) => {
-              const box = timeBox(item, day);
-              return (
-                <button type="button" key={item.occurrence_key} className={`tgrid__ev ${isProjectItem(item) ? "tgrid__ev--project" : ""}`} style={{ top: box.top * (HOUR_PX / 60), height: Math.max(20, box.height * (HOUR_PX / 60) - 2), "--c": colorOf(item) }}
-                  onClick={(e) => { e.stopPropagation(); onOpen(item); }} draggable={item.source === "event" && item.recurrence === "none"} onDragStart={(e) => e.dataTransfer.setData("text/elitlig-event", String(item.id))}>
-                  <strong>{item.title}</strong>
-                  <span>{formatTime(item.occurrence_start)}{item.occurrence_end ? `–${formatTime(item.occurrence_end)}` : ""}{item.location ? ` · ${item.location}` : ""}</span>
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -308,13 +330,24 @@ function initialForm(item, draft = {}) {
       category: item.category || "general",
       color: item.color || "",
       all_day: Boolean(item.all_day),
-      start_at: localInput(item.start_at),
-      end_at: localInput(item.end_at),
-      start_date: isoDay(item.start_at),
-      end_date: item.end_at ? isoDay(item.end_at) : isoDay(item.start_at),
+      // Tekrarlananda açılan günün saatleri gösterilir.
+      start_at: localInput(item.occurrence_start || item.start_at),
+      end_at: localInput(item.occurrence_start ? item.occurrence_end : item.end_at),
+      start_date: isoDay(item.occurrence_start || item.start_at),
+      end_date: isoDay((item.occurrence_start ? item.occurrence_end : item.end_at) || item.occurrence_start || item.start_at),
+      project_id: item.project_id || "",
+      contact_ids: item.contact_ids || [],
       recurrence: item.recurrence || "none",
       repeat_until: item.repeat_until || "",
       remind_minutes: item.remind_minutes == null ? "" : String(item.remind_minutes),
+    };
+  }
+  if (draft.quick) {
+    const k = draft.quick;
+    return {
+      title: k.title, description: "", location: k.location || "", category: k.category, color: "", all_day: k.all_day,
+      start_at: localInput(k.start), end_at: localInput(k.end || new Date(k.start.getTime() + 3600000)), start_date: isoDay(k.start), end_date: isoDay(k.start),
+      recurrence: k.recurrence, repeat_until: "", remind_minutes: String(k.remind_minutes ?? 30), project_id: "", contact_ids: [],
     };
   }
   const base = draft.day ? new Date(draft.day) : new Date();
@@ -322,29 +355,45 @@ function initialForm(item, draft = {}) {
   return {
     title: "", description: "", location: "", category: "general", color: "", all_day: false,
     start_at: localInput(start), end_at: localInput(new Date(start.getTime() + 3600000)),
-    start_date: isoDay(start), end_date: isoDay(start), recurrence: "none", repeat_until: "", remind_minutes: "30",
+    start_date: isoDay(start), end_date: isoDay(start), recurrence: "none", repeat_until: "", remind_minutes: "30", project_id: "", contact_ids: [],
   };
 }
 
-function EventEditor({ item, draft, onClose, onSaved }) {
+function EventEditor({ item, draft, onClose, onSaved, onAskScope }) {
   const result = useResult();
   const confirm = useConfirm();
   const [form, setForm] = useState(() => initialForm(item, draft));
   const [busy, setBusy] = useState(false);
+  const projects = useResource("/api/tools/projects", { archived: 0 });
+  const contacts = useResource("/api/tools/contacts");
+  const [clashes, setClashes] = useState([]);
+  // Seçilen saatte başka etkinlik varsa uyarılır (kaydetmeyi engellemez).
+  useEffect(() => {
+    if (form.all_day || !form.start_at) { setClashes([]); return undefined; }
+    const start = new Date(form.start_at);
+    const end = form.end_at ? new Date(form.end_at) : null;
+    let live = true;
+    const timer = setTimeout(async () => {
+      const res = await get("/api/tools/events", { from: startOfDay(start).toISOString(), to: new Date(addDays(startOfDay(end || start), 1).getTime() - 1).toISOString(), todos: "0" });
+      if (live && res?.ok) setClashes(findConflicts(res.data?.items || [], { start, end, id: item?.id || null }));
+    }, 350);
+    return () => { live = false; clearTimeout(timer); };
+  }, [form.start_at, form.end_at, form.all_day, item?.id]);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
 
   const save = async (e) => {
     e?.preventDefault();
     if (!form.title.trim()) return;
-    setBusy(true);
     const body = eventPayload(form);
+    if (isRecurring(item)) { onAskScope(item, body); return; }
+    setBusy(true);
     const res = item ? await patch(`/api/tools/events/${item.id}`, body) : await post("/api/tools/events", body, { tempId: tempId() });
     setBusy(false);
     if (result(res, item ? "Etkinlik güncellendi." : "Etkinlik eklendi.")) onSaved();
   };
   const remove = async () => {
-    const recurring = item.recurrence && item.recurrence !== "none";
-    if (!(await confirm({ title: "Etkinliği sil", message: recurring ? "Bu tekrarlanan etkinliğin tüm tekrarları silinir." : `“${item.title}” silinsin mi?`, confirmLabel: "Sil", danger: true }))) return;
+    if (isRecurring(item)) { onAskScope(item, null); return; }
+    if (!(await confirm({ title: "Etkinliği sil", message: `“${item.title}” silinsin mi?`, confirmLabel: "Sil", danger: true }))) return;
     if (result(await del(`/api/tools/events/${item.id}`), "Etkinlik silindi.")) onSaved();
   };
 
@@ -382,8 +431,10 @@ function EventEditor({ item, draft, onClose, onSaved }) {
             {["#6366f1", "#7c3aed", "#0284c7", "#059669", "#dc2626", "#d97706", "#db2777", "#475569"].map((c) => <button key={c} type="button" className={form.color === c ? "is-on" : ""} style={{ background: c }} onClick={() => setForm({ ...form, color: c })} aria-label={`Renk ${c}`} aria-pressed={form.color === c} />)}
           </div>
         </Field>
+        <Field label="Proje" className="span2"><select value={form.project_id || ""} onChange={set("project_id")}><option value="">Proje yok</option>{(projects.data?.items || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+        <div className="field span2"><span className="field__label">Kişiler</span><ContactPicker contacts={contacts.data?.items || []} value={form.contact_ids.map(Number)} onChange={(contact_ids) => setForm((f) => ({ ...f, contact_ids }))} /></div>
+        {clashes.length > 0 && <p className="ag-conflict span2" role="status">Aynı saatte: {clashes.slice(0, 2).map((c) => `${c.title} (${formatTime(c.occurrence_start)})`).join(", ")}{clashes.length > 2 ? ` ve ${clashes.length - 2} etkinlik daha` : ""}</p>}
         <Field label="Açıklama" className="span2"><textarea rows={3} value={form.description} onChange={set("description")} /></Field>
-        {item?.recurrence && item.recurrence !== "none" && <p className="muted small span2">Değişiklik bu etkinliğin tüm tekrarlarına uygulanır.</p>}
       </form>
     </Modal>
   );

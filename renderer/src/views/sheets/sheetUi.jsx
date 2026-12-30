@@ -86,11 +86,37 @@ const P = {
   calendar: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
   money: "M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9v.01M18 15v.01",
   scale: "M3 3h6v18H3zM9 3h6v18H9zM15 3h6v18h-6z",
+  column: "M4 21V11h4v10M10 21V4h4v17M16 21v-8h4v8M2 21h20",
+  bar: "M3 4h10v4H3M3 10h17v4H3M3 16h7v4H3M3 2v20",
+  line: "M3 3v18h18M6 15l4-5 4 3 6-8",
+  area: "M3 3v18h18M6 17v-3l4-5 4 3 6-6v11z",
+  pie: "M12 3a9 9 0 1 0 9 9h-9zM15 3.5A9 9 0 0 1 20.5 9H15z",
+  doughnut: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v5M21 12h-5",
+  pivot: "M3 3h18v18H3zM3 9h18M9 3v18M13 17h4v-4M17 17l-5-5",
+  note: "M4 4h16v12h-9l-5 4v-4H4zM8 9h8M8 12h5",
+  link: "M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 17",
+  checkbox: "M4 4h16v16H4zM8 12l3 3 5-6",
+  name: "M3 12 10 4h11v16H10zM14 9h4M14 13h4",
+  split: "M12 3v18M4 7h4M4 12h4M4 17h4M16 7h4M16 12h4M16 17h4",
+  history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
+  refresh: "M21 12a9 9 0 0 1-15.5 6.3L3 16M3 12a9 9 0 0 1 15.5-6.3L21 8M21 3v5h-5M3 21v-5h5",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  full: "M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5",
+  exitFull: "M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5",
+  share: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6",
+  alert: "M12 3 2 20h20zM12 10v4M12 17h.01",
+  external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+  collapse: "m6 15 6-6 6 6",
+  excel: "M4 3h16v18H4zM8 8l8 8M16 8l-8 8",
+  csv: "M6 3h9l4 4v14H6zM9 12h7M9 16h7",
+  fillDown: "M5 3h14v5H5zM12 11v10M8 17l4 4 4-4",
+  styles: "M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z",
+  paste2: "M9 4h6v3H9zM8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M12 11v6M9 14h6",
 };
 
 export function SIcon({ name, size = 16, className = "", strokeWidth = 1.8 }) {
   return (
-    <svg className={`ic ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className={`sx-ic ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={P[name] || P.grid} />
     </svg>
   );
@@ -125,7 +151,7 @@ export function Popover({ anchor, onClose, children, className = "", align = "st
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onClose);
     return () => { clearTimeout(t); window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); window.removeEventListener("resize", onClose); };
-  }, [onClose]);
+  }, [onClose]); // eslint-disable-line react-hooks/exhaustive-deps
   return createPortal(
     <div ref={ref} className={`sx-pop ${className}`} style={{ ...(pos || { left: -9999, top: 0 }), ...(width ? { width } : {}) }} onMouseDown={(e) => e.stopPropagation()}>
       {children}
@@ -170,8 +196,8 @@ export function Drop({ label, icon, title, children, className = "", buttonClass
   const close = () => setAnchor(null);
   return (
     <span className={`sx-drop ${split ? "sx-drop--split" : ""} ${className}`}>
-      {split && <button type="button" className={`sx-btn ${active ? "is-on" : ""} ${buttonClass}`} style={mainStyle} title={title} aria-label={title} disabled={disabled} onClick={onMain}>{icon && <SIcon name={icon} />}{label && <span>{label}</span>}</button>}
-      <button ref={btn} type="button" className={`sx-btn ${split ? "sx-btn--caret" : ""} ${!split && active ? "is-on" : ""} ${buttonClass}`} title={title} disabled={disabled} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+      {split && <button type="button" className={`sx-btn ${icon ? "has-icon" : ""} ${active ? "is-on" : ""} ${buttonClass}`} style={mainStyle} title={title} aria-label={title} disabled={disabled} onClick={onMain}>{icon && <SIcon name={icon} />}{label && <span>{label}</span>}</button>}
+      <button ref={btn} type="button" className={`sx-btn ${split ? "sx-btn--caret" : ""} ${!split && icon ? "has-icon" : ""} ${!split && active ? "is-on" : ""} ${buttonClass}`} title={title} aria-label={split ? `${title}: seçenekler` : title} disabled={disabled} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
         onClick={() => (anchor ? close() : open())}>
         {!split && icon && <SIcon name={icon} />}{!split && label && <span>{label}</span>}{caret && <SIcon name="chevronDown" size={11} className="sx-caret" />}
       </button>

@@ -302,6 +302,31 @@ const ARGS = {
   DAYS: ["bitiş_tarihi", "başlangıç_tarihi"],
   RANK: ["sayı", "başv", "[sıra]"],
   MEDIAN: ["sayı1", "[sayı2]", "…"],
+  HLOOKUP: ["aranan_değer", "tablo_dizisi", "satır_indis_sayısı", "[aralık_bak]"],
+  MATCH: ["aranan_değer", "aranan_dizi", "[eşleştir_tür]"],
+  INDEX: ["dizi", "satır_sayısı", "[sütun_sayısı]"],
+  XLOOKUP: ["aranan_değer", "aranan_dizi", "döndürülen_dizi", "[bulunamıyorsa]", "[eşleşme_modu]", "[arama_modu]"],
+  SUMIFS: ["toplam_aralığı", "ölçüt_aralığı1", "ölçüt1", "…"],
+  COUNTIFS: ["ölçüt_aralığı1", "ölçüt1", "…"],
+  AVERAGEIFS: ["ortalama_aralığı", "ölçüt_aralığı1", "ölçüt1", "…"],
+  IFS: ["mantıksal_sınama1", "eğer_doğruysa_değer1", "…"],
+  SUMPRODUCT: ["dizi1", "[dizi2]", "…"],
+  ISBLANK: ["değer"],
+  ISNUMBER: ["değer"],
+  ISTEXT: ["değer"],
+  ISERROR: ["değer"],
+  MID: ["metin", "başlangıç_sayısı", "sayı_karakterler"],
+  SUBSTITUTE: ["metin", "eski_metin", "yeni_metin"],
+  FIND: ["bul_metin", "metin_içinde", "[başlangıç_sayısı]"],
+  SEARCH: ["bul_metin", "metin", "[başlangıç_sayısı]"],
+  VALUE: ["metin"],
+  EDATE: ["başlangıç_tarihi", "ay_sayısı"],
+  EOMONTH: ["başlangıç_tarihi", "ay_sayısı"],
+  WEEKDAY: ["seri_no", "[döndür_tür]"],
+  CEILING: ["sayı", "anlam"],
+  FLOOR: ["sayı", "anlam"],
+  STDEV: ["sayı1", "[sayı2]", "…"],
+  PMT: ["oran", "dönem_sayısı", "bd", "[gd]", "[tür]"],
 };
 
 const DESCRIPTIONS = {
@@ -350,6 +375,31 @@ const DESCRIPTIONS = {
   DAYS: "İki tarih arasındaki gün sayısı",
   RANK: "Sayının listedeki sırası",
   MEDIAN: "Ortanca değer",
+  HLOOKUP: "Tablonun ilk satırında arar, aynı sütundan değer verir",
+  MATCH: "Değerin listedeki sırasını verir",
+  INDEX: "Aralıkta satır ve sütundaki değeri verir",
+  XLOOKUP: "Bir listede arar, diğer listeden karşılığını verir",
+  SUMIFS: "Birden çok koşula uyanları toplar",
+  COUNTIFS: "Birden çok koşula uyanları sayar",
+  AVERAGEIFS: "Birden çok koşula uyanların ortalaması",
+  IFS: "İlk doğru koşulun değerini verir",
+  SUMPRODUCT: "Karşılıklı çarpımların toplamı",
+  ISBLANK: "Hücre boşsa DOĞRU",
+  ISNUMBER: "Değer sayıysa DOĞRU",
+  ISTEXT: "Değer metinse DOĞRU",
+  ISERROR: "Değer hataysa DOĞRU",
+  MID: "Metnin ortasından karakter alır",
+  SUBSTITUTE: "Metindeki bir parçayı başkasıyla değiştirir",
+  FIND: "Metnin konumunu bulur (harf duyarlı)",
+  SEARCH: "Metnin konumunu bulur (harf duyarsız)",
+  VALUE: "Metni sayıya çevirir",
+  EDATE: "Tarihten n ay sonrası",
+  EOMONTH: "n ay sonrasının son günü",
+  WEEKDAY: "Haftanın günü (sayı)",
+  CEILING: "Katına yukarı yuvarlar",
+  FLOOR: "Katına aşağı yuvarlar",
+  STDEV: "Örnek standart sapma",
+  PMT: "Kredi / taksit ödemesi",
 };
 
 const describe = (f) => DESCRIPTIONS[f.en] || f.hint.split(" — ")[1] || f.hint;
@@ -379,6 +429,10 @@ export function wordAt(text, caret) {
   return { start, word: m[0] };
 }
 
+// Aynı önekte önce sık kullanılanlar gelsin (TO → TOPLA).
+const COMMON = ["SUM", "AVERAGE", "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS", "IF", "IFERROR", "VLOOKUP", "XLOOKUP", "MAX", "MIN", "ROUND", "TODAY", "TEXT", "DATE", "FILTER", "SORT", "UNIQUE", "SUBTOTAL", "INDEX", "MATCH", "AND", "OR"];
+const rankOf = (f) => { const i = COMMON.indexOf(f.en); return i < 0 ? 99 : i; };
+
 /** Yazılan öneke uyan işlevler (Türkçe ve İngilizce adla; Türkçe karakter şart değil). */
 export function functionMatches(word, limit = 8) {
   if (!word) return [];
@@ -393,7 +447,7 @@ export function functionMatches(word, limit = 8) {
     else if (en.startsWith(q)) score = 2;
     if (score >= 0) scored.push({ f, score, useEn: score === 2 || (score === 0 && en === q && tr !== q) });
   }
-  scored.sort((a, b) => a.score - b.score || a.f.tr.localeCompare(b.f.tr, "tr"));
+  scored.sort((a, b) => a.score - b.score || rankOf(a.f) - rankOf(b.f) || a.f.tr.localeCompare(b.f.tr, "tr"));
   return scored.slice(0, limit).map(({ f, useEn }) => ({ ...f, insert: useEn ? f.en : f.tr }));
 }
 

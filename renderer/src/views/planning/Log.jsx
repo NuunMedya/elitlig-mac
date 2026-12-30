@@ -26,8 +26,8 @@ function logReport(list, filters) {
   });
 }
 
-const EVENT_LABELS = { created: "Talep açıldı", note: "Talep notu", stage: "Durum değişti", kind: "Türü değişti", options: "Saat seçenekleri", matched: "Maç ayarlandı", reopened: "Yeniden açıldı" };
-const EVENT_ICONS = { created: "plus", note: "message", stage: "chevronRight", kind: "swap", options: "calendar", matched: "ball", reopened: "rotate" };
+const EVENT_LABELS = { created: "Talep açıldı", note: "Talep notu", stage: "Durum değişti", kind: "Türü değişti", options: "Saat seçenekleri", matched: "Maç ayarlandı", reopened: "Yeniden açıldı", assign: "Sorumlu değişti" };
+const EVENT_ICONS = { created: "plus", note: "message", stage: "chevronRight", kind: "swap", options: "calendar", matched: "ball", reopened: "rotate", assign: "user" };
 const TYPES = [{ key: "", label: "Tümü", icon: "list" }, { key: "calls", label: "Görüşmeler", icon: "phone" }, { key: "cards", label: "Talep hareketleri", icon: "inbox" }, { key: "matched", label: "Ayarlanan maçlar", icon: "ball" }];
 const RANGES = [{ key: "", label: "Tüm tarihler" }, { key: "today", label: "Bugün" }, { key: "7", label: "Son 7 gün" }, { key: "30", label: "Son 30 gün" }];
 
