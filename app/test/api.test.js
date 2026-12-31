@@ -133,6 +133,7 @@ test("Not Defteri ve Rehber v2: defter, çöpten geri alma ve hedef kitle yazmal
   assert.equal(isQueueable("POST", "/api/tools/notes/notebooks"), true);
   assert.equal(isQueueable("PATCH", "/api/tools/notes/notebooks/tmp_ab1"), true);
   assert.equal(isQueueable("POST", "/api/tools/notes/12/restore"), true);
+  assert.equal(isQueueable("POST", "/api/tools/notes/12/relink"), true); // ad değişince bağlantılar
   assert.equal(isQueueable("POST", "/api/tools/contacts/audiences"), true);
   assert.equal(isQueueable("POST", "/api/tools/contacts/audiences/4/members"), true);
   // Paylaşım, sürüm geri yükleme ve kitle birleştirme bağlantı ister.
@@ -156,4 +157,136 @@ test("kurulum kimliği (2.37.0): bir kez üretilir, uygulamalar ayrıdır, her i
   await api.request({ path: "/x" });
   await api.upload("/y", { body: Buffer.from("a"), contentType: "text/plain" });
   assert.deepEqual(seen, [id, id]);
+});
+
+/* Not düzenleyicisinin çevrimdışı kayıtları */
+const noteServer = () => {
+  const db = { version: 1, body: "ilk", title: "T" };
+  db.handler = (url, init) => {
+    if (init.method !== "PATCH") return { body: { item: {} } };
+    const b = JSON.parse(init.body);
+    const item = () => ({ id: 5, version: db.version, body: db.body, title: db.title });
+    if (b.base_version != null && b.base_version !== db.version) return { status: 409, body: { message: "Not başka yerde değişti", code: "VERSION_CONFLICT", details: [item()] } };
+    if ("body" in b) db.body = b.body;
+    if ("title" in b) db.title = b.title;
+    db.version += 1;
+    return { body: { item: item() } };
+  };
+  return db;
+};
+const P5 = "/api/tools/notes/5";
+const save = (api, body, key = "k", from) => api.request({ method: "PATCH", path: P5, body, draft: { key, from } });
+
+test("çevrimdışı not kayıtları tek kayıtta birleşir: ilk sürüm, son değerler", async () => {
+  const db = noteServer();
+  const { api, state, calls } = setup(db.handler);
+  state.down = true;
+  await save(api, { body: "a", base_version: 1 });
+  await save(api, { title: "Başlık", base_version: 1 });
+  assert.equal((await save(api, { body: "a b c", base_version: 1 })).queued, true);
+  assert.equal(api.pending(), 1);
+  state.down = false;
+  calls.length = 0;
+  const done = [];
+  api.events.on("synced", (r) => done.push(r));
+  const r = await api.flush();
+  assert.deepEqual(calls.map((c) => c.body), [{ body: "a b c", title: "Başlık", base_version: 1 }]);
+  assert.equal(r.failed.length, 0);
+  assert.equal(db.body, "a b c");
+  assert.equal(done[0].notes[0].item.version, 2);
+});
+
+test("başka pencerenin kaydı birleşmez; 409 sunucudaki notla birlikte döner", async () => {
+  const db = noteServer();
+  const { api, state } = setup(db.handler);
+  state.down = true;
+  await save(api, { body: "pencere 1", base_version: 1 }, "k1");
+  await save(api, { body: "pencere 2", base_version: 1 }, "k2");
+  assert.equal(api.pending(), 2);
+  state.down = false;
+  const { notes } = await api.flush();
+  assert.equal(notes[0].ok, true);
+  assert.equal(notes[1].ok, false);
+  assert.equal(notes[1].error.status, 409);
+  assert.equal(notes[1].error.details[0].body, "pencere 1");
+});
+
+test("gönderim sürerken eklenen kayıt silinmez, gönderilen kayıt değişmez, sürüm zincirlenir", async () => {
+  const db = noteServer();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "elitlig-api-"));
+  let down = true;
+  let gate = null;
+  const make = () => createApi({ origin: "https://api.test", dataDir: dir, sessionStore: { load: () => ({ token: "T" }) }, userAgent: "x", onUnauthorized() {}, fetchImpl: async (url, init) => {
+    if (down) throw new TypeError("fetch failed");
+    if (gate) await gate;
+    const { status = 200, body } = db.handler(url, init);
+    return { ok: status < 400, status, text: async () => JSON.stringify(body) };
+  } });
+  const api = make();
+  await save(api, { body: "a", base_version: 1 });
+  down = false;
+  let open;
+  gate = new Promise((r) => { open = r; });
+  const run = api.flush();
+  const second = save(api, { body: "a b", base_version: 1 });
+  gate = null;
+  open();
+  await run;
+  const res = await second;
+  assert.equal(res.ok, true);
+  assert.equal(res.data.item.body, "a b");
+  assert.equal(db.body, "a b");
+  assert.equal(api.pending(), 0);
+});
+
+test("uygulama kapanıp açılınca kuyruk ve birleşme sürer", async () => {
+  const db = noteServer();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "elitlig-api-"));
+  let down = true;
+  const make = () => createApi({ origin: "https://api.test", dataDir: dir, sessionStore: { load: () => ({ token: "T" }) }, userAgent: "x", onUnauthorized() {}, fetchImpl: async (url, init) => {
+    if (down) throw new TypeError("fetch failed");
+    const { status = 200, body } = db.handler(url, init);
+    return { ok: status < 400, status, text: async () => JSON.stringify(body) };
+  } });
+  await save(make(), { body: "önce", base_version: 1 }, "eski");
+  const api = make();
+  assert.equal(api.pending(), 1);
+  await save(api, { body: "önce ve sonra", base_version: 1 }, "yeni", "eski");
+  assert.equal(api.pending(), 1);
+  down = false;
+  const r = await api.flush();
+  assert.equal(r.failed.length, 0);
+  assert.equal(db.body, "önce ve sonra");
+});
+
+test("kuyruk boşalırken yazmaya devam etmek sahte 409 üretmez; başka cihazınki yine 409 olur", async () => {
+  const db = noteServer();
+  const { api, state } = setup((url, init) => (init.method === "PATCH" ? db.handler(url, init) : { body: { item: { id: 9 } } }));
+  state.down = true;
+  await save(api, { body: "a", base_version: 1 });
+  for (let i = 0; i < 5; i += 1) await api.request({ method: "POST", path: "/api/tools/focus", body: { i } });
+  state.down = false;
+  const run = api.flush();
+  while (db.version === 1) await new Promise((r) => { setImmediate(r); }); // not gitti, kuyruk sürüyor
+  const during = await save(api, { body: "a b", base_version: 1 });
+  assert.equal(during.data?.item.body, "a b");
+  await run;
+  // Kuyruk bitti ama düzenleyici sonucu henüz duymadı.
+  assert.equal((await save(api, { body: "a b c", base_version: 1 })).data?.item.version, 4);
+  const other = await save(api, { body: "başka pencere", base_version: 1 }, "k2");
+  assert.equal(other.error?.status, 409);
+  assert.equal(db.body, "a b c");
+});
+
+test("öbür araçların kuyruğu birleşmez, sırasıyla gider", async () => {
+  const { api, state, calls } = setup(() => ({ body: { item: {} } }));
+  state.down = true;
+  for (const n of [1, 2]) await api.request({ method: "PATCH", path: "/api/finance/entries/14", body: { n } });
+  await api.request({ method: "PATCH", path: P5, body: { pinned: true } });
+  await api.request({ method: "PATCH", path: P5, body: { pinned: false } });
+  assert.equal(api.pending(), 4);
+  state.down = false;
+  calls.length = 0;
+  assert.equal((await api.flush()).sent, 4);
+  assert.deepEqual(calls.map((c) => c.body), [{ n: 1 }, { n: 2 }, { pinned: true }, { pinned: false }]);
 });

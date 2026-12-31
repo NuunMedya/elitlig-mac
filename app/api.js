@@ -59,11 +59,24 @@ const NOTES_CONTACTS_QUEUEABLE = /^\/api\/tools\/(notes\/(notebooks(\/[\w-]+)?|[
 // güvenle kuyruklanır: görüşme zamanı gövdede gider, toplu işlem yinelense de
 // sonucu değişmez, odak oturumunda client_key çift kaydı önler.
 const TOOL_EXTRA_QUEUEABLE = /^\/api\/tools\/(contacts\/[\w-]+\/logs|notes\/bulk|focus)$/;
-const isQueueable = (method, pathname, body) => (method === "POST" && TOOL_EXTRA_QUEUEABLE.test(pathname)) || QUEUEABLE.test(pathname) || NOTES_CONTACTS_QUEUEABLE.test(pathname)
+// Not Defteri sayfaları: satır özelliği (hücre) yazma kuyruğa alınır, yinelense de
+// sonucu değişmez. Şablonla ya da toplu sayfa açma, taşıma, yorum ve veri tabanı
+// ayarı bağlantı ister (kimlik ve sıra sunucuda belirlenir).
+const NOTE_PROPS_QUEUEABLE = /^\/api\/tools\/notes\/\d+\/props$/;
+// Ad değişince bağlantıların güncellenmesi: başlık kaydından sonra sırayla gider, yinelense de sonucu değişmez.
+const NOTE_RELINK_QUEUEABLE = /^\/api\/tools\/notes\/(\d+|tmp_[\w-]+)\/relink$/;
+const NOTE_ONLINE_ONLY = /^\/api\/tools\/notes\/(tree|templates)$/;
+const isQueueable = (method, pathname, body) => !NOTE_ONLINE_ONLY.test(pathname) && ((method === "PATCH" && NOTE_PROPS_QUEUEABLE.test(pathname)) || (method === "POST" && NOTE_RELINK_QUEUEABLE.test(pathname)) || (method === "POST" && TOOL_EXTRA_QUEUEABLE.test(pathname)) || QUEUEABLE.test(pathname) || NOTES_CONTACTS_QUEUEABLE.test(pathname)
   || ((method === "POST" || method === "PATCH") && (PROJECT_QUEUEABLE.test(pathname) || FINANCE_QUEUEABLE.test(pathname)))
   || ((method === "POST" || method === "PATCH") && EQUIPMENT_QUEUEABLE.test(pathname))
-  || isChatQueueable(method, pathname, body);
+  || isChatQueueable(method, pathname, body));
 const TEMP_ID = /^tmp_[\w-]+$/;
+// Not düzenleyicisinin kayıtları: istek "draft: { key, from }" taşır (düzenleyici oturumu ve
+// devraldığı taslak). Aynı oturumun bekleyen kayıtları tek kayıtta birleşir; ilk base_version
+// kalır, son değerler geçerli olur. Başka pencerenin kaydıyla birleşmez, çakışma sorulur.
+const NOTE_PATCH = /^\/api\/tools\/notes\/(?:\d+|tmp_[\w-]+)$/;
+const isNoteDraft = (method, pathname, draft) => method === "PATCH" && Boolean(draft?.key) && NOTE_PATCH.test(pathname);
+const sameLine = (entry, draft) => Boolean(entry?.key) && (entry.key === draft.key || entry.key === draft.from);
 
 class ApiError extends Error {
   constructor(status, message, code, details) {
@@ -118,6 +131,53 @@ function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeou
     events.emit("outbox", items.length);
   };
 
+  let flushing = null; // süren gönderim
+  let sendingId = null; // şu an gönderilen kayıt değiştirilmez
+  const idMap = {}; // geçici kimlik -> sunucudaki kimlik
+  const swapIds = (s) => s.replace(/tmp_[\w-]+/g, (m) => idMap[m] || m);
+  // Kuyruktan giden not kayıtları. Düzenleyici sonucu duymadan yazmaya devam ederse eski
+  // base_version ile gelir; kendi oturumunun kaydıysa yeni sürüme ilerletilir (sahte 409 olmaz).
+  const steps = [];
+  const noteStep = (pathname, draft, from, to) => { if (from != null && to) { steps.push({ path: pathname, draft, from, to }); if (steps.length > 200) steps.shift(); } };
+  const ahead = (pathname, draft, body) => {
+    let version = body?.base_version;
+    for (const s of steps) if (s.path === pathname && s.from === version && sameLine(s.draft, draft)) version = s.to;
+    return version === body?.base_version ? body : { ...body, base_version: version };
+  };
+  const enqueue = (entry) => {
+    const items = readOutbox();
+    items.push({ id: crypto.randomUUID(), at: new Date().toISOString(), ...entry });
+    writeOutbox(items);
+    return items[items.length - 1].id;
+  };
+  const noteQueued = (pathname, draft) => readOutbox().some((x) => x.path === pathname && x.draft && sameLine(x.draft, draft));
+  function enqueueNote({ method, path: pathname, query, body, draft }) {
+    const items = readOutbox();
+    let i = -1;
+    items.forEach((x, k) => { if (x.path === pathname) i = k; });
+    const last = items[i];
+    if (last && last.id !== sendingId && last.draft && sameLine(last.draft, draft)) {
+      const merged = { ...last.body, ...body };
+      if (body.base_version == null) delete merged.base_version; // "Benimkini kaydet"
+      else if (last.body.base_version == null) delete merged.base_version;
+      else merged.base_version = last.body.base_version;
+      items[i] = { ...last, body: merged, draft };
+      writeOutbox(items);
+      return last.id;
+    }
+    return enqueue({ method, path: pathname, query, body, tempId: null, draft });
+  }
+  /** Kuyruktaki kaydı hemen göndermeyi dener; sonucu çevrimiçi istek gibi döner. */
+  async function settleNote(id) {
+    for (let k = 0; k < 2; k += 1) {
+      const hit = (await flush()).notes.find((n) => n.id === id);
+      if (hit?.ok) return { ok: true, data: { item: hit.item } };
+      if (hit) return { ok: false, offline: false, error: hit.error };
+      if (!online || !readOutbox().some((x) => x.id === id)) break;
+    }
+    return { ok: true, queued: true, offline: true, data: null };
+  }
+
   /* ------------------------------- istek ------------------------------- */
   async function send(method, pathname, { query, body } = {}) {
     const session = sessionStore.load();
@@ -163,8 +223,12 @@ function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeou
    * Arayüzün kullandığı tek giriş noktası. Hiç fırlatmaz:
    * { ok, data, offline?, savedAt?, queued?, error? } döner.
    */
-  async function request({ method = "GET", path: pathname, query, body, cache = true, queue = true, tempId } = {}) {
+  async function request({ method = "GET", path: pathname, query, body, cache = true, queue = true, tempId, draft } = {}) {
     method = String(method).toUpperCase();
+    const noteDraft = isNoteDraft(method, pathname, draft);
+    if (noteDraft) { pathname = swapIds(pathname); body = ahead(pathname, draft, body); }
+    // Kuyruk boşalırken ya da aynı oturumun bekleyen kaydı varken doğrudan gönderilirse sıra bozulur.
+    if (noteDraft && queue && (flushing || noteQueued(pathname, draft))) return settleNote(enqueueNote({ method, path: pathname, query, body, draft }));
     const key = `${pathname}?${JSON.stringify(query || {})}`;
     try {
       const data = await send(method, pathname, { query, body });
@@ -177,9 +241,8 @@ function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeou
           const hit = cache ? readCache(key) : null;
           if (hit) return { ok: true, data: hit.data, offline: true, savedAt: hit.savedAt };
         } else if (queue && isQueueable(method, pathname, body)) {
-          const items = readOutbox();
-          items.push({ id: crypto.randomUUID(), method, path: pathname, query, body, tempId: tempId || null, at: new Date().toISOString() });
-          writeOutbox(items);
+          if (noteDraft) enqueueNote({ method, path: pathname, query, body, draft });
+          else enqueue({ method, path: pathname, query, body, tempId: tempId || null });
           return { ok: true, queued: true, offline: true, data: null };
         }
       }
@@ -223,38 +286,49 @@ function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeou
   }
 
   /** Kuyruktaki yazmaları sırayla gönderir. Ağ hatasında durur, kalanlar kalır. */
-  let flushing = null;
   function flush() {
     if (flushing) return flushing;
     flushing = (async () => {
-      let items = readOutbox();
-      const idMap = {};
       let sent = 0;
       const failed = [];
-      while (items.length) {
+      const notes = []; // not düzenleyicisine dönen sonuçlar
+      // Kuyruk her adımda yeniden okunur: gönderim sürerken eklenen kayıt silinmesin.
+      for (let items = readOutbox(); items.length; items = readOutbox()) {
         const item = items[0];
-        const swap = (s) => s.replace(/tmp_[\w-]+/g, (m) => idMap[m] || m);
-        const target = swap(item.path);
+        const target = swapIds(item.path);
         // Sunucuya hiç gitmemiş kaydın silinmesi ya da düzenlenmesi: kimliği eşlenmediyse atla.
         const unresolved = target.split("/").some((part) => TEMP_ID.test(part));
+        let next = null; // aynı oturumun sıradaki not kaydına geçecek sürüm
+        let created = null;
+        sendingId = item.id;
         try {
           if (!unresolved) {
             const data = await send(item.method, target, { query: item.query, body: item.body });
             if (item.tempId) {
-              const created = data?.item || data?.items?.[0];
+              created = data?.item || data?.items?.[0];
               if (created?.id) idMap[item.tempId] = String(created.id);
             }
+            if (item.draft) { next = data?.item?.version; noteStep(target, item.draft, item.body?.base_version, next); notes.push({ id: item.id, path: item.path, draft: item.draft, ok: true, item: data?.item || null }); }
             sent += 1;
-          }
+          } else if (item.draft) notes.push({ id: item.id, path: item.path, draft: item.draft, ok: false, error: { status: 404, message: "Not sunucuda oluşturulamadı." } });
         } catch (error) {
           if (error.network) { setOnline(false); break; }
+          if (item.draft) notes.push({ id: item.id, path: item.path, draft: item.draft, ok: false, error: { status: error.status, message: error.message, code: error.code, details: error.details } });
           failed.push({ ...item, error: error.message });
+        } finally {
+          sendingId = null;
         }
-        items = items.slice(1);
-        writeOutbox(items);
+        writeOutbox(readOutbox().filter((x) => x.id !== item.id).map((x) => {
+          let y = x;
+          // Uygulama arada kapansa da geçici kimlik kaybolmasın.
+          if (created?.id && x.path.split("/").includes(item.tempId)) y = { ...y, path: x.path.split("/").map((part) => (part === item.tempId ? String(created.id) : part)).join("/") };
+          if (next && x.path === item.path && x.draft && sameLine(item.draft, x.draft) && x.body?.base_version === item.body.base_version) y = { ...y, body: { ...x.body, base_version: next } };
+          return y;
+        }));
       }
-      if (sent || failed.length) events.emit("synced", { sent, failed });
-      return { sent, failed, pending: readOutbox().length };
+      const result = { sent, failed, notes, ids: { ...idMap }, pending: readOutbox().length };
+      if (sent || failed.length || notes.length) events.emit("synced", result);
+      return result;
     })().finally(() => { flushing = null; });
     return flushing;
   }
@@ -268,7 +342,7 @@ function createApi({ origin, dataDir, fetchImpl, sessionStore, userAgent, timeou
     events,
     clearCache,
     pending: () => readOutbox().length,
-    clearOutbox: () => writeOutbox([]),
+    clearOutbox: () => { steps.length = 0; Object.keys(idMap).forEach((k) => delete idMap[k]); writeOutbox([]); },
     isOnline: () => online,
     setOnline,
   };

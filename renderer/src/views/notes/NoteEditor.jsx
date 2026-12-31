@@ -5,17 +5,26 @@
 // Çevrimdışı yazılanlar kuyruğa alınır (app/api.js QUEUEABLE).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, MenuButton, Segmented, keyLabel } from "../../components/ui";
-import { patch } from "../../api";
+import { get, onSyncDone, patch, post } from "../../api";
 import { formatDate, relativeTime } from "../../lib/helpers";
 import MarkdownView from "./MarkdownView";
-import { DrawingStrip, TimeMenu, imagesOf } from "./extras";
+import BlockEditor from "./blocks/BlockEditor";
+import BlockGuard from "./blocks/BlockGuard";
+import { bodyTooLong, settleQueued, useNoteSave, useSettled } from "./blocks/useNoteSave";
+import PageHeader from "./page/PageHeader";
+import PageFooter from "./page/PageFooter";
+import { DrawingStrip, DrawingViewer, TimeMenu, imagesOf } from "./extras";
 import {
-  SLASH_COMMANDS, applyFormat, backlinks, checklistToBody, continueList, dueDate, dueKey, headingsOf, lineAt, lineOffset, setTaskDue, taskAt, filterSlash, findByTitle, indentLines, lowerTr, notebookTree,
+  SLASH_COMMANDS, applyFormat, checklistToBody, continueList, dueDate, dueKey, headingsOf, lineAt, lineOffset, setTaskDue, taskAt, filterSlash, findByTitle, indentLines, lowerTr, notebookTree,
   runSlash, slashContext, textStats, toggleTaskLine, wikiContext, wikiLinks,
 } from "../../lib/noteCore";
 
 export const COLORS = ["", "#fde68a", "#fecaca", "#bbf7d0", "#bfdbfe", "#ddd6fe", "#fbcfe8", "#fed7aa", "#e5e7eb"];
 const EMOJIS = ["📝", "📌", "💡", "🗓️", "⚽", "🏟️", "🏆", "📣", "📔", "✅", "📋", "📎", "💰", "🧾", "📊", "🎯", "🚀", "🔥", "⭐", "❤️", "🤝", "📷", "🎥", "🧠"];
+const SURFACE_KEY = "elitlig:notes-surface";
+const readSurface = () => { try { return localStorage.getItem(SURFACE_KEY) === "text" ? "text" : "blocks"; } catch { return "blocks"; } };
+const writeSurface = (v) => { try { localStorage.setItem(SURFACE_KEY, v); } catch { /* yoksay */ } };
+const personHref = (p) => `https://elitlig.com/yonetim/araclar/rehber?gorunum=kisiler&kisi=${p.id}`;
 const MODE_KEY = "notes:mode";
 const readMode = () => { try { return localStorage.getItem(MODE_KEY) || "write"; } catch { return "write"; } };
 
@@ -49,7 +58,6 @@ const shortcutOf = (e) => {
   const key = e.code?.startsWith("Digit") && e.altKey ? e.code.slice(5) : e.key.toLowerCase();
   return SHORTCUTS[`${e.shiftKey ? "shift+" : ""}${e.altKey ? "alt+" : ""}${key}`] || null;
 };
-const editableKeys = ["kind", "title", "body", "checklist", "tags", "color", "emoji", "notebook_id", "pinned", "project_id", "contact_ids", "remind_at"];
 const SLASH_ICONS = { heading: "bold", check: "checkSquare", list: "list", listOl: "list", quote: "message", code: "file", table: "grid", minus: "x", calendar: "calendar", clock: "clock", link: "link", image: "palette" };
 
 /** Metin kutusunda imlecin piksel konumu (yansı öğe). */
@@ -112,78 +120,74 @@ function ChecklistEditor({ items, onChange, readOnly }) {
   );
 }
 
-export default function NoteEditor({ note, notes = [], notebooks = [], projects = [], contacts = [], tagSuggestions = [], onSaved, onOpenTitle, onAction, go, focus, onToggleFocus, autoFocus, drawingCount = 0 }) {
+// Kuyruk eşitlenince sonuç, düzenleyici kapalı olsa bile not oturumlarına iletilir.
+let syncBound = false;
+const bindSync = () => { if (!syncBound) { syncBound = true; onSyncDone(settleQueued); } };
+
+export default function NoteEditor({ note, notes = [], notebooks = [], projects = [], contacts = [], tagSuggestions = [], onSaved, onOpenTitle, onAction, go, focus, onToggleFocus, autoFocus, drawingCount = 0, embedded = false }) {
   const readOnly = note.access === "viewer" || Boolean(note.deleted_at);
   const owner = (note.access || "owner") === "owner";
-  const shared = !owner || note.share_count > 0;
-  const [draft, setDraft] = useState(() => ({ ...note }));
-  const [state, setState] = useState("saved");
-  const [savedAt, setSavedAt] = useState(null);
+  const { draft, latest, state, error: saveError, savedAt, recovered, theirs, change, flush, resolve } = useNoteSave({
+    note, readOnly, onSaved,
+    // Sürüm her notta gönderilir: iki pencere ya da iki cihaz birbirini sessizce ezmez. "draft",
+    // çevrimdışı kuyrukta aynı düzenleyici oturumunun kayıtlarını birleştirir (app/api.js).
+    send: async (changes, { version, force, id, draft: line }) => {
+      const res = await patch(`/api/tools/notes/${id}`, force ? changes : { ...changes, base_version: version }, { draft: line });
+      return res.ok ? { ok: true, item: res.data?.item, queued: res.queued } : { ok: false, conflict: res.error?.status === 409, theirs: res.error?.details?.[0] || null, message: res.error?.message };
+    },
+    createCopy: async (values) => { const res = await post("/api/tools/notes", values); return res.ok ? { ok: true, item: res.data?.item } : { ok: false, message: res.error?.message }; },
+  });
+  useEffect(bindSync, []);
+  const [surface, setSurfaceState] = useState(() => readSurface());
   const [mode, setModeState] = useState(() => (readOnly ? "preview" : readMode()));
   const [popup, setPopup] = useState(null);
   const [tagInput, setTagInput] = useState("");
   const [uploading, setUploading] = useState(0);
   const [uploadError, setUploadError] = useState("");
+  const [compare, setCompare] = useState(false);
   const [sentLines, setSentLines] = useState(() => new Set());
   const fileRef = useRef(null);
   const previewRef = useRef(null);
   const ref = useRef(null);
   const titleRef = useRef(null);
-  const timer = useRef(null);
-  const pending = useRef({});
-  const latest = useRef(draft);
-  const version = useRef(note.version || 1);
-  latest.current = draft;
-  const setMode = (m) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m); } catch { /* yoksay */ } };
+  /* ------------------------------ blok düzenleyici ------------------------------ */
 
+  const blocksRef = useRef(null);
+  const onBlocks = surface === "blocks";
+  const setSurface = (v) => { setSurfaceState(v); writeSurface(v); setPopup(null); };
+  const [drawings, setDrawings] = useState([]);
+  const [viewing, setViewing] = useState(null);
   useEffect(() => {
-    if (!Object.keys(pending.current).length && note.version && note.version !== version.current) { setDraft({ ...note }); version.current = note.version; }
-  }, [note]);
+    let live = true;
+    setDrawings([]);
+    if (drawingCount) get(`/api/tools/notes/${note.id}/drawings`).then((r) => { if (live && r.ok) setDrawings(r.data?.items || []); });
+    return () => { live = false; };
+  }, [note.id, drawingCount]);
+  const people = useMemo(() => contacts.filter((c) => c.name).map((c) => ({ id: c.id, name: c.name, hint: c.company || "" })), [contacts]);
+  const uploadImage = useCallback(async (file) => {
+    setUploading((n) => n + 1);
+    setUploadError("");
+    try {
+      const res = await window.elitlig.notes.uploadImage({ name: file.name, mime: file.type, data: new Uint8Array(await file.arrayBuffer()) });
+      if (!res?.ok || !res.data?.url) throw new Error(res?.error?.message || "Görsel yüklenemedi.");
+      return res.data.url;
+    } finally { setUploading((n) => n - 1); }
+  }, []);
+  const setBlocks = useCallback((body) => change({ body }), [change]);
+  const createPage = useCallback((title) => onAction?.("createPage", latest.current, title), [onAction, latest]);
+  const renderDrawing = (did) => {
+    const i = drawings.findIndex((d) => Number(d.id) === did);
+    return i < 0 ? null : <button type="button" className="nt-drawblock" onClick={() => setViewing(i)} aria-label={`${i + 1}. çizimi aç`}>{drawings[i].preview ? <img src={drawings[i].preview} alt="" /> : `Çizim ${i + 1}`}</button>;
+  };
+  const tooLong = bodyTooLong(draft.body);
 
-  // Kişisel notta son yazan kazanır (çevrimdışı kuyrukla uyumlu); paylaşılan
-  // notta sürüm gönderilir, başkası değiştirdiyse çakışma uyarısı çıkar.
-  // onSaved her kayıttan sonra (notlar listesi değişince) yeni kimlik alır; flush'ı
-  // ona bağlamak bekleme süresini bozuyor ve her tuşta PATCH gönderiyordu
-  // (paylaşılan notta aynı base_version ile üst üste istek → sahte çakışma).
-  const onSavedRef = useRef(onSaved);
-  onSavedRef.current = onSaved;
-  const inflight = useRef(false);
-  const flush = useCallback(async ({ force = false } = {}) => {
-    clearTimeout(timer.current);
-    const changes = pending.current;
-    if (!Object.keys(changes).length) return;
-    // Önceki kayıt sürerken ikinci istek gönderilmez (sürüm sırası korunur).
-    if (inflight.current) { timer.current = setTimeout(() => flush({ force }), 300); return; }
-    pending.current = {};
-    setState("saving");
-    inflight.current = true;
-    const res = await patch(`/api/tools/notes/${note.id}`, shared && !force ? { ...changes, base_version: version.current } : changes).finally(() => { inflight.current = false; });
-    if (res.ok) {
-      if (res.data?.item) { version.current = res.data.item.version; onSavedRef.current?.(res.data.item); } else onSavedRef.current?.({ ...latest.current, updatedAt: new Date().toISOString() });
-      if (!Object.keys(pending.current).length) setState(res.queued ? "queued" : "saved");
-      setSavedAt(new Date());
-    } else {
-      pending.current = { ...changes, ...pending.current };
-      setState(res.error?.status === 409 ? "conflict" : "error");
-    }
-  }, [note.id, shared]);
-
-  const change = useCallback((p) => {
-    if (readOnly) return;
-    setDraft((prev) => ({ ...prev, ...p }));
-    Object.keys(p).forEach((k) => { if (editableKeys.includes(k)) pending.current[k] = p[k]; });
-    setState("dirty");
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => flush(), 800);
-  }, [flush, readOnly]);
-  // Yalnız kapanırken (not değişince / görünümden çıkınca) bekleyen değişiklik gönderilir.
-  const flushRef = useRef(flush);
-  flushRef.current = flush;
-  useEffect(() => () => { clearTimeout(timer.current); if (Object.keys(pending.current).length) flushRef.current(); }, []);
+  /** Kimlikle ya da başlıkla not açar. */
+  const openNote = useCallback((target) => (typeof target === "object" && target ? onOpenTitle?.(target.title, target.id) : typeof target === "number" ? onOpenTitle?.(null, target) : onOpenTitle?.(target)), [onOpenTitle]);
+  const setMode = (m) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m); } catch { /* yoksay */ } };
   useEffect(() => {
     if (!autoFocus || readOnly) return;
-    if ((latest.current.title || "") === "Yeni not" && titleRef.current) { titleRef.current.focus(); titleRef.current.select(); } else ref.current?.focus();
-  }, [autoFocus, readOnly]);
+    if ((latest.current.title || "") === "Yeni not" && titleRef.current) { titleRef.current.focus(); titleRef.current.select(); } else (blocksRef.current || ref.current)?.focus();
+  }, [autoFocus, readOnly, latest]);
 
   const setBody = (r) => {
     change({ body: r.value });
@@ -304,7 +308,8 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
     if (e.key === "Tab" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setBody(indentLines(ta.value, ta.selectionStart, ta.selectionEnd, e.shiftKey)); }
   };
 
-  const headings = useMemo(() => headingsOf(draft.body), [draft.body]);
+  const slowBody = useSettled(draft.body || "");
+  const headings = useMemo(() => headingsOf(slowBody), [slowBody]);
   const goTo = (line) => {
     const target = previewRef.current?.querySelector(`[data-line="${line}"]`);
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -319,16 +324,15 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
     }
   };
 
-  const stats = useMemo(() => textStats(draft), [draft]);
-  const outgoing = useMemo(() => wikiLinks(draft.body).map((title) => ({ title, note: findByTitle(notes, title) })), [draft.body, notes]);
-  const incoming = useMemo(() => backlinks(notes, draft), [notes, draft]);
+  const stats = useMemo(() => textStats({ title: draft.title, checklist: draft.checklist, body: slowBody }), [slowBody, draft.title, draft.checklist]);
+  const outgoing = useMemo(() => wikiLinks(slowBody).map((title) => ({ title, note: findByTitle(notes, title) })), [slowBody, notes]);
   const hasNote = useCallback((title) => Boolean(findByTitle(notes, title)), [notes]);
   const tree = useMemo(() => notebookTree(notebooks), [notebooks]);
   const project = projects.find((p) => Number(p.id) === Number(draft.project_id));
   const linked = (draft.contact_ids || []).map((id) => contacts.find((c) => Number(c.id) === Number(id))).filter(Boolean);
-  const showWrite = !readOnly && mode !== "preview";
-  const showPreview = readOnly || mode !== "write";
-  const selection = () => (ref.current ? ref.current.value.slice(ref.current.selectionStart, ref.current.selectionEnd) : "");
+  const showWrite = !readOnly && !onBlocks && mode !== "preview";
+  const showPreview = !onBlocks && (readOnly || mode !== "write");
+  const selection = () => (blocksRef.current ? blocksRef.current.selection() : ref.current ? ref.current.value.slice(ref.current.selectionStart, ref.current.selectionEnd) : "");
   const addTag = () => {
     const t = tagInput.trim().replace(/^#/, "");
     setTagInput("");
@@ -339,6 +343,7 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
     { label: "Sürüm geçmişi", icon: "undo", onClick: () => onAction("versions", draft) },
     owner && { label: note.share_count ? `Paylaşım (${note.share_count} kişi)` : "Paylaş…", icon: "userPlus", onClick: () => onAction("share", draft) },
     !readOnly && { label: "Proje / kişi bağla…", icon: "link", onClick: () => onAction("links", draft) },
+    !readOnly && { label: onBlocks ? "Metin olarak düzenle" : "Blok düzenleyiciye dön", icon: "edit", onClick: () => setSurface(onBlocks ? "text" : "blocks") },
     "-",
     { label: "Yapılacaklar'a görev ekle", icon: "checkSquare", onClick: () => onAction("task", draft, selection()) },
     { label: "Ajandaya etkinlik ekle", icon: "calendar", onClick: () => onAction("event", draft) },
@@ -358,25 +363,35 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
   ].filter(Boolean);
 
   return (
-    <article className={`nt-editor${focus ? " is-focus" : ""}`} style={draft.color ? { "--nt-cover": draft.color } : undefined} aria-label="Not düzenleyici">
+    <article className={`nt-editor${onBlocks ? " is-blocks" : ""}${focus ? " is-focus" : ""}${embedded ? " is-embedded" : ""}`} style={draft.color ? { "--nt-cover": draft.color } : undefined} aria-label="Not düzenleyici">
       {note.deleted_at && <div className="nt-banner"><Icon name="trash" size={14} /> Bu not çöp kutusunda.<button type="button" className="btn btn--sm btn--primary" onClick={() => onAction("restore", draft)}>Geri al</button></div>}
       {note.access === "viewer" && !note.deleted_at && <div className="nt-banner nt-banner--info"><Icon name="eye" size={14} /> {note.owner?.name || "Not sahibi"} bu notu sizinle görüntüleyici olarak paylaştı.</div>}
       {note.access === "editor" && <div className="nt-banner nt-banner--info"><Icon name="users" size={14} /> {note.owner?.name || "Not sahibi"} ile ortak not · düzenleyebilirsiniz.</div>}
       {state === "conflict" && (
-        <div className="nt-banner nt-banner--warn" role="alert"><Icon name="alert" size={14} /> Not siz yazarken başka biri tarafından değiştirildi.
-          <button type="button" className="btn btn--sm" onClick={() => onAction("reload", draft)}>Güncel hâli al</button>
-          <button type="button" className="btn btn--sm btn--primary" onClick={() => flush({ force: true })}>Benimkini kaydet</button>
+        <div className="nt-conflict" role="alert">
+          <div className="nt-banner nt-banner--warn">
+            <Icon name="alert" size={14} /> Bu not başka bir yerde de değişmiş. Yazdıklarınız kaybolmadı.
+            <button type="button" className="btn btn--sm" onClick={() => setCompare((v) => !v)} aria-expanded={compare}>{compare ? "Karşılaştırmayı gizle" : "Karşılaştır"}</button>
+            <button type="button" className="btn btn--sm" onClick={() => resolve("mine")}>Benimkini kaydet</button>
+            <button type="button" className="btn btn--sm btn--primary" onClick={async () => { const r = await resolve("both"); if (r?.reload) onAction?.("reload", draft); if (r?.copy) onAction?.("copied", r.copy); }}>İkisini de sakla</button>
+          </div>
+          {compare && <div className="nt-compare"><section><h4>Benim yazdığım</h4><pre>{draft.body || "(boş)"}</pre></section><section><h4>{theirs?.updated_by_name || "Güncel hâli"}</h4><pre>{theirs?.body || "(boş)"}</pre></section></div>}
         </div>
       )}
+      {saveError && <div className="nt-banner nt-banner--warn" role="alert"><Icon name="alert" size={14} /> {saveError} Yazdıklarınız bu cihazda duruyor.</div>}
+      {recovered && <div className="nt-banner nt-banner--info" role="status"><Icon name="undo" size={14} /> Kaydedilmemiş yazınız geri getirildi.</div>}
+      {tooLong && <div className="nt-banner nt-banner--warn" role="alert"><Icon name="alert" size={14} /> Not çok uzun, bu yüzden son değişiklikler kaydedilmiyor (en çok yaklaşık 200.000 karakter). Yazdıklarınız bu cihazda duruyor; bir bölümünü yeni sayfaya taşıyın.</div>}
+      <PageHeader slot="top" note={draft} readOnly={readOnly} owner={owner} notes={notes} notebooks={notebooks} onChange={change} onOpenNote={openNote} onAction={onAction} go={go} />
       <header className="nt-editor__head">
         <div className="nt-editor__titlerow">
           {readOnly ? (draft.emoji && <span className="nt-emoji__btn has-value">{draft.emoji}</span>) : <EmojiPicker value={draft.emoji} onChange={(emoji) => change({ emoji })} />}
-          <input ref={titleRef} className="nt-editor__title" value={draft.title || ""} placeholder="Başlıksız not" readOnly={readOnly} maxLength={200} aria-label="Başlık" onChange={(e) => change({ title: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); ref.current?.focus(); } }} onBlur={() => flush()} />
+          <input ref={titleRef} className="nt-editor__title" value={draft.title || ""} placeholder="Başlıksız not" readOnly={readOnly} maxLength={200} aria-label="Başlık" onChange={(e) => change({ title: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (blocksRef.current || ref.current)?.focus(); } }} onBlur={() => flush()} />
           {owner && !note.deleted_at && <button type="button" className={`icon-btn ${draft.pinned ? "is-on" : ""}`} title={draft.pinned ? "Sabitlemeyi kaldır" : "Sabitle"} aria-pressed={draft.pinned} onClick={() => change({ pinned: !draft.pinned })}><Icon name="pin" /></button>}
           {owner && !note.deleted_at && <TimeMenu value={draft.remind_at} onChange={(remind_at) => change({ remind_at })} />}
           <button type="button" className={`icon-btn ${focus ? "is-on" : ""}`} title={focus ? "Odak modundan çık (esc)" : keyLabel("Odak modu (⌘.)")} aria-pressed={focus} onClick={onToggleFocus}><Icon name="eye" /></button>
           <MenuButton items={menu} label="Not işlemleri" />
         </div>
+        <PageHeader slot="props" note={draft} readOnly={readOnly} owner={owner} notes={notes} notebooks={notebooks} onChange={change} onOpenNote={openNote} onAction={onAction} go={go} />
         <div className="nt-editor__meta">
           {owner && !note.deleted_at ? (
             <select className="select-sm" value={draft.notebook_id ?? ""} onChange={(e) => change({ notebook_id: e.target.value ? Number(e.target.value) : null })} aria-label="Defter">
@@ -391,8 +406,9 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
           )}
           {draft.remind_at && owner && <span className={`chip nt-remind${new Date(draft.remind_at) < new Date() ? " is-past" : ""}`}><Icon name="bell" size={12} /> {formatDate(draft.remind_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>}
           <span className="nt-spacer" />
-          {headings.length > 1 && <MenuButton icon="list" label="İçindekiler" items={headings.map((h) => ({ label: `${"\u2003".repeat(h.level - 1)}${h.text}`, onClick: () => setTimeout(() => goTo(h.line), 0) }))} />}
-          {!readOnly && (
+          {headings.length > 1 && <MenuButton icon="list" label="İçindekiler" items={headings.map((h) => ({ label: `${"\u2003".repeat(h.level - 1)}${h.text}`, onClick: () => setTimeout(() => (blocksRef.current ? blocksRef.current.goToHeading(headings.indexOf(h)) : goTo(h.line)), 0) }))} />}
+          {!readOnly && !onBlocks && <button type="button" className="btn btn--sm" onClick={() => setSurface("blocks")}>Blok düzenleyiciye dön</button>}
+          {!readOnly && !onBlocks && (
             <Segmented value={mode} onChange={setMode} size="sm" ariaLabel="Görünüm" options={[{ value: "write", label: "Yaz" }, { value: "split", label: "Yan yana" }, { value: "preview", label: "Önizleme" }]} />
           )}
         </div>
@@ -415,7 +431,31 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(e) => { const files = imagesOf({ files: e.target.files }); e.target.value = ""; if (files.length) addImages(files); }} />
       {uploadError && <div className="nt-banner nt-banner--warn" role="alert"><Icon name="alert" size={14} /> {uploadError}<button type="button" className="btn btn--sm" onClick={() => setUploadError("")}>Kapat</button></div>}
       {draft.kind === "checklist" && <ChecklistEditor items={draft.checklist || []} onChange={(checklist) => change({ checklist })} readOnly={readOnly} />}
-      <div className={`nt-editor__body is-${readOnly ? "preview" : mode}`}>
+      {onBlocks && (
+        <div className="nt-blocks" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) flush(); }}>
+          <BlockGuard onFail={() => flush()} onText={() => setSurface("text")}>
+          <BlockEditor
+            ref={blocksRef}
+            value={draft.body || ""}
+            onChange={setBlocks}
+            readOnly={readOnly}
+            notes={notes}
+            onOpenNote={openNote}
+            onCreatePage={readOnly || !owner ? undefined : createPage}
+            onImage={uploadImage}
+            onTaskSend={readOnly ? undefined : (task) => onAction?.("sendTask", latest.current, task)}
+            people={people}
+            personHref={personHref}
+            onOpenPerson={(id) => go?.("contacts", String(id))}
+            drawings={drawings}
+            renderDrawing={renderDrawing}
+            onError={setUploadError}
+          />
+          </BlockGuard>
+        </div>
+      )}
+      {viewing != null && drawings[viewing] && <DrawingViewer noteId={note.id} items={drawings} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
+      {!onBlocks && <div className={`nt-editor__body is-${readOnly ? "preview" : mode}`}>
         {showWrite && (
           <div className="nt-write">
             <textarea
@@ -450,7 +490,8 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
             <MarkdownView text={draft.body || ""} onWiki={(t) => onOpenTitle(t)} hasNote={hasNote} onToggleTask={readOnly ? undefined : (line) => change({ body: toggleTaskLine(latest.current.body || "", line) })} readOnly={readOnly} taskActions={taskActions} empty={<p className="muted">Önizlenecek metin yok.</p>} />
           </div>
         )}
-      </div>
+      </div>}
+      <PageFooter note={draft} readOnly={readOnly} owner={owner} notes={notes} notebooks={notebooks} onChange={change} onOpenNote={openNote} onAction={onAction} go={go} />
       <DrawingStrip noteId={note.id} count={drawingCount} />
       <footer className="nt-tags">
         <Icon name="tag" size={14} />
@@ -458,7 +499,7 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
         {!readOnly && <input list="nt-tags-list" value={tagInput} placeholder="Etiket ekle" aria-label="Etiket ekle" onChange={(e) => setTagInput(e.target.value)} onBlur={() => tagInput && addTag()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(); } }} />}
         <datalist id="nt-tags-list">{tagSuggestions.map((t) => <option key={t} value={t} />)}</datalist>
       </footer>
-      {(outgoing.length > 0 || incoming.length > 0 || project || linked.length > 0) && (
+      {(outgoing.length > 0 || project || linked.length > 0) && (
         <section className="nt-links" aria-label="Bağlantılar">
           {(project || linked.length > 0) && (
             <div className="nt-links__group">
@@ -473,12 +514,6 @@ export default function NoteEditor({ note, notes = [], notebooks = [], projects 
             <div className="nt-links__group">
               <h4>Bu notun bağlantıları</h4>
               <div className="nt-links__chips">{outgoing.map((l) => <button key={l.title} type="button" className={`chip chip--btn${l.note ? "" : " is-missing"}`} onClick={() => onOpenTitle(l.title)} title={l.note ? "Notu aç" : "Bu adda not yok — oluştur"}>{l.note?.emoji || <Icon name={l.note ? "note" : "plus"} size={12} />} {l.title}</button>)}</div>
-            </div>
-          )}
-          {incoming.length > 0 && (
-            <div className="nt-links__group">
-              <h4>Geri bağlantılar ({incoming.length})</h4>
-              <ul className="nt-backlinks">{incoming.map(({ note: n, line }) => <li key={n.id}><button type="button" onClick={() => onOpenTitle(n.title, n.id)}><strong>{n.emoji ? `${n.emoji} ` : ""}{n.title || "Başlıksız not"}</strong><small>{line}</small></button></li>)}</ul>
             </div>
           )}
         </section>

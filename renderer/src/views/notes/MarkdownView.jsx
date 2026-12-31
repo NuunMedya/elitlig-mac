@@ -2,6 +2,7 @@
 // noteCore.parseBlocks çıktısı React öğelerine çevrilir (XSS yok).
 import React from "react";
 import { dueTone, parseBlocks } from "../../lib/noteCore";
+import { toneOf } from "./blocks/blockCore";
 
 const SAFE_HREF = /^(https?:\/\/|mailto:|tel:)/i;
 
@@ -12,6 +13,7 @@ export const Inline = ({ tokens = [], onWiki, hasNote }) => tokens.map((t, i) =>
   if (t.type === "bold") return <strong key={key}><Inline tokens={t.children} onWiki={onWiki} hasNote={hasNote} /></strong>;
   if (t.type === "italic") return <em key={key}><Inline tokens={t.children} onWiki={onWiki} hasNote={hasNote} /></em>;
   if (t.type === "strike") return <s key={key}><Inline tokens={t.children} onWiki={onWiki} hasNote={hasNote} /></s>;
+  if (t.type === "mark") return <mark key={key} className={`bk-hl is-${t.color}`}><Inline tokens={t.children} onWiki={onWiki} hasNote={hasNote} /></mark>;
   if (t.type === "link") {
     if (!SAFE_HREF.test(t.href)) return <Inline key={key} tokens={t.children} />;
     return <a key={key} href={t.href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}><Inline tokens={t.children} /></a>;
@@ -49,6 +51,11 @@ const Blocks = ({ blocks, onWiki, hasNote, onToggleTask, readOnly, taskActions }
   if (b.type === "hr") return <hr key={key} />;
   if (b.type === "code") return <pre key={key} className="nt-md__pre"><code>{b.text}</code></pre>;
   if (b.type === "quote") return <blockquote key={key}><Blocks blocks={b.children} onWiki={onWiki} hasNote={hasNote} readOnly /></blockquote>;
+  if (b.type === "callout") {
+    const tone = toneOf(b.tone);
+    return <div key={key} className={`nt-md__callout is-${tone.key}`}><span aria-hidden="true">{b.icon || tone.icon}</span><div>{b.title.length > 0 && <p>{inline(b.title)}</p>}<Blocks blocks={b.children} onWiki={onWiki} hasNote={hasNote} readOnly /></div></div>;
+  }
+  if (b.type === "toggle") return <details key={key} className="nt-md__toggle"><summary>{inline(b.title)}</summary><Blocks blocks={b.children} onWiki={onWiki} hasNote={hasNote} readOnly /></details>;
   if (b.type === "table") {
     return (
       <div key={key} className="nt-md__tablewrap">

@@ -1,0 +1,28 @@
+/* Sayfa bileşenlerinin renk ve ölçü belirteçleri (masaüstü). pages.css siteyle aynıdır; yalnız bu dosya değişir. */
+.np {
+  --np-bg: var(--surface); --np-bg2: var(--surface-2); --np-bg3: var(--surface-3);
+  --np-line: var(--border); --np-line2: var(--border-strong);
+  --np-text: var(--text); --np-ink: var(--text-2); --np-muted: var(--muted);
+  --np-tone: var(--tool); --np-toneink: var(--tool-text); --np-soft: var(--tool-soft); --np-toneline: color-mix(in srgb, var(--tool) 35%, transparent);
+  --np-bad: var(--red); --np-badsoft: var(--red-soft); --np-shadow: var(--shadow-lg);
+  --np-fs: 13.5px; --np-top: 0; --np-z: 70;
+}
+.np-ic { display: inline-block; vertical-align: -0.14em; font-size: 14px; }
+.np-ic--ui { display: inline-grid; place-items: center; vertical-align: -2px; }
+.np-row__tog .np-ic, .np-tab .np-ib .np-ic { font-size: 11px; }
+.np-spin { animation: np-turn 0.9s linear infinite; }
+@keyframes np-turn { to { transform: rotate(360deg); } }
+.np-menu .icon-btn { width: 26px; height: 26px; border-radius: 7px; color: var(--np-muted); }
+.np-row__acts .np-menu .icon-btn { width: 22px; height: 22px; }
+.np-row__acts:has([aria-expanded="true"]) { display: flex; }
+.np-side__top .np-menu .icon-btn { width: 34px; height: 34px; border-radius: 10px; background: var(--np-soft); color: var(--np-toneink); }
+.np-cover__acts .np-menu .icon-btn { background: var(--np-bg); }
+/* Uygulamanın genel alan ve menü düğmesi görünümü sayfa içinde sadeleşir. */
+.np :is(.np-title, .np-desc, .np-quickadd textarea, .np-findbox__in input, .np-dbsearch input) { border: 0 !important; background: none !important; box-shadow: none !important; }
+.np-menu .menu__trigger { height: 30px; border: 0; background: none; box-shadow: none; padding: 0 9px; color: var(--np-muted); font-weight: 400; }
+.np-menu .menu__trigger:hover, .np-menu .menu__trigger[aria-expanded="true"] { background: var(--np-bg3); color: var(--np-text); }
+.np-menu.is-on .menu__trigger { color: var(--np-toneink); }
+.np-menu:is(.np-th, .np-calc) { padding: 0; }
+.np-menu:is(.np-th, .np-calc) .menu__trigger { width: 100%; height: 100%; justify-content: flex-start; border-radius: 0; color: inherit; font: inherit; font-weight: inherit; overflow: hidden; }
+.np-menu.np-calc .menu__trigger { justify-content: flex-end; }
+.np-menu:is(.np-th, .np-calc) .menu__trigger > svg:last-child, .np-menu.np-calc .menu__trigger > svg:first-child { display: none; }

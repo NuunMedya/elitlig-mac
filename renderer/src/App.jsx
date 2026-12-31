@@ -1,4 +1,5 @@
 // Uygulama kabuğu: giriş kontrolü, kenar çubuğu, görünümler, komut paleti.
+import { setNoteUser } from "./lib/noteUser";
 import { startFocusSync } from "./lib/focusSync";
 import React, { lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmProvider, Icon, Kbd, Modal, Spinner, isMac, keyLabel, useToast } from "./components/ui";
@@ -84,10 +85,10 @@ const readRoute = () => {
 export default function App() {
   const [auth, setAuth] = useState(null);
 
-  const loadAuth = useCallback(() => window.elitlig.auth.state().then(setAuth), []);
+  const loadAuth = useCallback(() => window.elitlig.auth.state().then((next) => { setNoteUser(next?.signedIn ? next.user?.id : null); setAuth(next); }), []);
   useEffect(() => {
     loadAuth();
-    return window.elitlig.auth.onChange(() => loadAuth());
+    return window.elitlig.auth.onChange((e) => { if (e?.signedIn === false) setNoteUser(null); loadAuth(); });
   }, [loadAuth]);
 
   if (!auth) return <div className="boot"><Spinner label="Açılıyor…" /></div>;

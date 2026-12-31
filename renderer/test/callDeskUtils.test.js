@@ -68,3 +68,8 @@ test("doluluk: kapalı saat dolu sayılır, geçmiş gün hesaba katılmaz", () 
   expect(hours).toEqual([{ hour: 21, free: { "2026-12-29": 1 } }]);
   expect(occupancyData([])).toEqual({ venues: [], days: [], hours: [] });
 });
+
+test("24 saat açık sahanın 01:00 maçı aynı günün saatiyle yazılır", () => {
+  const vars = textVars({ slot: { date: "2027-01-01", hour: 1, minute: 0, venue_name: "Elit Arena", starts_at: "2026-12-31T22:00:00.000Z" } });
+  expect(fillText("{tarih} saat {saat}", vars)).toBe("1 Ocak Cuma saat 01:00");
+});

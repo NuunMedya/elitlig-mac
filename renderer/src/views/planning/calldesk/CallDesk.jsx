@@ -5,10 +5,11 @@
 // son kayıt geri alınabilir. Site ve masaüstünde aynıdır.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, NotesPanel, cls, contact, load, openUrl, send, store } from "./kit";
-import { AFTER_RESULTS, CONFIRM_RESULTS, DECLINE_REASONS, QUEUE_GROUPS, RATINGS, RESULTS, ago, callbackPresets, clock, dueText, durationText, fillText, groupOf, lower, nextTeam, outcomeOf, reasonText, slotKey, slotShort, textVars, toLocalInput } from "./callDeskUtils";
+import { AFTER_RESULTS, CONFIRM_RESULTS, DECLINE_REASONS, QUEUE_GROUPS, RATINGS, RESULTS, ago, callbackPresets, clock, dueText, fillText, groupOf, lower, nextTeam, outcomeOf, reasonText, slotKey, slotShort, textVars, toLocalInput } from "./callDeskUtils";
 import MatchCancel from "./MatchCancel";
 import SlotChoice from "./SlotChoice";
 import TeamScore from "./TeamScore";
+import TeamTalks from "./TeamTalks";
 import { MessageBox, TextsDialog, useTexts } from "./CallTexts";
 import "./callDesk.css";
 
@@ -164,8 +165,10 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
     const body = { venueId: slot.venue_public_id, date: slot.date, hour: slot.hour, minute: slot.minute, teamId };
     const next = nextTeam(visible, teamId, skipped);
     try {
-      await send("post", "/call-desk/confirmations", { ...body, status, note: note.trim() || undefined, durationSeconds: timer ? Math.round((Date.now() - timer) / 1000) : undefined });
-      setLast({ confirm: body, teamId, name: current.team_name, label: outcomeOf(status).label, note });
+      const saved = await send("post", "/call-desk/confirmations", { ...body, status, note: note.trim() || undefined, durationSeconds: timer ? Math.round((Date.now() - timer) / 1000) : undefined });
+      // Az önce yazılmış aynı yanıt yeni kayıt değildir; geri alınacak bir şey yoktur.
+      if (saved?.repeated) { setLast(null); onNotice?.("Bu yanıt az önce kaydedilmişti."); }
+      else setLast({ confirm: { ...body, call_id: saved?.call_id || undefined }, previous: confirming.confirmation?.status || "", teamId, name: current.team_name, label: outcomeOf(status).label, note });
       setNotes((all) => ({ ...all, [teamId]: "" }));
       await loadQueue(next?.team_id ?? null);
       loadToday(staff.me);
@@ -192,7 +195,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
     busyRef.current = true;
     setBusy(true);
     try {
-      if (last.confirm) await send("post", "/call-desk/confirmations", { ...last.confirm, status: "clear" });
+      if (last.confirm) await send("post", "/call-desk/confirmations", { ...last.confirm, status: last.previous || "clear", restore: true });
       else {
         const data = await send("delete", `/call-desk/results/${last.callId}`);
         if (data.hold_kept) onNotice?.("Görüşme geri alındı. Ayrılan saate rakip bulunduğu için maç duruyor.");
@@ -404,9 +407,7 @@ export default function CallDesk({ source = "", onSource, onNotice, onOpenTeam, 
       {current && !compact ? (
         <aside className="cd-side" aria-label={`${current.team_name} geçmişi`}>
           <section><h3>Son görüşmeler</h3>
-            {summary?.failed ? <p className="cd-muted">Geçmiş yüklenemedi. <button type="button" className="cd-link" onClick={() => loadSummary(teamId)}>Yeniden dene</button></p> : !summary ? <p className="cd-muted">Yükleniyor…</p> : calls.length ? (
-              <ul className="cd-history">{calls.slice(0, 5).map((item) => <li key={item.call_id}><i className={`cd-dot is-${outcomeOf(item.outcome).tone}`} /><div><b>{outcomeOf(item.outcome).label}</b><small>{[ago(item.created_at), item.created_by_name, durationText(item.duration_seconds)].filter(Boolean).join(" · ")}</small>{item.reason_label ? <p>Neden: {item.reason_label}</p> : null}{item.note ? <p>{item.note}</p> : null}</div></li>)}</ul>
-            ) : <p className="cd-muted">Bu takımla henüz görüşülmedi.</p>}
+            {summary?.failed ? <p className="cd-muted">Geçmiş yüklenemedi. <button type="button" className="cd-link" onClick={() => loadSummary(teamId)}>Yeniden dene</button></p> : !summary ? <p className="cd-muted">Yükleniyor…</p> : <TeamTalks teamId={teamId} calls={calls} />}
           </section>
           <TeamScore key={`score${teamId}`} teamId={teamId} onNotice={onNotice} onChanged={onChanged} />
           {recent.length || upcoming.length ? (

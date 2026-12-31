@@ -95,6 +95,18 @@ export function dueText(value, now = new Date()) {
   if (date <= now) return { late: true, label: diff === 0 ? `${time} · gecikti` : diff === -1 ? "Dünden kaldı" : `${-diff} gün gecikti` };
   return { late: false, label: diff === 0 ? `Bugün ${time}` : diff === 1 ? `Yarın ${time}` : diff < 7 ? `${DAYS_SHORT[date.getDay()]} ${time}` : `${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)} ${time}` };
 }
+/**
+ * Saat takvimde ertesi güne mi düşüyor? Sahanın açılışını bilen sunucu söyler
+ * (starts_at, yoksa label); ikisi de yoksa 06:00'dan küçük saat gecedir.
+ */
+export function isNight(slot) {
+  if (!slot?.date || slot.hour === null || slot.hour === undefined) return false;
+  const start = slot.starts_at ? new Date(slot.starts_at).getTime() : NaN;
+  if (!Number.isNaN(start)) return new Date(start + 3 * 3600000).toISOString().slice(0, 10) > String(slot.date).slice(0, 10);
+  if (/ gecesi /.test(slot.label || "")) return true;
+  if (/^\d\d\.\d\d /.test(slot.label || "")) return false;
+  return Number(slot.hour) < 6;
+}
 export const dayTitle = (iso) => { const date = isoDay(iso); return `${date.getDate()} ${MONTHS[date.getMonth()]} ${DAYS[date.getDay()]}`; };
 export const slotShort = (slot) => { const date = isoDay(slot.date); return `${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)} ${DAYS_SHORT[date.getDay()]} ${hhmm(slot.hour, slot.minute)}`; };
 
@@ -149,10 +161,15 @@ const VAR_RE = /\{([^{}\n]{1,24})\}/g;
 /** Metnin değişkenleri: seçili saat ve takım bilgisinden. */
 export function textVars({ teamName = "", contactName = "", slot = null, me = "" } = {}) {
   const first = String(contactName || "").trim().split(/\s+/)[0] || "";
+  // Gece yarısını geçen saat yazıldığı günün gecesidir: "1 Ocak Cuma gecesi saat 01:00 (2 Ocak)".
+  const night = isNight(slot);
+  const day = slot?.date ? `${dayTitle(slot.date)}${night ? " gecesi" : ""}` : "";
+  const next = night ? isoDay(slot.date) : null;
+  if (next) next.setDate(next.getDate() + 1);
   return {
     takım: teamName, yetkili: first, kişi: first, ben: String(me || "").trim().split(/\s+/)[0] || "",
-    tarih: slot?.date ? dayTitle(slot.date) : "", gün: slot?.date ? dayTitle(slot.date) : "",
-    saat: slot?.hour != null ? hhmm(slot.hour, slot.minute) : "", saha: slot?.venue_name || slot?.venueName || "",
+    tarih: day, gün: day,
+    saat: slot?.hour != null ? `${hhmm(slot.hour, slot.minute)}${next ? ` (${next.getDate()} ${MONTHS[next.getMonth()]})` : ""}` : "", saha: slot?.venue_name || slot?.venueName || "",
   };
 }
 /** Değişkenleri doldurur; bilinmeyen yetkili adı cümleyi bozmadan düşer, diğerleri "…" olur. */

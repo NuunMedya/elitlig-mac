@@ -12,7 +12,7 @@ export const refreshAll = () => window.dispatchEvent(new Event(REFRESH_EVENT));
 export const request = (opts) => bridge().request(opts);
 export const get = (path, query) => request({ path, query });
 export const post = (path, body, extra = {}) => request({ method: "POST", path, body, ...extra });
-export const patch = (path, body) => request({ method: "PATCH", path, body });
+export const patch = (path, body, extra = {}) => request({ method: "PATCH", path, body, ...extra });
 export const put = (path, body) => request({ method: "PUT", path, body });
 export const del = (path) => request({ method: "DELETE", path });
 

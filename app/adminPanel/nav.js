@@ -29,10 +29,14 @@ const NATIVE_ROUTES = Object.freeze({
   "/yonetim/araclar/mesajlar": "messages",
   "/yonetim/araclar/rehber": "contacts",
   "/yonetim/araclar/ekipman": "equipment",
+  "/yonetim/araclar/arac-takimi": "toolkit",
   "/yonetim/araclar/hesap-araclari": "calc",
   "/yonetim/araclar/odak-sayaci": "focus",
   "/yonetim/talepler": "requests",
 });
+
+// Yerel ekranı başka adla duran araç (Saha ve maç planlama): kenar çubuğunda yinelenmez.
+const WEB_ONLY_HIDDEN = new Set(["/yonetim/araclar/cagri-merkezi"]);
 
 const normalizePath = (value = "") => String(value).replace(/ı/g, "i").replace(/\/+$/, "") || "/";
 
@@ -58,6 +62,10 @@ const cleanItem = (item) => ({
   icon: item.icon ? String(item.icon) : undefined,
   keywords: [item.keywords, item.formerly].filter(Boolean).join(" ") || undefined,
 });
+
+/** Masaüstünde yerel karşılığı olmayan web araçları (ör. Belgeler) işaretlenir; kenar çubuğunda yalnız bunlar görünür. */
+const markWebTools = (groups) => groups.map((g) => (g.tools
+  ? { ...g, items: g.items.map((i) => (NATIVE_ROUTES[normalizePath(i.path.split("?")[0])] || WEB_ONLY_HIDDEN.has(i.path) ? i : { ...i, webOnly: true })) } : g));
 
 /** Kopyadan, kullanıcının yetkisine göre süzülmüş gruplar (boş gruplar düşer). */
 function groupsFromSnapshot(user, snapshot = SNAPSHOT) {
@@ -103,7 +111,7 @@ function sanitizePublished(groups) {
 function navFor(user, published = null) {
   const key = userKey(user);
   const fromWeb = published && published.userKey === key && Array.isArray(published.groups) ? published.groups : null;
-  return { source: fromWeb ? "web" : "snapshot", groups: fromWeb || groupsFromSnapshot(user), actions: actionsFor(user) };
+  return { source: fromWeb ? "web" : "snapshot", groups: markWebTools(fromWeb || groupsFromSnapshot(user)), actions: actionsFor(user) };
 }
 
 /** Gömülü panelin yolu yerel bir araca karşılık geliyor mu? (sorgulu adresler panelde kalır) */

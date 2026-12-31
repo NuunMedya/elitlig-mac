@@ -74,7 +74,10 @@ export function TemplatePicker({ onPick, onClose }) {
   );
 }
 
-export function ShareDialog({ note, onClose, onSaved }) {
+export function ShareDialog({ note, hasChildren = false, onClose, onSaved }) {
+  const isDatabase = note.page_type === "database";
+  const [inherited, setInherited] = useState([]);
+  const [withChildren, setWithChildren] = useState(false); // yeni eklenen kişi alt sayfaları da görsün mü
   const result = useResult();
   const [shares, setShares] = useState(null);
   const [initial, setInitial] = useState([]);
@@ -82,13 +85,13 @@ export function ShareDialog({ note, onClose, onSaved }) {
   const [cands, setCands] = useState([]);
   const [role, setRole] = useState("editor");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { get(`/api/tools/notes/${note.id}`).then((r) => { const s = r.ok ? r.data.item.shares || [] : []; setShares(s); setInitial(s); }); }, [note.id]);
+  useEffect(() => { get(`/api/tools/notes/${note.id}`).then((r) => { const s = r.ok ? r.data.item.shares || [] : []; setShares(s); setInitial(s); setInherited(r.data?.item?.inherited_shares || []); }); }, [note.id]);
   useEffect(() => { const t = setTimeout(() => get("/api/tools/notes/share-candidates", { q: q.trim() || undefined }).then((r) => setCands(r.ok ? r.data.items || [] : [])), 250); return () => clearTimeout(t); }, [q]);
   const chosen = new Set((shares || []).map((s) => Number(s.user_id)));
-  const changed = JSON.stringify((shares || []).map((s) => [s.user_id, s.role])) !== JSON.stringify(initial.map((s) => [s.user_id, s.role]));
+  const changed = JSON.stringify((shares || []).map((s) => [s.user_id, s.role, Boolean(s.include_children)])) !== JSON.stringify(initial.map((s) => [s.user_id, s.role, Boolean(s.include_children)]));
   const save = async () => {
     setBusy(true);
-    const res = await put(`/api/tools/notes/${note.id}/shares`, { shares: shares.map((s) => ({ user_id: s.user_id, role: s.role })) });
+    const res = await put(`/api/tools/notes/${note.id}/shares`, { shares: shares.map((s) => ({ user_id: s.user_id, role: s.role, include_children: isDatabase || Boolean(s.include_children) })) });
     setBusy(false);
     if (result(res, "Paylaşım kaydedildi.")) onSaved(res.data?.shares || shares);
   };
@@ -105,9 +108,10 @@ export function ShareDialog({ note, onClose, onSaved }) {
             <div className="search-box search-box--full"><Icon name="search" size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Yönetim kullanıcısı ara" aria-label="Kullanıcı ara" /></div>
             <select className="select-sm" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Yetki"><option value="editor">Düzenleyebilir</option><option value="viewer">Görüntüleyebilir</option></select>
           </div>
+          {isDatabase ? <p className="muted small">Veri tabanının bütün satırları birlikte paylaşılır.</p> : <label className="nt-share__tick"><input type="checkbox" checked={withChildren} onChange={(e) => { const on = e.target.checked; setWithChildren(on); if (hasChildren || !on) setShares(shares.map((s) => ({ ...s, include_children: on }))); }} /> <span><strong>Alt sayfalarla birlikte paylaş</strong><small>Sonradan eklenen alt sayfalar da açılır. Kapalıyken alt sayfalar görünmez.</small></span></label>}
           <div className="nt-people">
             {cands.filter((c) => !chosen.has(Number(c.id))).slice(0, 8).map((u) => (
-              <button key={u.id} type="button" className="nt-person" onClick={() => setShares([...shares, { user_id: u.id, name: u.name, username: u.username, role }])}>
+              <button key={u.id} type="button" className="nt-person" onClick={() => setShares([...shares, { user_id: u.id, name: u.name, username: u.username, role, include_children: isDatabase || withChildren }])}>
                 <span className="avatar">{initials(u.name)}</span><span className="nt-person__main"><strong>{u.name}</strong><small>@{u.username}{u.city ? ` · ${u.city}` : ""}</small></span><span className="nt-person__cta">Ekle</span>
               </button>
             ))}
@@ -115,11 +119,12 @@ export function ShareDialog({ note, onClose, onSaved }) {
           <h4 className="muted small">Erişimi olanlar</h4>
           {shares.length === 0 ? <p className="muted small">Henüz kimseyle paylaşılmadı.</p> : shares.map((s) => (
             <div key={s.user_id} className="nt-person">
-              <span className="avatar">{initials(s.name)}</span><span className="nt-person__main"><strong>{s.name}</strong>{s.username && <small>@{s.username}</small>}</span>
+              <span className="avatar">{initials(s.name)}</span><span className="nt-person__main"><strong>{s.name}</strong><small>{[s.username && `@${s.username}`, !isDatabase && s.include_children && "alt sayfalarla birlikte"].filter(Boolean).join(" · ")}</small></span>
               <select className="select-sm" value={s.role} onChange={(e) => setShares(shares.map((x) => (x.user_id === s.user_id ? { ...x, role: e.target.value } : x)))} aria-label={`${s.name} yetkisi`}><option value="editor">Düzenleyebilir</option><option value="viewer">Görüntüleyebilir</option></select>
               <button type="button" className="icon-btn" onClick={() => setShares(shares.filter((x) => x.user_id !== s.user_id))} aria-label={`${s.name} paylaşımını kaldır`}><Icon name="x" /></button>
             </div>
           ))}
+          {inherited.length > 0 && <><h4 className="muted small">Üst sayfadan gelen erişim</h4>{inherited.map((s) => <div key={s.user_id} className="nt-person"><span className="avatar">{initials(s.name)}</span><span className="nt-person__main"><strong>{s.name}</strong><small>"{s.from?.title}" alt sayfalarıyla paylaşıldı</small></span></div>)}</>}
           <p className="muted small">Paylaşılan kişinin Yapılacaklar listesine hatırlatma düşer. Paylaşım için bağlantı gerekir.</p>
         </div>
       )}

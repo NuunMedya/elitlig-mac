@@ -26,8 +26,9 @@ test("yönetici (admin) her bölümü görür; yetki listesi boş olsa da", () =
 
 test("yetkiler web'in kurallarıyla süzülür; izinsiz bölüm görünmez", () => {
   const editor = nav.groupsFromSnapshot({ role: "editor", permissions: ["news.create", "content.pool"] });
-  assert.deepEqual(keys(editor), ["genel", "is-akisi", "icerik", "araclar"]);
-  assert.deepEqual(editor.find((g) => g.key === "icerik").items.map((i) => i.path), ["/editor/haberler", "/icerik-havuzu"]);
+  assert.deepEqual(keys(editor), ["genel", "is-akisi", "icerik-havuzu", "talepler", "icerik", "araclar"]);
+  assert.deepEqual(editor.find((g) => g.key === "icerik").items.map((i) => i.path), ["/editor/haberler"]);
+  assert.ok(paths(editor).includes("/icerik-havuzu"));
   const matches = nav.groupsFromSnapshot({ role: "mac_yoneticisi", permissions: ["matches.view"] });
   assert.ok(paths(matches).includes("/editor/maclar"));
   assert.ok(!paths(matches).includes("/editor/oyuncular"));
