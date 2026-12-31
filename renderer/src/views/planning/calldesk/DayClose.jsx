@@ -9,9 +9,9 @@ import "./callDesk.css";
 const methodLabel = (key) => FEE_METHODS.find(([value]) => value === key)?.[1] || "";
 
 /** Tutar, ödeme yöntemi, borç ya da silme. */
-function FeeDialog({ match, team, onClose, onSaved, onNotice }) {
+function FeeDialog({ match, team, initialStatus = "paid", onClose, onSaved, onNotice }) {
   const [amount, setAmount] = useState(String(team.fee?.amount ?? team.suggested ?? "").replace(".", ","));
-  const [status, setStatus] = useState(team.fee?.status || "paid");
+  const [status, setStatus] = useState(team.fee?.status || initialStatus);
   const [method, setMethod] = useState(team.fee?.method || "nakit");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -51,7 +51,7 @@ export default function DayClose({ onNotice, onOpenTeam, onOpenSlot, onStart, on
   // Tek tık: bilinen tutarla alındı / borçlu. Tutar bilinmiyorsa pencere açılır.
   const mark = async (match, team, status) => {
     const amount = team.fee?.amount ?? team.suggested;
-    if (amount == null) { setDialog({ match, team: { ...team, fee: null } }); return; }
+    if (amount == null) { setDialog({ match, team: { ...team, fee: null }, status }); return; }
     // Takımlar birbirini beklemez: art arda basılan her ücret kaydedilir.
     const key = `${slotKey(match.slot)}:${team.team_id}`;
     if (busy.includes(key)) return;
@@ -134,7 +134,7 @@ export default function DayClose({ onNotice, onOpenTeam, onOpenSlot, onStart, on
             {calls.people.length ? <div className="cd-tablewrap"><table className="cd-table"><thead><tr><th>Kişi</th><th className="is-num">Arama</th><th className="is-num">Ulaşılan</th><th className="is-num">Maç</th></tr></thead><tbody>{calls.people.map((row) => <tr key={row.user_id || "yok"}><td><b>{row.name}</b></td><td className="is-num">{row.calls}</td><td className="is-num">{row.reached}</td><td className="is-num">{row.matches}</td></tr>)}</tbody></table></div> : <p className="cd-muted">Bu günde arama yapılmadı.</p>}</section>
         </div>
       </div>
-      {dialog ? <FeeDialog match={dialog.match} team={dialog.team} onClose={() => setDialog(null)} onSaved={saved} onNotice={onNotice} /> : null}
+      {dialog ? <FeeDialog match={dialog.match} team={dialog.team} initialStatus={dialog.status} onClose={() => setDialog(null)} onSaved={saved} onNotice={onNotice} /> : null}
     </div>
   );
 }
