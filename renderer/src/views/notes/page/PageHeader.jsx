@@ -8,7 +8,7 @@ import { newId, typeOf } from "../../../lib/noteDb";
 import { Ic, Menu, api } from "./kit";
 import { PopButton } from "./Pop";
 import { Cell } from "./cells";
-import { emitRow, mergeRefs, onRow, setPageInfo, usePageInfo, usePages } from "./store";
+import { emitRow, emitSchema, mergeRefs, onRow, patchProps, setPageInfo, usePageInfo, usePages } from "./store";
 
 function CoverPicker({ value, onPick, onError, close }) {
   const [busy, setBusy] = useState(false);
@@ -78,15 +78,13 @@ function RowProps({ note, readOnly }) {
   const [all, setAll] = useState(false);
   const row = info?.row;
   // Tabloda değişen hücre açık sayfaya da yansır.
-  useEffect(() => onRow((item) => { if (Number(item.id) === Number(note.id) && item.props) setPageInfo(note.id, (d) => (d.row ? { ...d, row: { ...d.row, props: item.props } } : d)); }), [note.id]);
+  useEffect(() => onRow((item, refs) => { if (Number(item.id) === Number(note.id) && (item.patch || refs)) setPageInfo(note.id, (d) => (d.row ? { ...d, row: { ...d.row, props: patchProps(d.row.props, item.patch), refs: mergeRefs(d.row.refs, refs) } } : d)); }), [note.id]);
   if (!row) return null;
   const record = { id: note.id, title: note.title, createdAt: note.createdAt, updatedAt: note.updatedAt, props: row.props };
-  const put = (props, refs) => { setPageInfo(note.id, (d) => ({ ...d, row: { ...d.row, props, refs: mergeRefs(d.row.refs, refs) } })); emitRow({ id: note.id, props }, refs); };
   const save = async (p, value, picked) => {
-    const before = row.props;
-    const next = { ...before };
-    if (value == null) delete next[p.id]; else next[p.id] = value;
-    put(next, picked ? { [p.type === "team" ? "teams" : "people"]: { [picked.id]: { name: picked.name, logo: picked.logo } } } : undefined);
+    const before = row.props?.[p.id] ?? null;
+    const put = (v, refs) => emitRow({ id: note.id, patch: { [p.id]: v ?? null } }, refs);
+    put(value, picked ? { [p.type === "team" ? "teams" : "people"]: { [picked.id]: { name: picked.name, logo: picked.logo } } } : undefined);
     try { const r = await api.updateProps(note.id, { [p.id]: value }); if (r.refs) setPageInfo(note.id, (d) => ({ ...d, row: { ...d.row, refs: mergeRefs(d.row.refs, r.refs) } })); } catch (e) { put(before); pages.fail(e); }
   };
   const createOption = row.id == null ? undefined : async (property, { name, color }) => {
@@ -97,7 +95,7 @@ function RowProps({ note, readOnly }) {
       const properties = d.properties.map((p) => (p.id === property.id ? { ...p, options: [...p.options, option] } : p));
       await api.updateDatabase(row.id, { properties, views: d.views, base_rev: d.rev });
       setPageInfo(note.id, (x) => ({ ...x, row: { ...x.row, properties } }));
-      pages.databaseChanged?.(row.id);
+      emitSchema(row.id);
       return option;
     } catch (e) { pages.fail(e); return null; }
   };

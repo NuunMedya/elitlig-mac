@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DATE_TYPES, GROUPABLE, VIEW_TYPES, applyView, boardProperty, convertProperty, dateProperty, filterReady, groupRows, moveValue, newId, presetFor, toCsv, viewColumns } from "../../../lib/noteDb";
 import { isStale } from "../../../lib/pageTree";
 import { Btn, Ic, Menu, api, read, saveText, useAsk, write } from "./kit";
-import { emitRow, mergeRefs, onRow, usePages } from "./store";
+import { emitRow, mergeRefs, onRow, onSchema, patchProps, usePages } from "./store";
 import { PopButton } from "./Pop";
 import { BoardView, CalendarView, GalleryView, ListView, TableView } from "./dbViews";
 import { ColumnsPanel, FilterPanel, ImportDialog, PropertyDialog, SortPanel, freshProperty } from "./dbPanels";
@@ -92,7 +92,7 @@ export default function DatabasePage({ note, openId = null, autoFocus = false })
     return () => window.removeEventListener("focus", onFocus);
   }, [load]);
   // Yan panelde değişen satır.
-  useEffect(() => onRow((item, refs) => setData((d) => (d && item && d.rows.some((r) => r.id === Number(item.id) && !isStale(r, item)) ? { ...d, refs: mergeRefs(d.refs, refs), rows: item.deleted ? d.rows.filter((r) => r.id !== Number(item.id)) : d.rows.map((r) => (r.id === Number(item.id) ? { ...r, ...item } : r)) } : d))), []);
+  useEffect(() => onRow(({ patch, ...item }, refs) => setData((d) => (d && d.rows.some((r) => r.id === Number(item.id) && !isStale(r, item)) ? { ...d, refs: mergeRefs(d.refs, refs), rows: item.deleted ? d.rows.filter((r) => r.id !== Number(item.id)) : d.rows.map((r) => (r.id === Number(item.id) ? { ...r, ...item, ...(patch ? { props: patchProps(r.props, patch) } : {}) } : r)) } : d))), []);
 
   /* ------------------------------ yapı kaydı ------------------------------ */
 
@@ -121,6 +121,16 @@ export default function DatabasePage({ note, openId = null, autoFocus = false })
     return Promise.resolve();
   };
   const settled = () => (cfg.current.dirty ? send() : chain.current);
+  // Satırlara dokunulmaz: o anda kaydedilen hücre eski değerine dönmesin.
+  useEffect(() => onSchema((id) => {
+    if (id !== Number(note.id)) return;
+    chain.current = chain.current.then(async () => {
+      const d = await api.database(note.id);
+      if (!alive.current || cfg.current.dirty) return;
+      cfg.current = { properties: d.properties, views: d.views, rev: d.rev, dirty: false };
+      setData((old) => (old ? { ...old, properties: d.properties, views: d.views, rev: d.rev } : d));
+    }).catch(() => {});
+  }), [note.id]);
 
   const canEdit = !readOnly && data != null;
   const views = useMemo(() => (data?.views || []).map((v) => ({ ...v, ...(local[v.id] || {}) })), [data, local]);
@@ -148,15 +158,14 @@ export default function DatabasePage({ note, openId = null, autoFocus = false })
   const track = async (fn) => { setSaving((n) => n + 1); try { return await fn(); } finally { if (alive.current) setSaving((n) => n - 1); } };
   const saveCell = (row, property, value, picked) => track(async () => {
     const before = row.props?.[property.id] ?? null;
-    const put = (v) => (r) => { const props = { ...(r.props || {}) }; if (v == null) delete props[property.id]; else props[property.id] = v; return { ...r, props }; };
-    if (picked) { const kind = property.type === "team" ? "teams" : "people"; setData((d) => ({ ...d, refs: mergeRefs(d.refs, { [kind]: { [picked.id]: { name: picked.name, logo: picked.logo } } }) })); }
-    patchRow(row.id, put(value));
+    // Tablo ve yanda açık duran sayfa aynı olayla güncellenir.
+    const put = (v, refs) => emitRow({ id: row.id, patch: { [property.id]: v ?? null } }, refs);
+    put(value, picked ? { [property.type === "team" ? "teams" : "people"]: { [picked.id]: { name: picked.name, logo: picked.logo } } } : undefined);
     try {
       await settled();
       const r = await api.updateProps(row.id, { [property.id]: value });
-      if (r.refs) setData((d) => (d ? { ...d, refs: mergeRefs(d.refs, r.refs) } : d));
-      emitRow({ id: row.id, updatedAt: r.item?.updatedAt || new Date().toISOString() });
-    } catch (e) { patchRow(row.id, put(before)); pages.fail(e); }
+      emitRow({ id: row.id, updatedAt: r.item?.updatedAt || new Date().toISOString() }, r.refs);
+    } catch (e) { put(before); pages.fail(e); }
   });
   const saveTitle = (row, text) => track(async () => {
     patchRow(row.id, (r) => ({ ...r, title: text }));

@@ -18,14 +18,15 @@ function Box({ placeholder, initial = "", onSend, onCancel, autoFocus }) {
   );
 }
 
-export default function Comments({ note, count = 0 }) {
+export default function Comments({ note }) {
   const pages = usePages();
   const ask = useAsk();
   const [items, setItems] = useState(null);
   const [showResolved, setShowResolved] = useState(false);
   const [mode, setMode] = useState(null); // { reply | edit: id }
   const load = useCallback(async () => { try { const d = await api.comments(note.id); setItems(d.items || []); } catch { setItems((x) => x || []); } }, [note.id]);
-  useEffect(() => { if (count > 0) load(); else setItems((x) => x || []); }, [note.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Sayı yalnız açık yorumları verir; hepsi çözülmüş olsa da geçmiş yüklenir.
+  useEffect(() => { load(); }, [load]);
   const sync = (list) => { setItems(list); setPageInfo(note.id, (d) => ({ ...d, comment_count: list.filter((c) => c.parent_id == null && !c.resolved_at).length })); };
   const list = items || [];
   const run = async (fn) => { try { await fn(); return true; } catch (e) { pages.fail(e); return false; } };

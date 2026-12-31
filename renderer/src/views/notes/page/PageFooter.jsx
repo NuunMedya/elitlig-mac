@@ -23,7 +23,7 @@ const PageFooter = ({ note, readOnly }) => {
         </section>
       )}
       {links.length > 0 && <section aria-label="Geri bağlantılar"><h3><Ic n="backlink" /> Bu sayfadan söz edenler <small>{links.length}</small></h3>{(all ? links : links.slice(0, 6)).map(item)}{links.length > 6 && !all && <button type="button" className="np-addline" onClick={() => setAll(true)}>{links.length - 6} sayfa daha</button>}</section>}
-      <Comments note={note} count={info.comment_count} />
+      <Comments note={note} />
     </div>
   );
 };

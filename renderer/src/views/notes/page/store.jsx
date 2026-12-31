@@ -33,6 +33,12 @@ export function usePageInfo(id, tick = 0) {
 
 // Yan panelde değişen satır tabloya, tabloda değişen satır panele yansır.
 const rowListeners = new Set();
+// `patch`: yalnız değişen sütunlar ({ sütun: değer | null }). Açık iki görünüm birbirinin öteki sütunlarını ezmez.
+export const patchProps = (props, patch) => Object.fromEntries(Object.entries({ ...(props || {}), ...patch }).filter(([, v]) => v != null));
 export const emitRow = (item, refs) => rowListeners.forEach((fn) => fn(item, refs));
+/** Satır sayfasından veri tabanının yapısı değişti (yeni seçenek): açık tablo yapısını tazeler. */
+const schemaListeners = new Set();
+export const emitSchema = (id) => schemaListeners.forEach((fn) => fn(Number(id)));
+export function onSchema(fn) { schemaListeners.add(fn); return () => schemaListeners.delete(fn); }
 export function onRow(fn) { rowListeners.add(fn); return () => rowListeners.delete(fn); }
 export const mergeRefs = (a = {}, b = {}) => ({ teams: { ...(a.teams || {}), ...(b.teams || {}) }, people: { ...(a.people || {}), ...(b.people || {}) } });
