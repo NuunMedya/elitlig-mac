@@ -78,7 +78,7 @@ export function DrawingStrip({ noteId, count }) {
   );
 }
 
-function DrawingViewer({ noteId, items, index, onIndex, onClose }) {
+export function DrawingViewer({ noteId, items, index, onIndex, onClose }) {
   const canvas = useRef(null);
   const [state, setState] = useState({ loading: true, error: "" });
   const item = items[index];

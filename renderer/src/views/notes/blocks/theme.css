@@ -1,0 +1,15 @@
+/* Blok düzenleyici renkleri: masaüstü belirteçlerine bağlanır (sitede aynı adlı dosya kendi renklerine bağlar). */
+.bk-root, .bk-layer {
+  --bk-text: var(--text);
+  --bk-text2: var(--text-2);
+  --bk-muted: var(--muted);
+  --bk-surface: var(--surface);
+  --bk-surface2: var(--surface-2);
+  --bk-surface3: var(--surface-3);
+  --bk-line: var(--border);
+  --bk-line2: var(--border-strong);
+  --bk-accent: var(--brand);
+  --bk-accent-ink: color-mix(in srgb, var(--brand) 80%, var(--text));
+  --bk-danger: var(--red);
+  --bk-shadow: var(--shadow-lg);
+}

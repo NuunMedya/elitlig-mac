@@ -610,7 +610,7 @@ function buildMenu() {
         { label: "Hızlı Kayıt…", accelerator: config.QUICK_SHORTCUT, click: () => showQuick() },
         { type: "separator" },
         { label: "Dışa Aktar…", accelerator: "CmdOrCtrl+E", click: () => sendCommand("export") },
-        { label: "Yazdır…", accelerator: "CmdOrCtrl+P", click: () => sendCommand("print") },
+        { label: "Yazdır…", accelerator: "CmdOrCtrl+P", click: (_item, _win, e) => { if (e?.triggeredByAccelerator) sendCommand("quickfind"); sendCommand("print"); } },
         { type: "separator" },
         { role: "close", label: "Pencereyi Kapat" },
       ],

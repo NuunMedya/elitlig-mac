@@ -1,29 +1,45 @@
 // Not Defteri (masaüstü): web'deki Not Defteri'yle aynı özellikler.
-// Solda akıllı listeler (Tüm notlar, Sabitlenenler, Son düzenlenenler, Görev
-// içerenler, Benimle paylaşılanlar, Arşiv, Çöp kutusu), iç içe defterler ve
-// etiketler; ortada vurgulu tam metin arama, liste / ızgara; sağda düzenleyici.
-// ⌘N yeni not, ⌘F ara, ⌘. odak modu. Bağlantı yokken notlar önbellekten
-// açılır; yazılanlar kuyruğa alınır ve bağlantı gelince eşitlenir.
+// Solda sayfa ağacı (defterler, iç içe sayfalar, sık kullanılanlar, son açılanlar,
+// paylaşılanlar, çöp), sağda içerik: ana sayfa, not listesi, sayfa ya da veri tabanı.
+// Ağaçtan açılan sayfa tam genişliktedir; listeden açılan not listenin yanında durur;
+// veri tabanı satırı yan panelde açılır. page/ klasörü siteyle ortaktır (kit.jsx hariç).
+// ⌘N yeni not, ⌘P hızlı bul, ⌘F ara, ⌘. odak modu. Bağlantı yokken notlar önbellekten
+// açılır; yazılanlar kuyruğa alınır ve bağlantı gelince eşitlenir. Veri tabanı ayarı,
+// taşıma ve yorum bağlantı ister.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Empty, ErrorNote, Icon, MenuButton, OfflineNote, Segmented, Spinner, keyLabel, useConfirm, useResult, useToast } from "../../components/ui";
 import { del, get, patch, post, tempId, useCommand, useResource } from "../../api";
 import { formatDate, relativeTime } from "../../lib/helpers";
 import {
   SMART_LISTS, SORTS, dueDate, fileSafe, filterNotes, findByTitle, findDaily, moveNotebook, parseSearch, fromTemplate, highlight, noteText, noteToMarkdown, notebookPath,
-  notebookTree, notesToMarkdown, previewOf, renameLinks, searchNotes, sortNotes, taskStats,
+  notebookTree, notesToMarkdown, previewOf, searchNotes, sortNotes, taskStats,
 } from "../../lib/noteCore";
 import NoteEditor from "./NoteEditor";
 import MarkdownView from "./MarkdownView";
+import PageSidebar from "./page/PageSidebar";
+import HomeView from "./page/HomeView";
+import DatabasePage from "./page/DatabasePage";
+import { MoveDialog, QuickFind, SaveTemplateDialog, TemplateGallery } from "./page/pageDialogs";
+import { PagesContext, emitRow } from "./page/store";
+import { api as pageApi } from "./page/kit";
+import { useRelink } from "./page/relink";
+import { descendantIdsOf, isStale, keepNewer, mergeNote, pushRecent, readRecent, sharedAncestor } from "../../lib/pageTree";
 import { BulkBar, NoteBoard, SearchFilters } from "./extras";
-import { EventDialog, LinksDialog, NotebookDialog, ShareDialog, TaskDialog, TemplatePicker, VersionsDialog } from "./dialogs";
+import { EventDialog, LinksDialog, NotebookDialog, ShareDialog, TaskDialog, VersionsDialog } from "./dialogs";
 import "./notes.css";
+import "./page/kit.css";
+import "./page/pages.css";
+import "./page/shell.css";
 import ExportButton, { useExportDone } from "../../components/ExportButton";
 import ExportDialog from "../../lib/export/ExportDialog";
+import { markPrintHandled } from "../../lib/export/exportRegistry";
 import { noteReport, notesReport } from "../../lib/export/reports";
 
 const LIST_ICONS = { notes: "note", pin: "pin", clock: "clock", check: "checkSquare", share: "users", archive: "archive", trash: "trash" };
 const readLocal = (key, fallback) => { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } };
 const writeLocal = (key, value) => { try { localStorage.setItem(key, value); } catch { /* yoksay */ } };
+const RECENT_KEY = "notes:recent";
+const readRecents = () => { try { return JSON.parse(readLocal(RECENT_KEY, "[]")) || []; } catch { return []; } };
 const Highlighted = ({ text, query }) => highlight(text, query).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <React.Fragment key={i}>{p.text}</React.Fragment>));
 
 const PRINT_CSS = "body{font:12pt/1.6 -apple-system,'Segoe UI',sans-serif;color:#111;margin:18mm}h1{font-size:22pt;margin:0 0 4pt}.meta{color:#666;font-size:9pt;margin:0 0 14pt}blockquote{border-left:3px solid #999;margin:0 0 10pt;padding:2pt 10pt;color:#444}pre{background:#f4f4f4;padding:8pt;border-radius:6pt}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:4pt 8pt}.nt-md__list.is-tasks{list-style:none;padding-left:0}.nt-md__task{display:flex;gap:6pt}.nt-md__wiki{border:0;background:none;padding:0;font:inherit;text-decoration:underline}code{background:#f1f1f1;padding:0 3pt;border-radius:3pt}";
@@ -32,9 +48,9 @@ export default function NotesView({ arg, argSeq, go }) {
   const result = useResult();
   const confirm = useConfirm();
   const toast = useToast();
-  const notesRes = useResource("/api/tools/notes", { view: "all" });
+  const notesRes = useResource("/api/tools/notes", { view: "all", pages: 1 });
   const [trash, setTrash] = useState(null);
-  const [scope, setScope] = useState(() => (arg && typeof arg === "object" && arg.notebook ? { list: "all", notebookId: Number(arg.notebook), tag: "" } : { list: "all", notebookId: null, tag: "" }));
+  const [scope, setScope] = useState(() => (arg && typeof arg === "object" && arg.notebook ? { list: "all", notebookId: Number(arg.notebook), tag: "" } : { list: "home", notebookId: null, tag: "" }));
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState(() => readLocal("notes:sort", "updated"));
   const [layout, setLayout] = useState(() => readLocal("notes:layout", "list"));
@@ -47,19 +63,31 @@ export default function NotesView({ arg, argSeq, go }) {
   const [projects, setProjects] = useState([]);
   const [contacts, setContacts] = useState([]);
   const [picked, setPicked] = useState(null); // Set: seçim kipi açık
-  const [dropNb, setDropNb] = useState(null);
+  const [extra, setExtra] = useState(() => new Map()); // listede olmayan açık sayfalar (veri tabanı satırları)
+  const [recentRaw, setRecentRaw] = useState(readRecents);
+  const [tick, setTick] = useState(0); // sayfa bağlamı (yol, alt sayfalar) yenilensin
+  const [peek, setPeek] = useState(null); // yan paneldeki satır
+  const [missing, setMissing] = useState(null);
+  const [finding, setFinding] = useState(false);
   const drawingsRes = useResource("/api/tools/notes/drawings/previews");
   const drawings = useMemo(() => new Map((drawingsRes.data?.items || []).map((d) => [Number(d.note_id), d])), [drawingsRes.data]);
   const searchRef = useRef(null);
 
-  const notes = useMemo(() => notesRes.data?.items || [], [notesRes.data]);
+  // Yenileme sırasında kaydedilen not, geç gelen eski listeyle geri alınmaz.
+  const held = useRef([]);
+  const notes = useMemo(() => { held.current = keepNewer(held.current, notesRes.data?.items || []); return held.current; }, [notesRes.data]);
   const notebooks = useMemo(() => notesRes.data?.notebooks || [], [notesRes.data]);
   const trashCount = trash ? trash.length : notesRes.data?.trash_count || 0;
-  const setNotes = useCallback((fn) => notesRes.setData((d) => ({ ...(d || {}), items: fn(d?.items || []) })), [notesRes]);
+  const setNotes = useCallback((fn) => notesRes.setData((d) => ({ ...(d || {}), items: fn(keepNewer(held.current, d?.items || [])) })), [notesRes]);
   const setNotebooks = (fn) => notesRes.setData((d) => ({ ...(d || {}), notebooks: fn(d?.notebooks || []) }));
-  const replace = useCallback((item) => setNotes((list) => list.map((n) => (String(n.id) === String(item.id) ? { ...n, ...item } : n))), [setNotes]);
+  const replace = useCallback((item) => {
+    setNotes((list) => list.map((n) => (String(n.id) === String(item.id) ? mergeNote(n, item) : n)));
+    setExtra((map) => (map.has(String(item.id)) ? new Map(map).set(String(item.id), mergeNote(map.get(String(item.id)), item)) : map));
+    if (item.database_id != null) emitRow(Object.fromEntries(["id", "title", "emoji", "cover", "updatedAt", "version"].filter((k) => item[k] !== undefined).map((k) => [k, item[k]])));
+  }, [setNotes]);
+  useEffect(() => { if (notesRes.data) setTick((n) => n + 1); }, [notesRes.savedAt, notesRes.loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadTrash = useCallback(async () => { const r = await get("/api/tools/notes", { view: "trash" }); setTrash(r.ok ? r.data.items || [] : []); }, []);
+  const loadTrash = useCallback(async () => { const r = await get("/api/tools/notes", { view: "trash", pages: 1 }); setTrash(r.ok ? r.data.items || [] : []); }, []);
   useEffect(() => { if (scope.list === "trash") loadTrash(); }, [scope.list, loadTrash]);
   useEffect(() => {
     get("/api/tools/projects", { archived: 0 }).then((r) => r.ok && setProjects((r.data.items || []).map((p) => ({ id: p.id, name: p.name }))));
@@ -70,13 +98,76 @@ export default function NotesView({ arg, argSeq, go }) {
   const scoped = useMemo(() => filterNotes(source, { ...scope, notebooks }), [source, scope, notebooks]);
   const results = useMemo(() => (query.trim() ? searchNotes(scoped, query, { notebooks, drawings }) : sortNotes(scoped, sort, { pinnedFirst: scope.list !== "trash" }).map((note) => ({ note, snippet: null }))), [scoped, query, sort, scope.list, notebooks, drawings]);
   const freeText = useMemo(() => parseSearch(query).text, [query]);
-  const current = notes.find((n) => String(n.id) === String(selected)) || (trash || []).find((n) => String(n.id) === String(selected)) || null;
+  const noteOf = (id) => (id == null ? null : notes.find((n) => String(n.id) === String(id)) || (trash || []).find((n) => String(n.id) === String(id)) || extra.get(String(id)) || null);
+  const current = noteOf(selected);
+  const peeked = noteOf(peek);
   const counts = useMemo(() => Object.fromEntries(SMART_LISTS.map((l) => [l.key, l.key === "trash" ? trashCount : filterNotes(notes, { list: l.key }).length])), [notes, trashCount]);
   const tree = useMemo(() => notebookTree(notebooks), [notebooks]);
-  const nbCount = useMemo(() => { const m = new Map(); notes.forEach((n) => { if (!n.archived && !n.deleted_at && n.notebook_id != null) m.set(Number(n.notebook_id), (m.get(Number(n.notebook_id)) || 0) + 1); }); return m; }, [notes]);
   const tags = useMemo(() => { const m = new Map(); notes.forEach((n) => { if (!n.archived && !n.deleted_at) (n.tags || []).forEach((t) => m.set(t, (m.get(t) || 0) + 1)); }); return [...m.entries()].sort((a, b) => b[1] - a[1]); }, [notes]);
 
+  /** Sayfayı tam genişlikte açar (ağaç, ana sayfa, yol, arama). */
+  const openPage = useCallback((target, { peek: aside = false } = {}) => {
+    const id = target && typeof target === "object" ? target.id : target;
+    if (!id) return;
+    if (aside) { setPeek(id); return; }
+    setPeek(null); setFinding(false); setPicked(null); setMissing(null);
+    setScope({ list: "home", notebookId: null, tag: "" });
+    setSelected(id);
+  }, []);
+  // Listede olmayan sayfa (veri tabanı satırı ya da onun alt sayfası) tek başına yüklenir.
+  const wanted = notesRes.data ? [peek, selected].filter((id) => id != null && !noteOf(id)) : [];
+  useEffect(() => {
+    wanted.forEach((id) => {
+      pageApi.note(id).then(({ item }) => setExtra((map) => (isStale(map.get(String(id)), item) ? map : new Map(map).set(String(id), item)))).catch((err) => {
+        if (id === peek) setPeek(null); else setMissing({ id, text: err.message });
+        if (err.status === 404 || err.status === 403) setRecentRaw((list) => list.filter((x) => String(x.id) !== String(id)));
+      });
+    });
+  }, [wanted.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Daha önce açılmış satır yeniden açılınca güncel hâli alınır (tabloda ya da başka yerde değişmiş olabilir).
+  const refreshExtra = (id) => {
+    if (id == null || !extra.has(String(id))) return;
+    pageApi.note(id).then(({ item }) => replace(item)).catch((err) => { if (err.status === 404 || err.status === 403) setExtra((map) => { const next = new Map(map); next.delete(String(id)); return next; }); });
+  };
+  useEffect(() => { refreshExtra(peek); }, [peek]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { refreshExtra(selected); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Son açılanlar bu bilgisayarda tutulur.
+  useEffect(() => {
+    if (!current || current.deleted_at || !Number(current.id)) return;
+    setRecentRaw((list) => { const next = pushRecent(list, current).map((x) => (String(x.id) === String(current.id) && !notes.some((n) => n.id === current.id) ? { ...x, row: true } : x)); writeLocal(RECENT_KEY, JSON.stringify(next)); return next; });
+  }, [current?.id, current?.title, current?.emoji]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recent = useMemo(() => readRecent(recentRaw, notes), [recentRaw, notes]);
+
   /* --------------------------------- işlemler --------------------------------- */
+
+  /** Yeni sayfa ya da veri tabanı: { parent_id | notebook_id, page_type, title, body }. */
+  const createPage = async (values = {}, { open = true } = {}) => {
+    const draft = { kind: "text", title: values.page_type === "database" ? "Yeni veri tabanı" : "Yeni not", body: "", ...values };
+    const id = tempId();
+    const res = await post("/api/tools/notes", draft, { tempId: id });
+    if (!result(res)) return null;
+    const at = new Date().toISOString();
+    const item = res.data?.item || { tags: [], ...draft, id, version: 1, access: "owner", pinned: false, archived: false, checklist: [], updatedAt: at, createdAt: at };
+    setNotes((list) => [item, ...list]);
+    setTick((n) => n + 1);
+    if (open) { openPage(item.id); setJustCreated(item.id); }
+    return item;
+  };
+  const pickTemplate = async (choice) => {
+    const place = scope.notebookId != null ? { notebook_id: scope.notebookId } : {};
+    setDialog(null);
+    if (choice.key) { await create(choice.key); return; }
+    const res = choice.id ? await post(`/api/tools/notes/templates/${choice.id}/use`, place) : await post("/api/tools/notes/tree", { tree: choice.tree, ...place });
+    if (!result(res) || !res.data?.item) return;
+    await notesRes.reload({ quiet: true });
+    openPage(res.data.item.id);
+  };
+  const movePage = async (id, plan) => {
+    const note = notes.find((n) => String(n.id) === String(id));
+    const open = sharedAncestor(notes, plan.parent_id);
+    if (open && sharedAncestor(notes, note?.parent_id)?.id !== open.id && !(await confirm({ title: "Sayfa paylaşıma girecek", message: `"${open.title || "Başlıksız"}" alt sayfalarıyla birlikte paylaşılıyor. Taşırsanız "${note?.title || "Başlıksız"}" sayfasını da o kişiler görebilir.`, confirmLabel: "Taşı" }))) return;
+    if (result(await post(`/api/tools/notes/${id}/move`, plan))) await notesRes.reload({ quiet: true });
+  };
 
   const create = useCallback(async (template = "blank", extra = {}) => {
     const draft = { ...fromTemplate(template), ...extra };
@@ -98,11 +189,18 @@ export default function NotesView({ arg, argSeq, go }) {
   useCommand("new", () => create());
   useCommand("find", () => searchRef.current?.focus());
   useCommand("export", () => exportAll());
+  // ⌘P Not Defteri'nde hızlı buldur; menüden seçilen "Yazdır…" açık notu yazdırır.
+  const quickAt = useRef(0);
+  useCommand("quickfind", () => { quickAt.current = Date.now(); if (!dialog) setFinding((v) => !v); });
+  useCommand("print", () => {
+    if (Date.now() - quickAt.current < 800) { markPrintHandled(); return; }
+    if (current && current.page_type !== "database") { markPrintHandled(); onAction("print", current); }
+  });
   // Palet / bağlantıdan gelen hedef (görünüm açıkken de): not kimliği ya da defter.
   useEffect(() => {
     if (arg && typeof arg === "object" && arg.notebook) setScope({ list: "all", notebookId: Number(arg.notebook), tag: "" });
-    else if (arg && typeof arg !== "object" && !["new", "template"].includes(arg)) setSelected(Number(arg) || arg);
-  }, [arg, argSeq]);
+    else if (arg && typeof arg !== "object" && !["new", "template"].includes(arg)) openPage(Number(arg) || arg);
+  }, [arg, argSeq, openPage]);
   // "Yeni not" / "Şablondan yeni not": Not Defteri zaten açıkken de çalışır (argSeq).
   useEffect(() => {
     if (arg === "new") create();
@@ -112,30 +210,34 @@ export default function NotesView({ arg, argSeq, go }) {
   useEffect(() => {
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "." && current) { e.preventDefault(); setFocus((v) => !v); }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p" && !dialog) { e.preventDefault(); setFinding((v) => !v); return; }
+      if (e.key === "Escape" && !e.defaultPrevented && peek && !finding && !dialog && !document.querySelector(".menu__list")) { setPeek(null); return; }
       if (e.key === "Escape" && focus && !dialog) setFocus(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, focus, dialog]);
+  }, [current, focus, dialog, peek, finding]);
 
+  // Ad kesinleşince [[eski ad]] bağlantıları sunucuda güncellenir; değişen notlar geri gelir.
+  const renamed = useRelink(pageApi.relink, (items) => { items.forEach(replace); toast(`${items.length} nottaki bağlantı yeni ada güncellendi.`, { tone: "info" }); });
+  /** Başarıda true. Yalnız gönderilen alanlar değişir; hata olursa eski değerlerine döner. */
   const savePatch = async (note, values, msg) => {
-    replace({ ...note, ...values });
+    const before = noteOf(note.id) || note;
+    replace({ id: note.id, ...values });
     const res = await patch(`/api/tools/notes/${note.id}`, values);
-    if (!result(res, msg)) notesRes.reload({ quiet: true });
-    else if (res.data?.item) replace(res.data.item);
+    if (!result(res, msg)) { replace({ id: note.id, ...Object.fromEntries(Object.keys(values).map((k) => [k, before[k]])) }); notesRes.reload({ quiet: true }); return false; }
+    if (res.data?.item) replace(res.data.item);
+    if ("title" in values) renamed(note.id, before.title, res.data?.item?.title ?? values.title);
+    return true;
   };
 
-  const onSaved = useCallback((item) => {
-    const before = notes.find((n) => String(n.id) === String(item.id));
+  /** Kaydedilen not (düzenleyici, tablodaki satır adı). before: kaydetmeden önceki ad. */
+  const onSaved = (item, before = noteOf(item.id)?.title) => {
     replace(item);
-    if (before?.title && item.title && before.title !== item.title) {
-      const affected = notes.filter((n) => n.id !== item.id && (n.access || "owner") !== "viewer" && renameLinks(n.body, before.title, item.title) !== n.body);
-      affected.forEach((n) => { const body = renameLinks(n.body, before.title, item.title); replace({ ...n, body }); patch(`/api/tools/notes/${n.id}`, { body }); });
-      if (affected.length) toast(`${affected.length} nottaki bağlantı yeni ada güncellendi.`, { tone: "info" });
-    }
-  }, [notes, replace, toast]);
+    if ((before || "") !== (item.title || "")) renamed(item.id, before, item.title);
+  };
 
-  const openDaily = async () => { const today = findDaily(notes); if (today) { setSelected(today.id); return; } await create("daily"); };
+  const openDaily = async () => { const today = findDaily(notes); if (today) { openPage(today.id); return; } await create("daily"); };
   const pickNote = (n) => setPicked((s) => { const next = new Set(s); if (next.has(n.id)) next.delete(n.id); else next.add(n.id); return next; });
   const bulk = async (kind, value) => {
     const ids = [...picked];
@@ -162,18 +264,23 @@ export default function NotesView({ arg, argSeq, go }) {
   };
 
   const openTitle = useCallback(async (title, id) => {
-    const target = id ? notes.find((n) => n.id === id) : findByTitle(notes, title);
-    if (target) { setSelected(target.id); return; }
+    const target = id ? { id } : findByTitle(notes, title);
+    if (target) { openPage(target.id); return; }
     await create("blank", { title: title.trim(), body: "" });
-  }, [notes, create]);
+  }, [notes, create, openPage]);
 
   const trashNote = async (note) => {
-    setNotes((list) => list.filter((n) => n.id !== note.id));
-    setSelected(null);
+    const below = descendantIdsOf(notes, note.id).map(String);
+    setNotes((list) => list.filter((n) => n.id !== note.id && !below.includes(String(n.id))));
+    if (String(selected) === String(note.id) || below.includes(String(selected))) setSelected(null);
+    if (String(peek) === String(note.id)) setPeek(null);
+    setExtra((map) => { const next = new Map(map); next.delete(String(note.id)); return next; });
+    emitRow({ id: note.id, deleted: true });
+    setTick((n) => n + 1);
     setTrash(null);
     const res = await del(`/api/tools/notes/${note.id}`);
     if (!res.ok) { result(res); notesRes.reload({ quiet: true }); return; }
-    toast("Not çöp kutusuna taşındı.", { tone: "success", timeout: 6000, action: { label: "Geri al", run: () => restore(note) } });
+    toast(res.data?.count ? `Sayfa ve ${res.data.count} alt sayfası çöp kutusuna taşındı.` : "Not çöp kutusuna taşındı.", { tone: "success", timeout: 6000, action: { label: "Geri al", run: () => restore(note) } });
   };
   const restore = async (note) => {
     const res = await post(`/api/tools/notes/${note.id}/restore`);
@@ -208,7 +315,16 @@ export default function NotesView({ arg, argSeq, go }) {
     if (kind === "trash") return trashNote(note);
     if (kind === "restore") return restore(note);
     if (kind === "archive") return savePatch(note, { archived: !note.archived }, note.archived ? "Not arşivden çıkarıldı." : "Not arşivlendi.");
-    if (kind === "duplicate") { await create("blank", { kind: note.kind, title: note.title ? `${note.title} (kopya)` : "", body: note.body || "", checklist: note.checklist || [], tags: note.tags || [], color: note.color, emoji: note.emoji, notebook_id: note.notebook_id ?? null }); return undefined; }
+    if (kind === "duplicate") {
+      const res = await post(`/api/tools/notes/${note.id}/duplicate`);
+      if (!result(res, "Sayfa çoğaltıldı.") || !res.data?.item) return undefined;
+      await notesRes.reload({ quiet: true });
+      openPage(res.data.item.id);
+      return undefined;
+    }
+    // Düzenleyicideki "sayfa oluştur" komutu: alt sayfa açılır, bağlantısı metne yazılır.
+    if (kind === "createPage") return createPage({ parent_id: Number(note.id) || undefined, title: String(extra || "").trim() || "Yeni not" }, { open: false });
+    if (kind === "createDatabase") return createPage({ parent_id: Number(note.id) || undefined, page_type: "database", title: String(extra || "").trim() || "Yeni veri tabanı" }, { open: false });
     if (kind === "sendTask") {
       const due = extra.due ? dueDate(extra.due) : null;
       const res = await post("/api/todos", { kind: due ? "reminder" : "task", title: extra.text.slice(0, 200), body: `Not Defteri: ${note.title || "Başlıksız not"}`, due_at: due ? due.toISOString() : null, project_id: note.project_id || undefined }, { tempId: tempId() });
@@ -235,57 +351,49 @@ export default function NotesView({ arg, argSeq, go }) {
   };
 
   const scopeTitle = scope.notebookId != null ? notebookPath(notebooks, scope.notebookId) : scope.tag ? `#${scope.tag}` : SMART_LISTS.find((l) => l.key === scope.list)?.label;
-  const pick = (next) => { setScope(next); setSelected(null); setPicked(null); };
+  const pick = (next) => { setScope(next); setSelected(null); setPicked(null); setPeek(null); setMissing(null); };
+  const home = scope.list === "home";
+  const solo = selected != null && (home || current?.page_type === "database");
+  const editorOf = (note, props = {}) => (note.page_type === "database" ? (
+    <DatabasePage key={note.id} note={note} openId={peek} autoFocus={justCreated === note.id} />
+  ) : (
+    <div className={`np-page${note.full_width ? " is-full" : ""}${note.small_text ? " is-small" : ""}${note.database_id != null ? " is-row" : ""}`}>
+      <NoteEditor key={note.id} note={note} notes={notes} notebooks={notebooks} projects={projects} contacts={contacts} tagSuggestions={tags.map(([t]) => t)}
+        onSaved={onSaved} onOpenTitle={openTitle} onAction={onAction} go={go} focus={focus} onToggleFocus={() => setFocus((v) => !v)} autoFocus={justCreated === note.id} drawingCount={drawings.get(Number(note.id))?.count || 0} {...props} />
+    </div>
+  ));
+  const pagesContext = {
+    notes, notebooks, tick, noteOf, open: openPage, create: createPage, act: onAction,
+    openNotebook: (id) => pick({ list: "all", notebookId: Number(id), tag: "" }),
+    save: savePatch, saved: onSaved,
+    reload: () => notesRes.reload({ quiet: true }),
+    notify: (text, undo) => toast(text, { tone: "success", ...(undo ? { timeout: 6000, action: { label: "Geri al", run: undo } } : {}) }),
+    fail: (err) => toast(err?.message || "İşlem yapılamadı.", { tone: "error" }),
+    gone: (id) => { if (String(peek) === String(id)) setPeek(null); setExtra((map) => { const next = new Map(map); next.delete(String(id)); return next; }); setTrash(null); },
+  };
+  const notebookMenu = (nb) => [
+    { label: "Düzenle…", icon: "pencil", onSelect: () => setDialog({ kind: "notebook", initial: nb }) },
+    (tree.find((x) => x.id === nb.id)?.depth || 0) < 2 && { label: "Alt defter ekle…", icon: "folderPlus", onSelect: () => setDialog({ kind: "notebook", initial: { parent_id: nb.id } }) },
+    { label: "Yukarı taşı", icon: "up", disabled: !moveNotebook(notebooks, nb.id, -1).length, onSelect: () => orderNotebook(nb, -1) },
+    { label: "Aşağı taşı", icon: "downArrow", disabled: !moveNotebook(notebooks, nb.id, 1).length, onSelect: () => orderNotebook(nb, 1) },
+  ];
 
   return (
-    <div className={`view view--nt${focus && current ? " is-focus" : ""}`}>
-      <aside className="nt-side" aria-label="Not listeleri">
-        <header className="nt-side__top">
-          <h1>Notlar</h1>
-          <MenuButton icon="plus" label="Yeni" items={[
-            { label: "Boş not", icon: "note", onClick: () => create() },
-            { label: "Bugünün notu", icon: "calendar", onClick: openDaily },
-            { label: "Şablondan…", icon: "layers", onClick: () => setDialog({ kind: "templates" }) },
-            "-",
-            { label: "Yeni defter", icon: "folder", onClick: () => setDialog({ kind: "notebook", initial: { parent_id: scope.notebookId } }) },
-          ]} />
-        </header>
-        <nav className="nt-side__group">
-          {SMART_LISTS.map((l) => (
-            <button key={l.key} type="button" className={`nt-side__item${scope.list === l.key && scope.notebookId == null && !scope.tag ? " is-active" : ""}`} onClick={() => pick({ list: l.key, notebookId: null, tag: "" })} title={l.hint}>
-              <Icon name={LIST_ICONS[l.icon]} size={14} /><span>{l.label}</span>{counts[l.key] > 0 && <b>{counts[l.key]}</b>}
-            </button>
-          ))}
-        </nav>
-        <div className="nt-side__head"><h3>Defterler</h3><button type="button" className="icon-btn icon-btn--xs" onClick={() => setDialog({ kind: "notebook", initial: {} })} aria-label="Yeni defter" title="Yeni defter"><Icon name="plus" size={13} /></button></div>
-        <nav className="nt-side__group" aria-label="Defterler">
-          {!tree.length && <p className="nt-side__empty">Notları defterlere ayırın: Toplantılar, Sahalar, Lig 2026…</p>}
-          {tree.map((nb) => (
-            <div key={nb.id} className={`nt-side__item nt-side__nb${scope.notebookId === nb.id ? " is-active" : ""}${dropNb === nb.id ? " is-over" : ""}`} style={{ paddingLeft: 8 + nb.depth * 14 }}
-              onDragOver={(e) => { if (e.dataTransfer.types.includes("text/nt-note")) { e.preventDefault(); setDropNb(nb.id); } }} onDragLeave={() => setDropNb(null)}
-              onDrop={(e) => { e.preventDefault(); setDropNb(null); moveTo(e.dataTransfer.getData("text/nt-note"), nb.id); }}>
-              <button type="button" className="nt-side__nbbtn" onClick={() => pick({ list: "all", notebookId: nb.id, tag: "" })} style={nb.color ? { "--nb": nb.color } : undefined}>
-                <span className="nt-side__nbicon">{nb.emoji || <Icon name="folder" size={13} />}</span><span>{nb.name}</span>
-              </button>
-              {nbCount.get(Number(nb.id)) > 0 && <b>{nbCount.get(Number(nb.id))}</b>}
-              <MenuButton className="nt-side__edit" size={13} label={`${nb.name} defteri işlemleri`} items={[
-                { label: "Düzenle…", icon: "pencil", onClick: () => setDialog({ kind: "notebook", initial: nb }) },
-                nb.depth < 2 && { label: "Alt defter ekle…", icon: "plus", onClick: () => setDialog({ kind: "notebook", initial: { parent_id: nb.id } }) },
-                { label: "Yukarı taşı", icon: "chevronUp", disabled: !moveNotebook(notebooks, nb.id, -1).length, onClick: () => orderNotebook(nb, -1) },
-                { label: "Aşağı taşı", icon: "chevronDown", disabled: !moveNotebook(notebooks, nb.id, 1).length, onClick: () => orderNotebook(nb, 1) },
-              ]} />
-            </div>
-          ))}
-        </nav>
-        {tags.length > 0 && <>
-          <div className="nt-side__head"><h3>Etiketler</h3></div>
-          <div className="nt-side__tags">{tags.slice(0, 24).map(([t, n]) => <button key={t} type="button" className={scope.tag === t ? "is-on" : ""} onClick={() => pick({ list: "all", notebookId: null, tag: scope.tag === t ? "" : t })}>#{t} <small>{n}</small></button>)}</div>
-        </>}
-      </aside>
+    <PagesContext.Provider value={pagesContext}>
+    <div className={`view view--nt${focus && current ? " is-focus" : ""}${home || solo ? " is-pages" : ""}`}>
+      <div className="nt-side nt-side--tree">
+        <PageSidebar
+          section={scope.list} activeId={selected} notebookId={scope.notebookId} tag={scope.tag} tags={tags} recent={recent} counts={counts} lists={SMART_LISTS} findKey={keyLabel("⌘P")}
+          onSection={(key) => pick({ list: key, notebookId: null, tag: "" })} onNotebook={(id) => pick({ list: "all", notebookId: Number(id), tag: "" })} onTag={(t) => pick({ list: "all", notebookId: null, tag: scope.tag === t ? "" : t })}
+          onFind={() => setFinding(true)} onMove={movePage} onNewNotebook={() => setDialog({ kind: "notebook", initial: {} })} notebookMenu={notebookMenu}
+          onNew={() => create()} onNewDatabase={() => createPage({ page_type: "database" })} onTemplates={() => setDialog({ kind: "templates" })} />
+      </div>
 
-      <section className={`nt-listpane${layout === "board" ? " is-board" : ""}`} aria-label="Notlar">
+      {home && selected == null && <section className="nt-homepane" aria-label="Ana sayfa"><OfflineNote offline={notesRes.offline} savedAt={notesRes.savedAt} /><ErrorNote error={notesRes.error && !notesRes.data ? notesRes.error : null} onRetry={notesRes.reload} /><HomeView recent={recent} loading={notesRes.loading && !notesRes.data} onDaily={openDaily} onTemplates={() => setDialog({ kind: "templates" })} onFind={() => setFinding(true)} onSection={(key) => pick({ list: key, notebookId: null, tag: "" })} findKey={keyLabel("⌘P")} /></section>}
+
+      {!home && !solo && <section className={`nt-listpane${layout === "board" ? " is-board" : ""}`} aria-label="Notlar">
         <div className="nt-listpane__head">
-          <div className="nt-listpane__title"><h2>{scopeTitle}</h2><span className="muted small">{results.length} not</span>{layout !== "board" && results.length > 0 && picked == null && <button type="button" className="nt-link" onClick={() => setPicked(new Set())}>Seç</button>}{scope.list === "trash" && trashCount > 0 && <button type="button" className="btn btn--sm" onClick={emptyTrash}>Boşalt</button>}</div>
+          <div className="nt-listpane__title">{scope.notebookId != null || scope.tag ? <h2>{scopeTitle}</h2> : <MenuButton className="nt-listpick" label="Liste seç" icon={LIST_ICONS[SMART_LISTS.find((l) => l.key === scope.list)?.icon] || "note"} text={scopeTitle} align="start" items={SMART_LISTS.map((l) => ({ label: l.label, icon: LIST_ICONS[l.icon], onClick: () => pick({ list: l.key, notebookId: null, tag: "" }) }))} />}<span className="muted small">{results.length} not</span>{layout !== "board" && results.length > 0 && picked == null && <button type="button" className="nt-link" onClick={() => setPicked(new Set())}>Seç</button>}{scope.list === "trash" && trashCount > 0 && <button type="button" className="btn btn--sm" onClick={emptyTrash}>Boşalt</button>}</div>
           <div className="nt-searchrow"><div className="search-box search-box--full"><Icon name="search" size={14} /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={keyLabel("Notlarda ara (⌘F)")} aria-label="Notlarda ara" onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); if (e.key === "Enter" && results[0]) setSelected(results[0].note.id); }} /></div><SearchFilters tags={tags.map(([t]) => t)} notebooks={tree} onAdd={(op) => { setQuery((q) => `${q.trim()} ${op} `.trimStart()); searchRef.current?.focus(); }} /></div>
           <div className="row-gap">
             <select className="select-sm" value={sort} onChange={(e) => { setSort(e.target.value); writeLocal("notes:sort", e.target.value); }} aria-label="Sıralama" disabled={Boolean(query.trim())}>{SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
@@ -331,27 +439,41 @@ export default function NotesView({ arg, argSeq, go }) {
             })}
           </ul>
         )}
-      </section>
+      </section>}
 
-      <section className="nt-editpane">
-        {current ? (
-          <NoteEditor key={current.id} note={current} notes={notes} notebooks={notebooks} projects={projects} contacts={contacts} tagSuggestions={tags.map(([t]) => t)}
-            onSaved={onSaved} onOpenTitle={openTitle} onAction={onAction} go={go} focus={focus} onToggleFocus={() => setFocus((v) => !v)} autoFocus={justCreated === current.id} drawingCount={drawings.get(Number(current.id))?.count || 0} />
-        ) : (
+      {!(home && selected == null) && <section className="nt-editpane">
+        {solo && current && !focus && <OfflineNote offline={notesRes.offline} savedAt={notesRes.savedAt} />}
+        {current ? editorOf(current) : selected != null && String(missing?.id) === String(selected) ? (
+          <Empty icon="note" title="Sayfa açılamadı" text={missing.text} action={<button type="button" className="btn" onClick={() => pick({ list: "home", notebookId: null, tag: "" })}>Ana sayfaya dön</button>} />
+        ) : selected != null ? <Spinner /> : (
           <Empty icon="note" title="Bir not seçin" text="Ya da yeni bir not oluşturun." action={<div className="row-gap"><button type="button" className="btn btn--primary" onClick={() => create()}><Icon name="plus" /> Yeni not</button><button type="button" className="btn" onClick={() => setDialog({ kind: "templates" })}>Şablonlar</button></div>} />
         )}
-      </section>
+      </section>}
 
+      {peek != null && (
+        <div className="np np-peek" role="dialog" aria-label={peeked?.title || "Satır"}>
+          <header>
+            <button type="button" className="np-tb" onClick={() => openPage(peek)}><Icon name="external" size={13} /> Tam sayfa aç</button>
+            <span className="np-grow" />
+            <button type="button" className="np-ib" onClick={() => setPeek(null)} aria-label="Paneli kapat" title="Kapat (Esc)"><Icon name="x" size={15} /></button>
+          </header>
+          <div className="np-peek__body">{peeked ? editorOf(peeked, { embedded: true, focus: false }) : <Spinner />}</div>
+        </div>
+      )}
+      {finding && <QuickFind recent={recent} onClose={() => setFinding(false)} />}
+      {dialog?.kind === "saveTemplate" && <SaveTemplateDialog note={dialog.note} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "move" && <MoveDialog note={dialog.note} onClose={() => setDialog(null)} onMove={movePage} />}
       {noteExport && <ExportDialog id="note" title={noteExport.note.title || "Not"} formats={["pdf", "docx", "md"]} initialFormat={noteExport.format}
         report={() => noteReport(noteExport.note, { notebook: noteExport.note.notebook_id != null ? notebookPath(notebooks, noteExport.note.notebook_id) : "" })}
         onClose={() => setNoteExport(null)} onDone={exportDone} />}
-      {dialog?.kind === "templates" && <TemplatePicker onClose={() => setDialog(null)} onPick={async (key) => { setDialog(null); await create(key); }} />}
+      {dialog?.kind === "templates" && <TemplateGallery onClose={() => setDialog(null)} onPick={pickTemplate} where={scope.notebookId != null ? scopeTitle : ""} />}
       {dialog?.kind === "notebook" && <NotebookDialog initial={dialog.initial} notebooks={notebooks} onClose={() => setDialog(null)} onDelete={deleteNotebook} onSaved={(item, edited) => { setDialog(null); setNotebooks((list) => (edited ? list.map((nb) => (nb.id === item.id ? { ...nb, ...item } : nb)) : [...list, item])); if (!edited) pick({ list: "all", notebookId: item.id, tag: "" }); }} />}
-      {dialog?.kind === "share" && <ShareDialog note={dialog.note} onClose={() => setDialog(null)} onSaved={(shares) => { replace({ ...dialog.note, share_count: shares.length }); setDialog(null); }} />}
-      {dialog?.kind === "versions" && <VersionsDialog note={dialog.note} readOnly={dialog.note.access === "viewer"} onClose={() => setDialog(null)} onRestored={(item) => { replace(item); setDialog(null); setSelected(null); setTimeout(() => setSelected(item.id), 0); }} />}
+      {dialog?.kind === "share" && <ShareDialog note={dialog.note} hasChildren={notes.some((n) => String(n.parent_id) === String(dialog.note.id))} onClose={() => setDialog(null)} onSaved={(shares) => { replace({ id: dialog.note.id, share_count: shares.length, shares_children: shares.some((x) => x.include_children) }); setDialog(null); }} />}
+      {dialog?.kind === "versions" && <VersionsDialog note={dialog.note} readOnly={dialog.note.access === "viewer"} onClose={() => setDialog(null)} onRestored={(item) => { replace(item); if (dialog.note.deleted_at) { notesRes.reload({ quiet: true }); loadTrash(); } setDialog(null); setSelected(null); setTimeout(() => setSelected(item.id), 0); }} />}
       {dialog?.kind === "task" && <TaskDialog note={dialog.note} selection={dialog.extra || ""} onClose={() => setDialog(null)} onDone={() => setDialog(null)} />}
       {dialog?.kind === "event" && <EventDialog note={dialog.note} onClose={() => setDialog(null)} onDone={() => setDialog(null)} />}
       {dialog?.kind === "links" && <LinksDialog note={dialog.note} projects={projects} contacts={contacts} onClose={() => setDialog(null)} onSave={async (values) => { const n = dialog.note; setDialog(null); await savePatch(n, values, "Bağlantılar kaydedildi."); setSelected(null); setTimeout(() => setSelected(n.id), 0); }} />}
     </div>
+    </PagesContext.Provider>
   );
 }

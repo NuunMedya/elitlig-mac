@@ -25,14 +25,6 @@
    "workflow": true,
    "items": [
     {
-     "name": "Talepler",
-     "path": "/yonetim/talepler",
-     "icon": "inbox",
-     "desc": "Onay bekleyen profil, transfer, kadro ve disiplin talepleri.",
-     "keywords": "onay bekleyen başvuru istek",
-     "badge": "requests"
-    },
-    {
      "name": "Mesajlar",
      "path": "/yonetim/araclar/mesajlar",
      "icon": "message",
@@ -47,6 +39,25 @@
      "desc": "Görevlerin, hatırlatmaların ve maç görevlerin.",
      "keywords": "görev todo hatırlatma iş listesi",
      "badge": "todos"
+    }
+   ]
+  },
+  {
+   "key": "icerik-havuzu",
+   "label": "İçerik havuzu",
+   "icon": "image",
+   "top": true,
+   "items": [
+    {
+     "name": "İçerik havuzu",
+     "path": "/icerik-havuzu",
+     "icon": "image",
+     "desc": "Tasarım Stüdyosu: sosyal medya görselleri ve videoları.",
+     "keywords": "tasarım stüdyosu içerik stüdyosu video stüdyosu görsel şablon sosyal medya paylaşım instagram reels",
+     "formerly": "İçerik ve Ödüller İçerik ve Medya",
+     "permissions": [
+      "content.pool"
+     ]
     }
    ]
   },
@@ -76,17 +87,6 @@
      "formerly": "Maçları Toplu Düzenle Lig Yönetimi Maç Merkezi",
      "permissions": [
       "matches.bulk_edit"
-     ]
-    },
-    {
-     "name": "Saha ve maç planlama",
-     "path": "/editor/sahalar",
-     "icon": "pin",
-     "keywords": "saha saat havuz eşleştirme program",
-     "formerly": "Saha ve Planlama Maç Merkezi",
-     "permissions": [
-      "venues.view",
-      "venues.manage"
      ]
     },
     {
@@ -135,7 +135,7 @@
   },
   {
    "key": "ligler",
-   "label": "Ligler",
+   "label": "Lig ve sezon",
    "icon": "trophy",
    "desc": "Lig yapısı, sezonlar, puan durumu ve kurallar.",
    "items": [
@@ -170,13 +170,23 @@
      "name": "Lig statüsü ve gruplar",
      "path": "/editor/lig-ayarlari?bolum=lig-statusu",
      "icon": "layers",
-     "keywords": "grup eleme tur statü",
-     "formerly": "Lig Statüsü Lig Yönetimi Lig ve Sezon",
+     "keywords": "grup eleme tur statü robot sihirbaz yeni sezon kurulum şablon kupa bay",
+     "formerly": "Lig Statüsü · Sezon kurulum robotu Lig Yönetimi Lig ve Sezon",
      "permissions": [
       "groups.view",
       "groups.create",
       "groups.update",
-      "groups.delete"
+      "groups.delete",
+      "seasons.create"
+     ]
+    },
+    {
+     "name": "Sezon özeti",
+     "path": "/editor/sezon-ozeti",
+     "icon": "layers",
+     "keywords": "grup karşılaşma kim kimle oynadı maç kaldı fikstür ipucu eşleşme",
+     "permissions": [
+      "groups.view"
      ]
     },
     {
@@ -212,7 +222,8 @@
       "groups.view",
       "groups.create",
       "groups.update",
-      "groups.delete"
+      "groups.delete",
+      "seasons.create"
      ]
     },
     {
@@ -225,14 +236,24 @@
       "league_portals.view",
       "league_portals.manage"
      ]
+    },
+    {
+     "name": "Model denemesi",
+     "path": "/yonetim/admin/model-denemesi",
+     "icon": "shuffle",
+     "desc": "Sezonu eşit maçlı parçalara ve gruplara ayırıp puan tablolarını dener; hiçbir şey kaydetmez.",
+     "keywords": "simülasyon deneme grup bölüm puan tablosu güç dengesi lig modeli",
+     "roles": [
+      "admin"
+     ]
     }
    ]
   },
   {
    "key": "takimlar",
-   "label": "Takımlar",
+   "label": "Takımlar ve oyuncular",
    "icon": "shield",
-   "desc": "Takım kayıtları, kadrolar ve takım finansı.",
+   "desc": "Takım ve oyuncu kayıtları, kadrolar, finans ve piyasa değeri.",
    "items": [
     {
      "name": "Takımlar",
@@ -247,13 +268,15 @@
      ]
     },
     {
-     "name": "Takım rehberi",
-     "path": "/editor/takim-rehberi",
-     "icon": "book",
-     "keywords": "başkan iletişim telefon yetkili",
-     "formerly": "Saha ve Planlama Takımlar ve Oyuncular",
+     "name": "Oyuncular",
+     "path": "/editor/oyuncular",
+     "icon": "users",
+     "keywords": "oyuncu futbolcu profil",
+     "formerly": "Lig Yönetimi Takımlar ve Oyuncular",
      "permissions": [
-      "teams.directory"
+      "players.create",
+      "players.update",
+      "players.delete"
      ]
     },
     {
@@ -278,51 +301,10 @@
      ]
     },
     {
-     "name": "Takım birleştirme",
-     "path": "/editor/takim-birlestirme",
-     "icon": "layers",
-     "keywords": "mükerrer kopya takım birleştir",
-     "formerly": "Lig Yönetimi Takımlar ve Oyuncular",
-     "permissions": [
-      "teams.merge"
-     ]
-    }
-   ]
-  },
-  {
-   "key": "oyuncular",
-   "label": "Oyuncular",
-   "icon": "users",
-   "desc": "Oyuncu kayıtları, transferler ve piyasa değeri.",
-   "items": [
-    {
-     "name": "Oyuncular",
-     "path": "/editor/oyuncular",
-     "icon": "users",
-     "keywords": "oyuncu futbolcu profil",
-     "formerly": "Lig Yönetimi Takımlar ve Oyuncular",
-     "permissions": [
-      "players.create",
-      "players.update",
-      "players.delete"
-     ]
-    },
-    {
-     "name": "Transfer onayları",
-     "path": "/yonetim/admin/transfer-onaylari",
-     "icon": "swap",
-     "keywords": "transfer teklif onay",
-     "formerly": "Kurallar ve Disiplin Takımlar ve Oyuncular",
-     "permissions": [
-      "transfers.view",
-      "transfers.review"
-     ]
-    },
-    {
      "name": "Piyasa değeri yönetimi",
      "path": "/yonetim/piyasa-degeri",
      "icon": "chart",
-     "keywords": "etl değer formül hesapla",
+     "keywords": "tl lira değer formül hesapla etl",
      "formerly": "Finans Finans ve Piyasa Ticari ve Finans",
      "permissions": [
       "market_value.view",
@@ -332,12 +314,22 @@
     },
     {
      "name": "Piyasa değeri sıralaması",
-     "path": "/piyasa-degeri",
+     "path": "/yonetim/piyasa-degeri/siralama",
      "icon": "trending",
-     "keywords": "etl sıralama en değerli",
+     "keywords": "tl lira sıralama en değerli etl",
      "formerly": "Finans Finans ve Piyasa Ticari ve Finans",
      "permissions": [
       "market_value.view"
+     ]
+    },
+    {
+     "name": "Takım birleştirme",
+     "path": "/editor/takim-birlestirme",
+     "icon": "layers",
+     "keywords": "mükerrer kopya takım birleştir",
+     "formerly": "Lig Yönetimi Takımlar ve Oyuncular",
+     "permissions": [
+      "teams.merge"
      ]
     },
     {
@@ -356,10 +348,10 @@
    "key": "disiplin",
    "label": "Disiplin",
    "icon": "gavel",
-   "desc": "Cezalar, savunmalar ve itirazlar.",
+   "desc": "Başvurular, disiplin süreçleri ve cezalar.",
    "items": [
     {
-     "name": "Cezalar",
+     "name": "Süreçler ve cezalar",
      "path": "/editor/cezalar",
      "icon": "gavel",
      "keywords": "disiplin ceza kart men sevk",
@@ -370,13 +362,110 @@
      ]
     },
     {
-     "name": "Savunma ve itirazlar",
+     "name": "Başvurular ve savunmalar",
      "path": "/yonetim/admin/savunmalar",
      "icon": "message",
-     "keywords": "savunma itiraz cas kurul",
+     "keywords": "savunma itiraz cas kurul takım itirazı başvuru maç sonucu hakem",
      "formerly": "Kurallar ve Disiplin",
      "permissions": [
       "penalties.review"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "talepler",
+   "label": "Talepler ve başvurular",
+   "icon": "inbox",
+   "desc": "Onay bekleyen bütün talepler: profil, transfer, kadro, premium, şifre.",
+   "items": [
+    {
+     "name": "Bütün talepler",
+     "path": "/yonetim/talepler",
+     "icon": "inbox",
+     "desc": "Onay bekleyen profil, transfer, kadro ve disiplin talepleri.",
+     "keywords": "talepler onay bekleyen başvuru istek onay merkezi",
+     "formerly": "Talepler İş akışı",
+     "badge": "requests"
+    },
+    {
+     "name": "Transfer onayları",
+     "path": "/yonetim/admin/transfer-onaylari",
+     "icon": "swap",
+     "keywords": "transfer teklif onay",
+     "formerly": "Kurallar ve Disiplin Takımlar ve Oyuncular",
+     "permissions": [
+      "transfers.view",
+      "transfers.review"
+     ]
+    },
+    {
+     "name": "Premium onayları",
+     "path": "/editor/premium-onaylari",
+     "icon": "crown",
+     "keywords": "premium üyelik sipariş ödeme",
+     "formerly": "Kullanıcılar ve Sistem Ticari ve Finans",
+     "permissions": [
+      "users.membership"
+     ]
+    },
+    {
+     "name": "Şifre sıfırlama talepleri",
+     "path": "/yonetim/admin/sifre-talepleri",
+     "icon": "lock",
+     "keywords": "şifremi unuttum parola kod",
+     "formerly": "Kullanıcılar ve Sistem Üyeler ve Yetkiler",
+     "permissions": [
+      "users.password_reset"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "kisiler",
+   "label": "Kişiler ve yetkiler",
+   "icon": "users",
+   "desc": "Site üyeleri, yönetim ekibi, yetkiler ve açık oturumlar.",
+   "items": [
+    {
+     "name": "Üye yönetimi",
+     "path": "/yonetim/admin/kullanicilar",
+     "icon": "users",
+     "keywords": "üye kullanıcı kayıt hesap oyuncu başkan",
+     "formerly": "Kullanıcılar ve Sistem Üyeler ve Yetkiler",
+     "permissions": [
+      "users.view"
+     ]
+    },
+    {
+     "name": "Yönetim kullanıcıları",
+     "path": "/yonetim/admin/yonetim-kullanicilari",
+     "icon": "userPlus",
+     "keywords": "admin editör il yöneticisi hesap aç",
+     "formerly": "Kullanıcılar ve Sistem Üyeler ve Yetkiler",
+     "permissions": [
+      "management_users.view"
+     ]
+    },
+    {
+     "name": "Kullanıcı yetkilendirme",
+     "path": "/yonetim/admin/yetkilendirme",
+     "icon": "key",
+     "keywords": "yetki rol izin şablon",
+     "formerly": "Kullanıcılar ve Sistem Üyeler ve Yetkiler",
+     "permissions": [
+      "permissions.view",
+      "permissions.manage"
+     ]
+    },
+    {
+     "name": "Açık oturumlar",
+     "path": "/yonetim/admin/acik-oturumlar",
+     "icon": "monitor",
+     "desc": "Yönetim kullanıcılarının hangi cihazda oturumu açık; istenen cihazlardan çıkış yaptırma.",
+     "keywords": "oturum cihaz çıkış yaptır güvenlik tarayıcı telefon bilgisayar aktif giriş session yönetici editör",
+     "roles": [
+      "admin"
      ]
     }
    ]
@@ -396,16 +485,6 @@
      "permissions": [
       "news.create",
       "news.update"
-     ]
-    },
-    {
-     "name": "İçerik havuzu",
-     "path": "/icerik-havuzu",
-     "icon": "image",
-     "keywords": "görsel şablon sosyal medya paylaşım",
-     "formerly": "İçerik ve Ödüller İçerik ve Medya",
-     "permissions": [
-      "content.pool"
      ]
     },
     {
@@ -444,89 +523,31 @@
    ]
   },
   {
-   "key": "uyeler",
-   "label": "Üyeler",
-   "icon": "userCog",
-   "desc": "Site üyeleri, premium üyelik ve şifre talepleri.",
+   "key": "raporlar",
+   "label": "Raporlar",
+   "icon": "chart",
+   "desc": "Bütün analiz ve kayıt ekranları.",
    "items": [
     {
-     "name": "Üye yönetimi",
-     "path": "/yonetim/admin/kullanicilar",
-     "icon": "users",
-     "keywords": "üye kullanıcı kayıt hesap oyuncu başkan",
-     "formerly": "Kullanıcılar ve Sistem Üyeler ve Yetkiler",
+     "name": "Rapor merkezi",
+     "path": "/yonetim/raporlar",
+     "icon": "dashboard",
+     "desc": "Bütün raporlar tek ekranda.",
+     "keywords": "rapor analiz istatistik özet merkez",
      "permissions": [
-      "users.view"
+      "analytics.view",
+      "activity_logs.view",
+      "career.view"
      ]
     },
     {
-     "name": "Premium onayları",
-     "path": "/editor/premium-onaylari",
-     "icon": "crown",
-     "keywords": "premium üyelik sipariş ödeme",
-     "formerly": "Kullanıcılar ve Sistem Ticari ve Finans",
-     "permissions": [
-      "users.membership"
-     ]
-    },
-    {
-     "name": "Şifre sıfırlama talepleri",
-     "path": "/yonetim/admin/sifre-talepleri",
-     "icon": "lock",
-     "keywords": "şifremi unuttum parola kod",
-     "formerly": "Kullanıcılar ve Sistem Üyeler ve Yetkiler",
-     "permissions": [
-      "users.password_reset"
-     ]
-    }
-   ]
-  },
-  {
-   "key": "yonetim",
-   "label": "Yönetim ve ayarlar",
-   "short": "Yönetim",
-   "icon": "key",
-   "desc": "Yönetim hesapları, yetkiler, şehirler ve sistem kayıtları.",
-   "items": [
-    {
-     "name": "Yönetim kullanıcıları",
-     "path": "/yonetim/admin/yonetim-kullanicilari",
-     "icon": "userPlus",
-     "keywords": "admin editör il yöneticisi hesap aç",
-     "formerly": "Kullanıcılar ve Sistem Üyeler ve Yetkiler",
-     "permissions": [
-      "management_users.view"
-     ]
-    },
-    {
-     "name": "Kullanıcı yetkilendirme",
-     "path": "/yonetim/admin/yetkilendirme",
-     "icon": "key",
-     "keywords": "yetki rol izin şablon",
-     "formerly": "Kullanıcılar ve Sistem Üyeler ve Yetkiler",
-     "permissions": [
-      "permissions.view",
-      "permissions.manage"
-     ]
-    },
-    {
-     "name": "Şehirler",
-     "path": "/yonetim/admin/sehirler",
-     "icon": "building",
-     "keywords": "il şehir ekle harita",
-     "formerly": "Kullanıcılar ve Sistem Site ve Sistem",
-     "permissions": [
-      "city_pages.manage"
-     ]
-    },
-    {
-     "name": "Şehir iletişim sayfaları",
-     "path": "/yonetim/admin/iletisim",
-     "icon": "phone",
-     "keywords": "iletişim sosyal medya whatsapp",
-     "formerly": "Kullanıcılar ve Sistem Site ve Sistem",
-     "permissions": [
-      "city_pages.contacts"
+     "name": "Panel hareketleri",
+     "path": "/yonetim/admin/panel-hareketleri",
+     "icon": "trending",
+     "desc": "Yönetim kullanıcılarının panelde hangi sayfaları gezdiği, ne kadar kaldığı ve yaptığı işlemler.",
+     "keywords": "aktivite hareket gezinme sayfa ziyaret kim nereye girdi takip izleme süre kullanım yönetici editör analiz rapor",
+     "roles": [
+      "admin"
      ]
     },
     {
@@ -550,6 +571,16 @@
      ]
     },
     {
+     "name": "2026 Wrapped analizi",
+     "path": "/yonetim/admin/wrapped-analizi",
+     "icon": "chart",
+     "desc": "Yılın Özeti'ni kim gördü, sonuna kadar izledi, paylaştı; kare kare huni.",
+     "keywords": "wrapped yılın özeti yil ozeti hikaye story paylaşım video kare huni tamamlama analitik",
+     "permissions": [
+      "analytics.view"
+     ]
+    },
+    {
      "name": "İşlem kayıtları",
      "path": "/yonetim/admin/islem-kayitlari",
      "icon": "clipboard",
@@ -560,13 +591,23 @@
      ]
     },
     {
-     "name": "Çöp kutusu",
-     "path": "/yonetim/admin/cop-kutusu",
-     "icon": "trash",
-     "keywords": "silinen geri al",
-     "formerly": "Kullanıcılar ve Sistem Site ve Sistem",
+     "name": "Görev ve XP raporu",
+     "path": "/yonetim/admin/gorev-raporu",
+     "icon": "trophy",
+     "desc": "Kim hangi görevi yaptı, haftalık görev ve XP durumu; Kulüp Şehri ve oyun rekor tabloları; ödül dağıtım listesi.",
+     "keywords": "görev xp seviye ödül haftalık görevler sıralama kariyer elit seviye rozet puan tablosu kulüp şehri şehir seviyesi yıldız oyun rekorları rekor tablosu liderlik",
      "permissions": [
-      "trash.view"
+      "career.view"
+     ]
+    },
+    {
+     "name": "Elit Lira raporları",
+     "path": "/yonetim/admin/elit-lira",
+     "icon": "chart",
+     "desc": "Tarih aralığında X Elit Lira kazananlar (kampanya listesi, CSV); ekonomi akışı, merdiven ve binalar, akademi ve transfer, şüpheli hareketler.",
+     "keywords": "elit lira el kampanya forma hediye ödül ekonomi kulüp şehri şehir merdiven basamak bina akademi altyapı transfer oyuncu satışı şüpheli hile csv excel liste",
+     "permissions": [
+      "career.view"
      ]
     }
    ]
@@ -585,6 +626,18 @@
      "desc": "Tüm araçlar ve bugünün özeti tek ekranda.",
      "keywords": "araçlar özet",
      "formerly": "Araçlar Araçlar Merkezi"
+    },
+    {
+     "name": "Çağrı merkezi",
+     "path": "/yonetim/araclar/cagri-merkezi",
+     "icon": "phone",
+     "desc": "Maç talepleri, görüşmeler, saha programı ve kendi kurduğun çalışma alanı: not kağıtları, yapılacaklar ve rehber yan yana.",
+     "keywords": "çağrı merkezi saha maç planlama talep görüşme program havuz çalışma alanı not kağıdı",
+     "formerly": "Araçlar Saha ve maç planlama Saha ve Planlama Maç Merkezi",
+     "permissions": [
+      "venues.view",
+      "venues.manage"
+     ]
     },
     {
      "name": "Projeler",
@@ -631,8 +684,8 @@
      "path": "/yonetim/araclar/rehber",
      "icon": "contact",
      "desc": "Takımlar ve üyeler: takım adı öne çıkar; başkanlar, kadro, maçlar, tek dokunuşla ara, yaz, mesaj gönder.",
-     "keywords": "telefon kişi başkan iletişim",
-     "formerly": "Araçlar Rehber"
+     "keywords": "telefon kişi başkan iletişim takım yetkili",
+     "formerly": "Araçlar Rehber Takım rehberi Saha ve Planlama Takımlar ve Oyuncular"
     },
     {
      "name": "Ekipman",
@@ -646,20 +699,62 @@
      ]
     },
     {
-     "name": "Hesap araçları",
-     "path": "/yonetim/araclar/hesap-araclari",
-     "icon": "calculator",
-     "desc": "KDV, yüzde, iskonto, aidat bölüştürme ve tarih hesapları.",
-     "keywords": "kdv yüzde iskonto aidat",
-     "formerly": "Araçlar Hesap Araçları"
+     "name": "Belgeler",
+     "path": "/yonetim/araclar/belgeler",
+     "icon": "document",
+     "desc": "Sözleşme, izin, sigorta ve diğer belgeler; dosyaları, eski sürümleri ve bitiş uyarılarıyla.",
+     "keywords": "belge arşivi sözleşme izin sigorta poliçe evrak dosya pdf sponsor saha bitiş tarihi",
+     "formerly": "Araçlar Belgeler",
+     "permissions": [
+      "documents.view",
+      "documents.manage"
+     ]
     },
     {
-     "name": "Odak sayacı",
-     "path": "/yonetim/araclar/odak-sayaci",
-     "icon": "timer",
-     "desc": "Pomodoro, geri sayım ve kronometre; maç süresi için de uygun.",
-     "keywords": "pomodoro kronometre geri sayım",
-     "formerly": "Araçlar Odak Sayacı"
+     "name": "Araç takımı",
+     "path": "/yonetim/araclar/arac-takimi",
+     "icon": "calculator",
+     "desc": "Hesap araçları (KDV, maaş, kredi, döviz) ve odak sayacı (pomodoro, geri sayım, kronometre).",
+     "keywords": "hesap araçları odak sayacı hesap makinesi kdv yüzde iskonto aidat taksit kredi maaş brüt net stopaj tevkifat döviz kur iban tc kimlik doğrulama fikstür puan durumu kura pomodoro kronometre geri sayım",
+     "formerly": "Araçlar Hesap araçları Odak sayacı"
+    }
+   ]
+  },
+  {
+   "key": "ayarlar",
+   "label": "Site ayarları",
+   "icon": "settings",
+   "desc": "Şehirler, iletişim sayfaları ve çöp kutusu.",
+   "items": [
+    {
+     "name": "Şehirler",
+     "path": "/yonetim/admin/sehirler",
+     "icon": "building",
+     "keywords": "il şehir ekle harita",
+     "formerly": "Kullanıcılar ve Sistem Site ve Sistem",
+     "permissions": [
+      "city_pages.manage"
+     ]
+    },
+    {
+     "name": "Şehir iletişim sayfaları",
+     "path": "/yonetim/admin/iletisim",
+     "icon": "phone",
+     "keywords": "iletişim sosyal medya whatsapp",
+     "formerly": "Kullanıcılar ve Sistem Site ve Sistem",
+     "permissions": [
+      "city_pages.contacts"
+     ]
+    },
+    {
+     "name": "Çöp kutusu",
+     "path": "/yonetim/admin/cop-kutusu",
+     "icon": "trash",
+     "keywords": "silinen geri al",
+     "formerly": "Kullanıcılar ve Sistem Site ve Sistem",
+     "permissions": [
+      "trash.view"
+     ]
     }
    ]
   }

@@ -11,12 +11,17 @@ const ICONS = {
   gavel: "flag", news: "file", image: "image", tv: "monitor", handshake: "handshake",
   userCog: "users", crown: "award", lock: "lock", key: "key", userPlus: "userPlus", building: "map", phone: "phone",
   apps: "grid", trash: "trash", toolbox: "toolbox", project: "layers", notebook: "note", receipt: "receipt", sheet: "grid",
-  contact: "users", equipment: "box", calculator: "calculator", timer: "timer", plus: "plus", user: "user", external: "external",
+  contact: "users", equipment: "box", document: "file", calculator: "calculator", timer: "timer", plus: "plus", user: "user", external: "external",
 };
 export const adminIcon = (name) => ICONS[name] || "globe";
 
-/** Kenar çubuğundaki bölümler: üst (Ana sayfa) ve yerel karşılığı olanlar (iş akışı, Araçlarım) hariç. */
-export const sidebarSections = (groups = []) => groups.filter((g) => !g.top && !g.tools);
+// Web'de tek satırlık üst başlık olan ama masaüstünde yerel ekranı bulunmayan sayfa.
+const TOP_WEB_ONLY = "icerik-havuzu";
+
+/** Kenar çubuğundaki bölümler: üst (Ana sayfa) ve yerel karşılığı olanlar hariç; Araçlarım'dan yalnız web'de olanlar (Belgeler). */
+export const sidebarSections = (groups = []) => groups
+  .map((g) => (g.tools ? { ...g, label: "Web araçları", short: undefined, items: g.items.filter((i) => i.webOnly) } : g))
+  .filter((g) => (!g.top || g.key === TOP_WEB_ONLY) && g.items.length > 0);
 
 /** Paletteki tüm yönetim sayfaları + web işlemleri (sorguya göre). */
 export function paletteEntries(nav, query = "") {

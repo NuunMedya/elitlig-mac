@@ -6,6 +6,7 @@
 // alışkanlık, önerilen saatler, açık talepler, görüşmeler (düzenlenebilir),
 // notlar, maçlar, müsaitlik.
 import TeamScore from "./calldesk/TeamScore";
+import { OtherTalks } from "./calldesk/TeamTalks";
 import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "../../components/ui";
 import { request } from "../../api";
@@ -248,6 +249,7 @@ export function TeamDrawer({ teamId, venues, bookingWindow, busy, refreshKey, ac
             </div>
             <div className="pl-teamdrawer__col">
               <Conversation teamName={team.team_name} calls={calls || []} busy={busy} onLog={logCall} onEdit={editCall} />
+              <OtherTalks teamId={team.team_id} className="card" titleClass="card__title" />
             </div>
           </div>
         </>

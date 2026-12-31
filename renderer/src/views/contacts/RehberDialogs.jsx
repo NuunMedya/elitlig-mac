@@ -165,7 +165,7 @@ export function DuplicatesDialog({ groups = [], onClose, onMerged }) {
   };
   return (
     <Modal title="Yinelenen kişiler" onClose={onClose} width={760} footer={<button type="button" className="btn btn--primary" onClick={onClose}>Bitti</button>}>
-      {!groups.length ? <p className="muted">Yinelenen kişi bulunamadı.</p> : groups.map((g, i) => (
+      {!groups.length ? <p className="muted">Yinelenen kişi bulunamadı.</p> : <><p className="muted small">Telefonlar, görüşmeler, bağlı kayıtlar ve hedef kitleler kalan kartta toplanır.</p>{groups.map((g, i) => (
         <section key={i} className={`rb-dupe${done.has(i) ? " is-done" : ""}`}>
           <header><strong>{g.reasons.map((r) => REASON[r] || r).join(" · ")}</strong>{done.has(i) && <span className="pill pill--green pill--xs">Birleştirildi</span>}</header>
           <div className="rb-dupe__cards">{[g.keep, ...g.others].map((c) => (
@@ -177,7 +177,7 @@ export function DuplicatesDialog({ groups = [], onClose, onMerged }) {
           ))}</div>
           {!done.has(i) && <button type="button" className="btn btn--sm btn--primary" onClick={() => merge(i)}>Birleştir</button>}
         </section>
-      ))}
+      ))}</>}
     </Modal>
   );
 }

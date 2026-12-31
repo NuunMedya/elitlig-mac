@@ -1,12 +1,13 @@
 // Rehber (masaüstü): kişi ayrıntısı. Büyük avatar, hızlı eylemler (ara,
 // WhatsApp, SMS, e-posta, mesaj, vCard), etiketli telefon / e-posta, adres,
-// web, sosyal, doğum günü, hedef kitleler, not; ilgili notlar ve projeler.
+// web, sosyal, doğum günü, hedef kitleler, not; bağlı kayıtlar ve ilgili notlar.
 import React, { useEffect, useState } from "react";
 import { Icon, MenuButton } from "../../components/ui";
 import { get } from "../../api";
 import { formatDate } from "../../lib/helpers";
 import { EMAIL_LABELS, PHONE_LABELS, SOCIAL_NETWORKS, digitsOf, formatBirthday, labelText, prettyPhone, socialUrl, upcomingBirthdays, waNumber } from "../../lib/contactCore";
 import { CAT_LABEL, rowContact } from "../../lib/contactRows";
+import ContactLinks from "./ContactLinks";
 import ContactLogs from "./ContactLogs";
 import { Avatar } from "./Avatar";
 
@@ -23,6 +24,7 @@ function QuickAction({ icon, label, onClick, tone }) {
 
 export default function ContactPanel({ row, audiences, rowAudienceIds, go, onTeam, onEdit, onFav, onSaveMember, onDelete, onAudience, onVcard, onChanged }) {
   const [related, setRelated] = useState(null);
+  const [linkVersion, setLinkVersion] = useState(0);
   const cardId = row.source === "manual" ? row.id : row.card?.id;
   useEffect(() => {
     setRelated(null);
@@ -53,7 +55,8 @@ export default function ContactPanel({ row, audiences, rowAudienceIds, go, onTea
           <QuickAction icon="download" label="vCard" onClick={onVcard} />
         </div>
       </header>
-      <ContactLogs row={row} onChanged={onChanged} />
+      <ContactLogs row={row} onChanged={onChanged} version={linkVersion} />
+      <ContactLinks key={cardId || "yok"} row={row} go={go} onChanged={onChanged} onLinksChanged={() => setLinkVersion((v) => v + 1)} />
       <dl className="rb-facts">
         {full.phones.map((p, i) => (
           <div key={`p${i}`} className="rb-fact"><dt>{labelText(PHONE_LABELS, p.label) || "telefon"}</dt><dd><button type="button" className="link" onClick={() => open(`tel:${digitsOf(p.value)}`)}>{prettyPhone(p.value)}</button><button type="button" className="icon-btn icon-btn--xs" title="WhatsApp" onClick={() => open(`https://wa.me/${waNumber(p.value)}`)}><Icon name="message" size={12} /></button><button type="button" className="icon-btn icon-btn--xs" title="Kopyala" onClick={() => copy(p.value)}><Icon name="copy" size={12} /></button></dd></div>
@@ -71,10 +74,9 @@ export default function ContactPanel({ row, audiences, rowAudienceIds, go, onTea
         {row.tags?.length > 0 && <div className="rb-fact"><dt>etiketler</dt><dd>{row.tags.map((t) => <span key={t} className="chip">#{t}</span>)}</dd></div>}
       </dl>
       {card?.note && <div className="note-box"><strong className="small muted">{row.source === "member" ? "Kişisel notunuz" : "Not"}</strong><br />{card.note}</div>}
-      {related && (related.notes.length > 0 || related.projects.length > 0) && (
+      {related?.notes?.length > 0 && (
         <div className="rb-related">
-          {related.projects.length > 0 && <div><h4>Projeler</h4>{related.projects.map((p) => <button key={`${p.project_id}-${p.lead_id}`} type="button" className="rb-related__item" onClick={() => go("projects", { id: p.project_id, tab: "leads", lead: p.lead_id })}>{p.project_name}<small>{p.stage}</small></button>)}</div>}
-          {related.notes.length > 0 && <div><h4>Notlar</h4>{related.notes.map((n) => <button key={n.id} type="button" className="rb-related__item" onClick={() => go("notes", String(n.id))}>{n.emoji ? `${n.emoji} ` : ""}{n.title || "Başlıksız not"}<small>{formatDate(n.updatedAt)}</small></button>)}</div>}
+          <div><h4>Notlar</h4>{related.notes.map((n) => <button key={n.id} type="button" className="rb-related__item" onClick={() => go("notes", String(n.id))}>{n.emoji ? `${n.emoji} ` : ""}{n.title || "Başlıksız not"}<small>{formatDate(n.updatedAt)}</small></button>)}</div>
         </div>
       )}
       <footer className="rb-panel__foot">

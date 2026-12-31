@@ -103,7 +103,7 @@ export default function Command({ onNotice, onOpenTeam, onOpenSlot, onStart, onC
     setBusy(key);
     try { await task(); await fetchData(); onChanged?.(); } catch (failure) { onNotice?.(failure.message, "error"); fetchData(); } finally { setBusy(""); }
   };
-  const confirmTeam = (match, team, status) => act(`${slotKey(match.slot)}:${team.team_id}`, () => send("post", "/call-desk/confirmations", { ...slotBody(match.slot), teamId: team.team_id, status }));
+  const confirmTeam = (match, team, status) => act(`${slotKey(match.slot)}:${team.team_id}`, () => send("post", "/call-desk/confirmations", { ...slotBody(match.slot), teamId: team.team_id, status, ...(status === "clear" ? { call_id: team.confirmation?.call_id || undefined } : {}) }));
   const messageTeam = (match, team, person) => {
     const template = texts.messages.find((item) => item.id === "confirm-ask") || { text: "Merhaba {yetkili}, {tarih} saat {saat} {saha} maçınız var. Geliyor musunuz?" };
     openUrl(messageLink(person.wa, fillText(template.text, textVars({ teamName: team.team_name, contactName: person.name, slot: match.slot, me: staff.items.find((item) => item.id === staff.me)?.name }))));
@@ -170,7 +170,8 @@ export default function Command({ onNotice, onOpenTeam, onOpenSlot, onStart, onC
                   {match.teams.map((team) => { const person = contact(teams, team.team_id); const state = statusOf(team); const working = busy === `${slotKey(match.slot)}:${team.team_id}`; const ok = team.confirmation?.status === "confirmed"; return (
                     <div key={team.team_id} className="cd-side-row">
                       <span className="cd-side-row__name"><span>{teamName(team.team_id, team.team_name)}{team.reliability?.level === "risky" ? <em className="cd-tag is-risk" title={reliabilityText(team.reliability)}>Sık iptal ediyor</em> : null}</span><small className="cd-status" title={team.confirmation?.by ? `${team.confirmation.by}, ${ago(team.confirmation.at)}` : undefined}><i className={`cd-dot is-${state.tone}`} />{state.label}{!ok && team.confirmation ? ` · ${team.confirmation.attempts > 1 ? `${team.confirmation.attempts}. deneme · ` : ""}${ago(team.confirmation.at)}` : ""}</small></span>
-                      {ok ? <button type="button" className="cd-link" disabled={working} onClick={() => confirmTeam(match, team, "clear")}>Geri al</button> : (
+                      {ok && team.confirmation.by_id && staff.me && Number(team.confirmation.by_id) !== Number(staff.me) ? <button type="button" className="cd-link" title={`${team.confirmation.by || "Başka bir görevli"} yazdı. Takım yeniden teyit bekler.`} disabled={working} onClick={() => confirmTeam(match, team, "no_answer")}>Cevap yok</button>
+                        : ok ? <button type="button" className="cd-link" disabled={working} onClick={() => confirmTeam(match, team, "clear")}>Geri al</button> : (
                         <span className="cd-side-row__actions">
                           {callButton(team.team_id, team.team_name)}
                           {person.wa ? <button type="button" className={cls.icon} title="WhatsApp ile teyit iste" aria-label={`${team.team_name} takımına WhatsApp ile yaz`} disabled={working} onClick={() => messageTeam(match, team, person)}><Icon name="message" /></button> : null}

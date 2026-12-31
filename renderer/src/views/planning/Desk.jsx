@@ -1,6 +1,7 @@
 // Saha ve maç planlama masası (sitedeki /editor/sahalar çağrı merkezinin
 // masaüstü karşılığı). Görünümler:
 //   Komuta    — açılış: doluluk hedefi, maç teyidi, bozulan maçlar, geciken işler
+//   Satış     — satış masası: aday, kampanya, konuşma ve satılacak saatler
 //   Arama     — arama masası: sıradaki takım, 1-6 ile sonuç, arama listeleri
 //   Görüşmeler — takım başına tek satır (son not, durum, sorumlu) ya da
 //               "Talepler": bütün açık talepler tek listede (uygulama, telefon, havuz,
@@ -28,6 +29,7 @@ import { TeamDrawer, TeamsView } from "./Teams";
 import { ActivityLog } from "./Log";
 import CallView from "./calldesk/CallView";
 import Command from "./calldesk/Command";
+import SalesDesk from "./sales/SalesDesk";
 import MatchCancel from "./calldesk/MatchCancel";
 import Performance from "./calldesk/Performance";
 import Regulars from "./calldesk/Regulars";
@@ -38,18 +40,21 @@ import TeamTable from "./calldesk/TeamTable";
 import SlotSuggest from "./calldesk/SlotSuggest";
 import { ListDialog } from "./calldesk/CallLists";
 import { store } from "./calldesk/kit";
+import SectionTabs from "../../components/SectionTabs";
 import "./planning.css";
 
+// Önde dört günlük sekme durur; more olanlar "Diğer" menüsündedir (sabitlenebilir).
 export const DESK_VIEWS = [
   { key: "command", label: "Komuta", icon: "grid" },
+  { key: "sales", label: "Satış masası", icon: "trend" },
   { key: "calls", label: "Arama", icon: "phone" },
-  { key: "inbox", label: "Görüşmeler", icon: "message" },
+  { key: "inbox", label: "Görüşmeler", more: true, group: "Görüşme ve takım", icon: "message" },
   { key: "program", label: "Program", icon: "calendar" },
-  { key: "teams", label: "Takımlar", icon: "team" },
-  { key: "regulars", label: "Düzenli takımlar", icon: "refresh" },
+  { key: "teams", label: "Takımlar", more: true, group: "Görüşme ve takım", icon: "team" },
+  { key: "regulars", label: "Düzenli takımlar", more: true, group: "Görüşme ve takım", icon: "refresh" },
   { key: "day", label: "Gün sonu", icon: "check" },
-  { key: "performance", label: "Performans", icon: "trend" },
-  { key: "log", label: "Kayıtlar", icon: "clock" },
+  { key: "performance", label: "Performans", more: true, group: "Takip", icon: "trend" },
+  { key: "log", label: "Kayıtlar", more: true, group: "Takip", icon: "clock" },
 ];
 
 const asList = (d) => (Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : Array.isArray(d?.data) ? d.data : []);
@@ -290,7 +295,7 @@ export default function Desk({ header = null }) {
   return (
     <div className="pl-desk">
       {header}
-      {!denied && !["command", "calls", "regulars", "day", "performance"].includes(view) && (
+      {!denied && !["command", "sales", "calls", "regulars", "day", "performance"].includes(view) && (
         <div className="pl-kpis">
           {kpiTiles.map((x) => (
             <button key={x.k} type="button" className={`pl-kpi is-${x.tone} ${kpis[x.k] ? "" : "is-zero"}`} onClick={x.go}>
@@ -302,11 +307,7 @@ export default function Desk({ header = null }) {
         </div>
       )}
       <nav className="pl-nav" role="tablist" aria-label="Saha ve maç görünümleri">
-        {DESK_VIEWS.map((v) => (
-          <button key={v.key} type="button" role="tab" aria-selected={view === v.key} className={view === v.key ? "is-active" : ""} disabled={denied} onClick={() => setView(v.key)}>
-            <Icon name={v.icon} size={14} /> {v.label}{viewBadge[v.key] ? <span className="pl-nav__badge">{viewBadge[v.key]}</span> : null}
-          </button>
-        ))}
+        <SectionTabs tab sections={DESK_VIEWS.map((v) => ({ ...v, badge: viewBadge[v.key] || null }))} active={view} onSelect={setView} pinKey="callcenter" disabled={denied} />
         <span className="spacer" />
         {!denied && <div className="pl-nav__search"><TeamPicker teams={allTeams} value="" onChange={(v) => v && openTeam(v)} placeholder="Takım ara" /></div>}
         {!denied && <button type="button" className="btn btn--sm btn--primary" onClick={() => openNew({ kind: "match_request" })}><Icon name="plus" size={13} /> Yeni talep</button>}
@@ -327,6 +328,7 @@ export default function Desk({ header = null }) {
       ) : (
         <div className="pl-main">
           {view === "command" && <Command refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onStart={startCalls} onChanged={refreshQuiet} />}
+          {view === "sales" && <SalesDesk teams={allTeams} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onChanged={refreshQuiet} />}
           {view === "calls" && <CallView start={callStart} refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onChanged={refreshQuiet} />}
           {view === "regulars" && <Regulars teams={allTeams} refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onStart={startCalls} onChanged={refreshAll} />}
           {view === "day" && <DayClose refreshKey={refreshKey} onNotice={say} onOpenTeam={openTeam} onOpenSlot={jumpToCell} onStart={startCalls} onChanged={refreshQuiet} />}

@@ -4,9 +4,10 @@
 //   Cariler          — müşteri / tedarikçi kartları, ekstre, yaşlandırma
 //   Faturalar        — satış / alış faturaları ve teklifler
 //   Hesaplar         — kasa/banka hesapları, bakiyeler, virman
-//   Planlama         — düzenli ödemeler, çek ve senet, bütçe
+//   Düzenli ödemeler, çek ve senet, bütçe
 //   Raporlar         — gelir tablosu, KDV, nakit akışı, yaşlandırma, mutabakat
-//   Lig ve proje     — maç muhasebesi (il defteri), Türkiye geneli, proje maliyetleri
+//   Maç muhasebesi (il defteri), Türkiye geneli, proje maliyetleri
+// Önde ilk dördü durur, gerisi "Diğer" menüsündedir (SectionTabs; sabitlenebilir).
 // books/ altındaki görünümler siteyle aynı dosyalardır.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon, MenuButton, OfflineNote, ViewHeader } from "../../components/ui";
@@ -21,7 +22,7 @@ import ProjectCosts from "./ProjectCosts";
 import { TransferDialog } from "./common";
 import "./accounting.css";
 import { SectionProvider } from "./books/kit";
-import { Segment } from "./books/parts";
+import SectionTabs from "../../components/SectionTabs";
 import Overview from "./books/Overview";
 import Parties from "./books/Parties";
 import Invoices from "./books/Invoices";
@@ -29,24 +30,26 @@ import Cheques from "./books/Cheques";
 import Reports from "./books/Reports";
 
 const SECTIONS = [
-  { key: "ozet", label: "Özet", icon: "trend" },
-  { key: "on-muhasebe", label: "Ön Muhasebe", icon: "receipt" },
-  { key: "cariler", label: "Cariler", icon: "users" },
-  { key: "faturalar", label: "Faturalar", icon: "file" },
-  { key: "hesaplar", label: "Hesaplar", icon: "bank" },
-  { key: "duzenli", group: "planlama", label: "Düzenli Ödemeler", icon: "repeat" },
-  { key: "cekler", group: "planlama", label: "Çek ve senet", icon: "clipboard" },
-  { key: "butce", group: "planlama", label: "Bütçe", icon: "target" },
-  { key: "raporlar", label: "Raporlar", icon: "layers" },
-  { key: "mac", group: "lig", label: "Maç Muhasebesi", icon: "ball" },
-  { key: "turkiye", group: "lig", label: "Türkiye Geneli", icon: "globe" },
-  { key: "projeler", group: "lig", label: "Proje maliyetleri", icon: "briefcase" },
+  { key: "ozet", label: "Özet", icon: "trend", group: "Defter" },
+  { key: "on-muhasebe", label: "Ön Muhasebe", icon: "receipt", group: "Defter" },
+  { key: "cariler", label: "Cariler", icon: "users", group: "Defter" },
+  { key: "faturalar", label: "Faturalar", icon: "file", group: "Defter" },
+  { key: "hesaplar", label: "Hesaplar", icon: "bank", group: "Hesap ve plan" },
+  { key: "duzenli", label: "Düzenli Ödemeler", icon: "repeat", group: "Hesap ve plan" },
+  { key: "cekler", label: "Çek ve senet", icon: "clipboard", group: "Hesap ve plan" },
+  { key: "butce", label: "Bütçe", icon: "target", group: "Hesap ve plan" },
+  { key: "raporlar", label: "Raporlar", icon: "layers", group: "Rapor ve lig" },
+  { key: "mac", label: "Maç Muhasebesi", icon: "ball", group: "Rapor ve lig" },
+  { key: "turkiye", label: "Türkiye Geneli", icon: "globe", group: "Rapor ve lig" },
+  { key: "projeler", label: "Proje maliyetleri", icon: "briefcase", group: "Rapor ve lig" },
 ];
-const GROUPS = { planlama: { label: "Planlama", icon: "calendar" }, lig: { label: "Lig ve proje", icon: "ball" } };
+const FRONT = ["ozet", "on-muhasebe", "cariler", "faturalar"];
+// İl defterini tutan (il kapsamlı) yetkili: günlük işi maç muhasebesidir.
+const CITY_FRONT = ["mac", "ozet", "on-muhasebe", "hesaplar"];
 const KEYS = new Set(SECTIONS.map((s) => s.key));
 
 export default function Accounting({ arg, argSeq, go }) {
-  const [section, setSection] = useState(() => (KEYS.has(arg) ? arg : "ozet"));
+  const [section, setSection] = useState(() => (KEYS.has(arg) ? arg : ""));
   const [target, setTarget] = useState({ section: "", arg: null, seq: 0 });
   const open = useCallback((key, value = null) => { setTarget((t) => ({ section: key, arg: value, seq: t.seq + 1 })); setSection(key); }, []);
   // Palet / bildirim: ledger:duzenli, ledger:butce, ledger:cariler… bölüm açar;
@@ -63,15 +66,11 @@ export default function Accounting({ arg, argSeq, go }) {
   const accounts = useMemo(() => (d?.items || []).filter((a) => !a.archived), [d]);
 
   const hidden = { mac: matchMeta.error?.status === 403, turkiye: !d?.access?.national?.view };
-  const sections = SECTIONS.filter((s) => !hidden[s.key]);
-  const groups = [];
-  for (const s of sections) {
-    const same = s.group ? sections.filter((x) => x.group === s.group) : [s];
-    if (same.length < 2) groups.push({ ...s, items: [s] });
-    else if (same[0] === s) groups.push({ ...GROUPS[s.group], key: s.group, items: same });
-  }
-  const current = sections.some((s) => s.key === section) ? section : "ozet";
-  const group = groups.find((g) => g.items.some((s) => s.key === current));
+  const visible = SECTIONS.filter((s) => !hidden[s.key]);
+  const cityOnly = !hidden.mac && Boolean(d?.access?.city?.view) && !d.access.city.nationwide;
+  const front = (cityOnly ? CITY_FRONT : FRONT).map((key) => visible.find((s) => s.key === key)).filter(Boolean);
+  const sections = [...front, ...visible.filter((s) => !front.includes(s)).map((s) => ({ ...s, more: true }))];
+  const current = sections.some((s) => s.key === section) ? section : section || !d ? "ozet" : front[0].key;
   const reloadAccounts = () => accountsRes.reload({ quiet: true });
   const reloadAll = () => { reloadAccounts(); window.dispatchEvent(new Event("elitlig:refresh")); };
   const shared = { accounts, onTransfer: () => setTransfer(true), onManageAccounts: () => open("hesaplar") };
@@ -88,11 +87,8 @@ export default function Accounting({ arg, argSeq, go }) {
         {primary && <button type="button" className="btn btn--primary" disabled={primary.disabled} onClick={primary.onClick} title={primary.disabled && current === "hesaplar" ? "Virman için en az iki hesap açın" : undefined}><Icon name={primary.icon} /> {primary.label}</button>}
       </ViewHeader>
       <nav className="acc-nav" aria-label="Muhasebe bölümleri">
-        {groups.map((g) => (
-          <button key={g.key} type="button" aria-current={g === group ? "page" : undefined} className={g === group ? "is-active" : ""} onClick={() => open(g.items[0].key)}><Icon name={g.icon} size={15} /> {g.label}</button>
-        ))}
+        <SectionTabs sections={sections} active={current} onSelect={(key) => open(key)} pinKey="accounting" />
       </nav>
-      {group.items.length > 1 && <div className="ac"><Segment label={`${group.label} bölümleri`} value={current} onChange={(key) => open(key)} options={group.items.map((s) => [s.key, s.label])} /></div>}
       {/* Ön Muhasebe, Düzenli Ödemeler ve Bütçe kendi çevrimdışı notunu gösterir. */}
       {!["on-muhasebe", "duzenli", "butce"].includes(current) && <OfflineNote offline={accountsRes.offline} savedAt={accountsRes.savedAt} />}
       <SectionProvider value={setChrome}>

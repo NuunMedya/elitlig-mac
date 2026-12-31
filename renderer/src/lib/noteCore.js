@@ -42,14 +42,14 @@ const DUE_RE = /(?:^|\s)@(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)(?!\d)/;
 
 // Sıra önemli: kod önce (içi ayrıştırılmaz), sonra bağlantılar, sonra vurgular.
 // Görsel: ![açıklama](https://…). Son tarih: @2026-05-10 ya da @2026-05-10 14:30.
-const INLINE_RE = /(!\[[^\]\n]*\]\(https?:\/\/[^)\s]+\))|(@\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?(?!\d))|(`[^`\n]+`)|(\[\[[^\]\n]{1,200}\]\])|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:|tel:)[^)\s]+\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\n]+\*|_[^_\n]+_)|((?:https?:\/\/)[^\s<>()]+[^\s<>().,;:!?'"])/gu;
+const INLINE_RE = /(!\[[^\]\n]*\]\(https?:\/\/[^)\s]+\))|(@\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?(?!\d))|(`[^`\n]+`)|(\[\[[^\]\n]{1,200}\]\])|(\[[^\]\n]+\]\((?:https?:\/\/|mailto:|tel:)[^)\s]+\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\n]+\*|_[^_\n]+_)|((?:https?:\/\/)[^\s<>()]+[^\s<>().,;:!?'"])|(==[^=\n]+==)/gu;
 
 /** Satır içi biçimi parçalara ayırır: text, code, bold, italic, strike, link, wiki, image, due. */
 export function parseInline(input = "") {
   const out = [];
   const src = String(input);
   let last = 0;
-  src.replace(INLINE_RE, (match, image, due, code, wiki, link, bold, strike, italic, url, offset) => {
+  src.replace(INLINE_RE, (match, image, due, code, wiki, link, bold, strike, italic, url, mark, offset) => {
     if (offset > last) out.push({ type: "text", text: src.slice(last, offset) });
     if (image) {
       const m = image.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
@@ -67,12 +67,19 @@ export function parseInline(input = "") {
     else if (strike) out.push({ type: "strike", children: parseInline(strike.slice(2, -2)) });
     else if (italic) out.push({ type: "italic", children: parseInline(italic.slice(1, -1)) });
     else if (url) out.push({ type: "link", href: url, children: [{ type: "text", text: url }] });
+    else if (mark) {
+      const m = mark.slice(2, -2).match(/^(🟩|🟦|🟪|🟥|🟧)?(.*)$/u);
+      out.push({ type: "mark", color: { "🟩": "g", "🟦": "b", "🟪": "p", "🟥": "r", "🟧": "o" }[m[1]] || "y", children: parseInline(m[2]) });
+    }
     last = offset + match.length;
     return match;
   });
   if (last < src.length) out.push({ type: "text", text: src.slice(last) });
   return out;
 }
+
+// Blok düzenleyicinin tek satırlık blokları: içindekiler ve çizim.
+const BLOCK_LINE_RE = /^\s*\[(?:İçindekiler|TOC|Çizim #\d+)\]\s*$/i;
 
 /** Biçim işaretlerinden arındırılmış düz metin (önizleme ve arama için). */
 export function plainText(md = "") {
@@ -84,7 +91,8 @@ export function plainText(md = "") {
     .map((line) => (TABLE_ROW_RE.test(line) ? tableCells(line).filter(Boolean).join(" · ") : line))
     .map((line) => strip(parseInline(line
       .replace(/^\s{0,3}#{1,6}\s+/, "")
-      .replace(/^\s*>\s?/, "")
+      .replace(/^\s*>\s?(?:\[(?:![^\]\n]*|[+-])\]\s?)?/, "")
+      .replace(BLOCK_LINE_RE, "")
       .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/, "")
       .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "")
       .replace(/^\s*(?:```.*|---+|\*\*\*+)\s*$/, ""))))
@@ -104,7 +112,18 @@ const FENCE_RE = /^\s*```(.*)$/;
 const TABLE_ROW_RE = /^\s*\|.*\|\s*$/;
 const TABLE_SEP_RE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
-const tableCells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+/** Hücreler: [[Not|takma]] ve `a|b` içindeki çizgi ile \\| hücreyi bölmez (yanları boşluklu çizgi hep böler). */
+export function tableCells(line) {
+  const out = [""];
+  line.trim().replace(/^\|/, "").replace(/\|$/, "").replace(/\\\||\[\[[^\]\n]*\]\]|`[^`\n]*`|[^]/gu, (t) => {
+    if (t === "|") out.push("");
+    else if (t === "\\|") out[out.length - 1] += "│";
+    else if (t.length > 2 && /\s\||\|\s/.test(t)) t.split("|").forEach((part, i) => { if (i) out.push(part); else out[out.length - 1] += part; });
+    else out[out.length - 1] += t;
+    return "";
+  });
+  return out.map((c) => c.trim());
+}
 
 /**
  * Metni bloklara ayırır. Her blok ilk satır numarasını (line) taşır; onay
@@ -127,6 +146,7 @@ export function parseBlocks(md = "") {
       blocks.push({ type: "code", lang: fence[1].trim(), text: body.join("\n"), line: start });
       continue;
     }
+    if (BLOCK_LINE_RE.test(line)) { i += 1; continue; }
     const heading = line.match(HEADING_RE);
     if (heading) { blocks.push({ type: "heading", level: heading[1].length, inline: parseInline(heading[2].trim()), text: heading[2].trim(), line: i }); i += 1; continue; }
     if (HR_RE.test(line)) { blocks.push({ type: "hr", line: i }); i += 1; continue; }
@@ -143,6 +163,13 @@ export function parseBlocks(md = "") {
       const start = i;
       const body = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) { body.push(lines[i].replace(/^\s*>\s?/, "")); i += 1; }
+      // Kutu "> [!info] metin" ve açılır bölüm "> [+] Başlık" alıntının özel hâlleridir.
+      const box = body[0].match(/^\[(?:!([^\]\n]*)|([+-]))\]\s?(.*)$/);
+      if (box) {
+        const icon = (box[1] || "").match(/\p{Extended_Pictographic}\uFE0F?/u)?.[0] || "";
+        blocks.push({ type: box[2] ? "toggle" : "callout", tone: (box[1] || "").replace(icon, "").trim().toLowerCase(), icon, title: parseInline(box[3]), children: parseBlocks(body.slice(1).join("\n")), line: start });
+        continue;
+      }
       blocks.push({ type: "quote", children: parseBlocks(body.join("\n")), line: start });
       continue;
     }

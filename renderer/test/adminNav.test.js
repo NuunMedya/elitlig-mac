@@ -21,6 +21,12 @@ describe("Yönetim menüsü", () => {
     expect(sidebarSections(NAV.groups).map((g) => g.key)).toEqual(["maclar", "ligler", "oyuncular", "takimlar"]);
   });
 
+  test("masaüstünde karşılığı olmayan araç kenar çubuğunda görünür (Belgeler)", () => {
+    const groups = NAV.groups.map((g) => (g.key === "araclar" ? { ...g, items: [...g.items, { name: "Belgeler", path: "/yonetim/araclar/belgeler", icon: "document", webOnly: true }] } : g));
+    const tools = sidebarSections(groups).find((g) => g.key === "araclar");
+    expect(tools.items.map((i) => i.name)).toEqual(["Belgeler"]);
+  });
+
   test("palet: ad, bölüm ve eş anlamlıyla arar; işlemler dahil", () => {
     expect(paletteEntries(NAV, "fikstür").map((e) => e.path)).toEqual(["/editor/maclar"]);
     expect(paletteEntries(NAV, "maç").map((e) => e.path)).toEqual(["/editor/maclar", "/editor/maclar/toplu-duzenle", "/editor/mac-olustur"]);
